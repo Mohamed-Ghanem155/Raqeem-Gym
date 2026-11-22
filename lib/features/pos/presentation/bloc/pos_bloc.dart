@@ -1,0 +1,430 @@
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:intl/intl.dart';
+import '../../domain/entities/product.dart';
+import '../../domain/entities/pos_order.dart';
+import '../../domain/entities/pos_order_item.dart';
+import '../../domain/repositories/pos_repository.dart';
+import 'pos_event.dart';
+import 'pos_state.dart';
+
+class PosBloc extends Bloc<PosEvent, PosState> {
+  final PosRepository posRepository;
+
+  PosBloc({required this.posRepository}) : super(PosState.initial()) {
+    on<LoadPosData>(_onLoadPosData);
+    on<FilterByCategory>(_onFilterByCategory);
+    on<SearchProducts>(_onSearchProducts);
+    on<ScanBarcode>(_onScanBarcode);
+    on<AddToCart>(_onAddToCart);
+    on<RemoveFromCart>(_onRemoveFromCart);
+    on<UpdateCartQuantity>(_onUpdateCartQuantity);
+    on<ClearCart>(_onClearCart);
+    on<SetDiscount>(_onSetDiscount);
+    on<SelectCustomer>(_onSelectCustomer);
+    on<CheckoutOrder>(_onCheckoutOrder);
+    on<SaveProduct>(_onSaveProduct);
+    on<DeleteProductEvent>(_onDeleteProduct);
+    on<RestockProductEvent>(_onRestockProduct);
+    on<FilterOrdersEvent>(_onFilterOrders);
+    on<VoidOrderEvent>(_onVoidOrder);
+    on<UpdateOrderEvent>(_onUpdateOrder);
+  }
+
+  Future<void> _onUpdateOrder(UpdateOrderEvent event, Emitter<PosState> emit) async {
+    emit(state.copyWith(isCheckingOut: true, clearError: true, clearSuccess: true));
+
+    final res = await posRepository.updateOrder(event.order);
+
+    PosState? errorState;
+    PosOrder? savedOrder;
+    res.fold(
+      (failure) => errorState = state.copyWith(
+        isCheckingOut: false,
+        errorMessage: failure.message,
+        clearSuccess: true,
+      ),
+      (updated) => savedOrder = updated,
+    );
+
+    if (errorState != null) {
+      emit(errorState!);
+      return;
+    }
+    final updatedOrder = savedOrder!;
+
+    final productsRes = await posRepository.getProducts();
+    final metricsRes = await posRepository.getPosMetrics();
+    final ordersRes = await posRepository.getOrders();
+
+    final allProducts = productsRes.getOrElse(() => state.allProducts);
+    final filtered = _applyFilters(allProducts, state.selectedCategory, state.searchQuery);
+    final metrics = metricsRes.getOrElse(() => state.metrics);
+    final orders = ordersRes.getOrElse(() => state.orders);
+
+    emit(state.copyWith(
+      isCheckingOut: false,
+      allProducts: allProducts,
+      products: filtered,
+      orders: orders,
+      metrics: metrics,
+      clearError: true,
+      successMessage:
+          'تم تعديل الفاتورة رقم ${updatedOrder.orderNumber} وتسوية المخزون والخزينة ✅',
+    ));
+  }
+
+  Future<void> _onVoidOrder(VoidOrderEvent event, Emitter<PosState> emit) async {
+    emit(state.copyWith(isLoading: true, clearError: true, clearSuccess: true));
+
+    final res = await posRepository.voidOrder(event.orderId, reason: event.reason);
+
+    res.fold(
+      (failure) => emit(state.copyWith(isLoading: false, errorMessage: failure.message, clearSuccess: true)),
+      (_) {
+        emit(state.copyWith(
+          isLoading: false,
+          clearError: true,
+          successMessage: 'تم إلغاء الفاتورة وإرجاع الأصناف للمخزون وتقييد المرتجع في الخزينة ✅',
+        ));
+        add(LoadPosData());
+      },
+    );
+  }
+
+  Future<void> _onLoadPosData(LoadPosData event, Emitter<PosState> emit) async {
+    emit(state.copyWith(isLoading: true, clearError: true, clearSuccess: true));
+
+    final productsResult = await posRepository.getProducts();
+    final ordersResult = await posRepository.getOrders();
+    final metricsResult = await posRepository.getPosMetrics();
+
+    productsResult.fold(
+      (failure) => emit(state.copyWith(
+        isLoading: false,
+        errorMessage: failure.message,
+        clearSuccess: true,
+      )),
+      (allProducts) {
+        final filtered = _applyFilters(allProducts, state.selectedCategory, state.searchQuery);
+        final orders = ordersResult.getOrElse(() => []);
+        final metrics = metricsResult.getOrElse(() => state.metrics);
+
+        emit(state.copyWith(
+          isLoading: false,
+          allProducts: allProducts,
+          products: filtered,
+          orders: orders,
+          metrics: metrics,
+        ));
+      },
+    );
+  }
+
+  void _onFilterByCategory(FilterByCategory event, Emitter<PosState> emit) {
+    final filtered = _applyFilters(state.allProducts, event.category, state.searchQuery);
+    emit(state.copyWith(
+      selectedCategory: event.category,
+      products: filtered,
+      clearError: true,
+      clearSuccess: true,
+    ));
+  }
+
+  void _onSearchProducts(SearchProducts event, Emitter<PosState> emit) {
+    final filtered = _applyFilters(state.allProducts, state.selectedCategory, event.query);
+    emit(state.copyWith(
+      searchQuery: event.query,
+      products: filtered,
+      clearError: true,
+      clearSuccess: true,
+    ));
+  }
+
+  void _onScanBarcode(ScanBarcode event, Emitter<PosState> emit) {
+    final code = event.barcode.trim();
+    if (code.isEmpty) return;
+
+    final match = state.allProducts.where((p) => p.barcode?.trim() == code).toList();
+    if (match.isEmpty) {
+      emit(state.copyWith(
+        errorMessage: 'لم يتم العثور على صنف بالباركود: $code',
+        clearSuccess: true,
+      ));
+      return;
+    }
+
+    final product = match.first;
+    if (product.isOutOfStock) {
+      emit(state.copyWith(
+        errorMessage: 'الصنف "${product.name}" نفد من المخزون تماماً!',
+        clearSuccess: true,
+      ));
+      return;
+    }
+
+    add(AddToCart(product));
+  }
+
+  void _onAddToCart(AddToCart event, Emitter<PosState> emit) {
+    final product = event.product;
+    if (product.id == null) return;
+
+    if (product.isOutOfStock) {
+      emit(state.copyWith(
+        errorMessage: 'الصنف "${product.name}" غير متوفر في المخزون!',
+        clearSuccess: true,
+      ));
+      return;
+    }
+
+    final existingIndex = state.cartItems.indexWhere((i) => i.productId == product.id);
+    final updatedList = List<PosOrderItem>.from(state.cartItems);
+
+    if (existingIndex >= 0) {
+      final existingItem = updatedList[existingIndex];
+      if (existingItem.quantity + 1 > product.stockQuantity) {
+        emit(state.copyWith(
+          errorMessage: 'لا يمكن إضافة المزيد: المخزون المتاح من "${product.name}" هو ${product.stockQuantity} فقط.',
+          clearSuccess: true,
+        ));
+        return;
+      }
+      final newQty = existingItem.quantity + 1;
+      updatedList[existingIndex] = existingItem.copyWith(
+        quantity: newQty,
+        subtotal: newQty * existingItem.unitPrice,
+      );
+    } else {
+      updatedList.add(PosOrderItem(
+        productId: product.id!,
+        productName: product.name,
+        quantity: 1,
+        unitPrice: product.sellingPrice,
+        unitCost: product.costPrice,
+        subtotal: product.sellingPrice,
+      ));
+    }
+
+    emit(state.copyWith(
+      cartItems: updatedList,
+      clearError: true,
+      clearSuccess: true,
+    ));
+  }
+
+  void _onRemoveFromCart(RemoveFromCart event, Emitter<PosState> emit) {
+    final updatedList = state.cartItems.where((i) => i.productId != event.productId).toList();
+    emit(state.copyWith(
+      cartItems: updatedList,
+      discount: updatedList.isEmpty ? 0.0 : state.discount,
+      clearError: true,
+      clearSuccess: true,
+    ));
+  }
+
+  void _onUpdateCartQuantity(UpdateCartQuantity event, Emitter<PosState> emit) {
+    final index = state.cartItems.indexWhere((i) => i.productId == event.productId);
+    if (index < 0) return;
+
+    final item = state.cartItems[index];
+    final newQty = item.quantity + event.delta;
+
+    final updatedList = List<PosOrderItem>.from(state.cartItems);
+
+    if (newQty <= 0) {
+      updatedList.removeAt(index);
+    } else {
+      final product = state.allProducts.firstWhere(
+        (p) => p.id == event.productId,
+        orElse: () => Product(name: '', category: '', costPrice: 0, sellingPrice: 0, stockQuantity: 9999, createdAt: ''),
+      );
+
+      if (newQty > product.stockQuantity) {
+        emit(state.copyWith(
+          errorMessage: 'الكمية المطلوبة ($newQty) تتجاوز رصيد المخزون (${product.stockQuantity})!',
+          clearSuccess: true,
+        ));
+        return;
+      }
+
+      updatedList[index] = item.copyWith(
+        quantity: newQty,
+        subtotal: newQty * item.unitPrice,
+      );
+    }
+
+    emit(state.copyWith(
+      cartItems: updatedList,
+      discount: updatedList.isEmpty ? 0.0 : state.discount,
+      clearError: true,
+      clearSuccess: true,
+    ));
+  }
+
+  void _onClearCart(ClearCart event, Emitter<PosState> emit) {
+    emit(state.copyWith(
+      cartItems: const [],
+      discount: 0.0,
+      selectedCustomerName: 'عميل زائر',
+      clearSelectedMember: true,
+      clearCustomerPhone: true,
+      clearError: true,
+      clearSuccess: true,
+    ));
+  }
+
+  void _onSetDiscount(SetDiscount event, Emitter<PosState> emit) {
+    final validDiscount = event.discount.clamp(0.0, state.cartSubtotal);
+    emit(state.copyWith(discount: validDiscount, clearError: true, clearSuccess: true));
+  }
+
+  void _onSelectCustomer(SelectCustomer event, Emitter<PosState> emit) {
+    emit(state.copyWith(
+      selectedMemberId: event.memberId,
+      clearSelectedMember: event.memberId == null,
+      selectedCustomerName: event.name,
+      selectedCustomerPhone: event.phone,
+      clearCustomerPhone: event.phone == null,
+      clearError: true,
+      clearSuccess: true,
+    ));
+  }
+
+  Future<void> _onCheckoutOrder(CheckoutOrder event, Emitter<PosState> emit) async {
+    if (state.cartItems.isEmpty) {
+      emit(state.copyWith(errorMessage: 'السلة فارغة، يرجى إضافة أصناف أولاً', clearSuccess: true));
+      return;
+    }
+
+    emit(state.copyWith(isCheckingOut: true, clearError: true, clearSuccess: true));
+
+    final now = DateTime.now();
+    final dateStr = DateFormat('yyyy-MM-dd').format(now);
+    final timeStr = DateFormat('HH:mm:ss').format(now);
+    final orderNumber = 'POS-${DateFormat('yyMMdd').format(now)}-${(now.millisecondsSinceEpoch % 10000).toString().padLeft(4, '0')}';
+
+    final order = PosOrder(
+      orderNumber: orderNumber,
+      memberId: state.selectedMemberId,
+      customerName: state.selectedCustomerName,
+      totalAmount: state.cartSubtotal,
+      totalCost: state.cartTotalCost,
+      discount: state.discount,
+      paidAmount: state.cartNetTotal,
+      paymentMethod: event.paymentMethod,
+      date: dateStr,
+      time: timeStr,
+      notes: event.notes,
+      items: state.cartItems,
+    );
+
+    final result = await posRepository.createOrder(order);
+
+    PosState? errorState;
+    PosOrder? savedOrder;
+    result.fold(
+      (failure) => errorState = state.copyWith(
+        isCheckingOut: false,
+        errorMessage: failure.message,
+        clearSuccess: true,
+      ),
+      (order) => savedOrder = order,
+    );
+
+    if (errorState != null) {
+      emit(errorState!);
+      return;
+    }
+    final completedOrder = savedOrder!;
+
+    // Reload products and metrics to reflect new stock and revenue
+    final productsRes = await posRepository.getProducts();
+    final metricsRes = await posRepository.getPosMetrics();
+    final ordersRes = await posRepository.getOrders();
+
+    final allProducts = productsRes.getOrElse(() => state.allProducts);
+    final filtered = _applyFilters(allProducts, state.selectedCategory, state.searchQuery);
+    final metrics = metricsRes.getOrElse(() => state.metrics);
+    final orders = ordersRes.getOrElse(() => [completedOrder, ...state.orders]);
+
+    emit(state.copyWith(
+      isCheckingOut: false,
+      cartItems: const [],
+      discount: 0.0,
+      selectedCustomerName: 'عميل زائر',
+      clearSelectedMember: true,
+      clearCustomerPhone: true,
+      allProducts: allProducts,
+      products: filtered,
+      orders: orders,
+      metrics: metrics,
+      lastCompletedOrder: completedOrder,
+      clearError: true,
+      successMessage: 'تم إتمام عملية البيع رقم ${completedOrder.orderNumber} وترحيلها للخزينة بنجاح! 💰',
+    ));
+  }
+
+  Future<void> _onSaveProduct(SaveProduct event, Emitter<PosState> emit) async {
+    emit(state.copyWith(isLoading: true, clearError: true, clearSuccess: true));
+
+    if (event.product.id == null) {
+      final res = await posRepository.addProduct(event.product);
+      res.fold(
+        (f) => emit(state.copyWith(isLoading: false, errorMessage: f.message, clearSuccess: true)),
+        (_) => add(LoadPosData()),
+      );
+    } else {
+      final res = await posRepository.updateProduct(event.product);
+      res.fold(
+        (f) => emit(state.copyWith(isLoading: false, errorMessage: f.message, clearSuccess: true)),
+        (_) => add(LoadPosData()),
+      );
+    }
+  }
+
+  Future<void> _onDeleteProduct(DeleteProductEvent event, Emitter<PosState> emit) async {
+    emit(state.copyWith(isLoading: true, clearError: true, clearSuccess: true));
+    final res = await posRepository.deleteProduct(event.productId);
+    res.fold(
+      (f) => emit(state.copyWith(isLoading: false, errorMessage: f.message, clearSuccess: true)),
+      (_) => add(LoadPosData()),
+    );
+  }
+
+  Future<void> _onRestockProduct(RestockProductEvent event, Emitter<PosState> emit) async {
+    emit(state.copyWith(isLoading: true, clearError: true, clearSuccess: true));
+    final res = await posRepository.restockProduct(
+      productId: event.productId,
+      addedQuantity: event.addedQuantity,
+      totalCost: event.totalCost,
+      deductFromTreasury: event.deductFromTreasury,
+    );
+
+    res.fold(
+      (f) => emit(state.copyWith(isLoading: false, errorMessage: f.message, clearSuccess: true)),
+      (_) {
+        emit(state.copyWith(isLoading: false, clearError: true, successMessage: 'تم توريد البضاعة للمخزن وتحديث الأرصدة بنجاح! 📦'));
+        add(LoadPosData());
+      },
+    );
+  }
+
+  Future<void> _onFilterOrders(FilterOrdersEvent event, Emitter<PosState> emit) async {
+    final res = await posRepository.getOrders(date: event.date, query: event.query);
+    res.fold(
+      (f) => emit(state.copyWith(errorMessage: f.message, clearSuccess: true)),
+      (orders) => emit(state.copyWith(orders: orders, clearError: true, clearSuccess: true)),
+    );
+  }
+
+  List<Product> _applyFilters(List<Product> list, String category, String query) {
+    return list.where((p) {
+      final matchesCategory = category == 'الكل' || p.category == category;
+      final q = query.trim().toLowerCase();
+      final matchesQuery = q.isEmpty ||
+          p.name.toLowerCase().contains(q) ||
+          (p.barcode != null && p.barcode!.toLowerCase().contains(q));
+      return matchesCategory && matchesQuery;
+    }).toList();
+  }
+}

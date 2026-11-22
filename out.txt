@@ -1,0 +1,1 @@
+[BackupService] Auto-backup created successfully: C:\Users\Kam Store\Documents\gym_backups\gym_auto_backup_2026_11_04_164248.db

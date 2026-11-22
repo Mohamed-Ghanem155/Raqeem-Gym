@@ -1,0 +1,227 @@
+import 'package:sqflite/sqflite.dart';
+import '../../../../core/error/exceptions.dart' as core;
+import '../../../../core/services/audit_log_service.dart';
+import '../models/member_model.dart';
+
+abstract class MembersLocalDataSource {
+  Future<List<MemberModel>> getMembers();
+  Future<MemberModel> addMember(MemberModel member);
+  Future<void> deleteMember(int id);
+  Future<void> updateMember(MemberModel member);
+  Future<List<MemberModel>> searchMembers(String query, String filter);
+  Future<bool> isPhoneDuplicate(String phone);
+}
+
+class MembersLocalDataSourceImpl implements MembersLocalDataSource {
+  final Database database;
+
+  MembersLocalDataSourceImpl({required this.database});
+
+  @override
+  Future<List<MemberModel>> getMembers() async {
+    try {
+      final List<Map<String, dynamic>> maps = await database.query('members');
+      return maps.map((map) => MemberModel.fromJson(map)).toList();
+    } catch (e) {
+      throw core.DatabaseException();
+    }
+  }
+
+  @override
+  Future<MemberModel> addMember(MemberModel member) async {
+    try {
+      if (member.phone != null && member.phone!.isNotEmpty) {
+        final existing = await database.query(
+          'members',
+          where: 'phone = ?',
+          whereArgs: [member.phone],
+        );
+        if (existing.isNotEmpty) {
+          throw core.DatabaseException('رقم الهاتف مسجل بالفعل لعضو آخر');
+        }
+      }
+
+      // Auto-generate code if empty or check uniqueness if provided
+      String memberCode = member.code?.trim() ?? '';
+      if (memberCode.isEmpty) {
+        final maxIdResult = await database.rawQuery('SELECT MAX(id) as maxId FROM members');
+        final nextId = (Sqflite.firstIntValue(maxIdResult) ?? 0) + 1;
+        memberCode = (1000 + nextId).toString();
+      } else {
+        final existingCode = await database.query(
+          'members',
+          where: 'code = ?',
+          whereArgs: [memberCode],
+        );
+        if (existingCode.isNotEmpty) {
+          throw core.DatabaseException('كود العضو مسجل بالفعل لعضو آخر');
+        }
+      }
+
+      final data = member.toJson();
+      data.remove('id');
+      data['code'] = memberCode;
+
+      final price = member.initialPrice ?? 0.0;
+      final createdAt = DateTime.now().toIso8601String();
+
+      final id = await database.transaction((txn) async {
+        final newId = await txn.insert('members', data);
+
+        // Automatically register initial subscription
+        await txn.insert('subscriptions', {
+          'memberId': newId,
+          'type': member.subscriptionType,
+          'startDate': member.startDate,
+          'endDate': member.endDate,
+          'price': price,
+          'status': member.status,
+        });
+
+        // Automatically register initial payment to treasury if price > 0
+        if (price > 0) {
+          await txn.insert('payments', {
+            'memberId': newId,
+            'description': 'اشتراك جديد - ${member.name}',
+            'amount': price,
+            'date': member.startDate,
+            'createdAt': createdAt,
+            'paymentMethod': 'نقدي',
+            'type': 'إيراد',
+          });
+        }
+
+        return newId;
+      });
+
+      return member.copyWith(id: id, code: memberCode);
+    } catch (e) {
+      if (e is core.DatabaseException) {
+        rethrow;
+      }
+      throw core.DatabaseException('حدث خطأ في قاعدة البيانات: ${e.toString()}');
+    }
+  }
+
+  @override
+  Future<bool> isPhoneDuplicate(String phone) async {
+    try {
+      final result = await database.query(
+        'members',
+        where: 'phone = ?',
+        whereArgs: [phone],
+      );
+      return result.isNotEmpty;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  @override
+  Future<void> deleteMember(int id) async {
+    try {
+      final rows = await database.query('members', where: 'id = ?', whereArgs: [id], limit: 1);
+      final memberName = rows.isNotEmpty ? (rows.first['name'] as String?) : null;
+      await database.delete('members', where: 'id = ?', whereArgs: [id]);
+      try {
+        await AuditLogService(database: database).log(
+          action: 'حذف عضو',
+          entityType: 'member',
+          entityId: '$id',
+          details: memberName,
+        );
+      } catch (_) {}
+    } catch (e) {
+      throw core.DatabaseException();
+    }
+  }
+
+  @override
+  Future<void> updateMember(MemberModel member) async {
+    try {
+      // منع تكرار رقم الهاتف بين الأعضاء
+      if (member.phone != null && member.phone!.isNotEmpty) {
+        final existing = await database.query(
+          'members',
+          where: 'phone = ? AND id != ?',
+          whereArgs: [member.phone, member.id],
+        );
+        if (existing.isNotEmpty) {
+          throw core.DatabaseException('رقم الهاتف مسجل بالفعل لعضو آخر');
+        }
+      }
+
+      // قراءة القيم القديمة قبل التعديل (لتوثيق ما تغيّر)
+      final before = await database.query('members', where: 'id = ?', whereArgs: [member.id], limit: 1);
+      final oldRow = before.isNotEmpty ? before.first : null;
+
+      await database.update(
+        'members',
+        member.toJson(),
+        where: 'id = ?',
+        whereArgs: [member.id],
+      );
+
+      // تسجيل حركة التدقيق مع بيان التغييرات
+      try {
+        final changes = <String>[];
+        void compare(String label, String? oldValue, String? newValue) {
+          if ((oldValue ?? '') != (newValue ?? '')) {
+            changes.add('$label: "${oldValue ?? '—'}" ← "${newValue ?? '—'}"');
+          }
+        }
+
+        if (oldRow != null) {
+          compare('الاسم', oldRow['name'] as String?, member.name);
+          compare('الهاتف', oldRow['phone'] as String?, member.phone);
+          compare('نوع الاشتراك', oldRow['subscriptionType'] as String?, member.subscriptionType);
+          compare('تاريخ الانتهاء', oldRow['endDate'] as String?, member.endDate);
+          compare('الحالة', oldRow['status'] as String?, member.status);
+          compare('البرنامج التدريبي', oldRow['trainingProgram'] as String?, member.trainingProgram);
+          compare('الوزن', '${oldRow['weight'] ?? '—'}', '${member.weight ?? '—'}');
+          compare('الطول', '${oldRow['height'] ?? '—'}', '${member.height ?? '—'}');
+        }
+
+        await AuditLogService(database: database).log(
+          action: 'تعديل بيانات عضو',
+          entityType: 'member',
+          entityId: '${member.id}',
+          details: changes.isEmpty
+              ? '${member.name} (بدون تغييرات جوهرية)'
+              : '${member.name} — ${changes.join(' • ')}',
+        );
+      } catch (_) {}
+    } catch (e) {
+      if (e is core.DatabaseException) rethrow;
+      throw core.DatabaseException();
+    }
+  }
+
+  @override
+  Future<List<MemberModel>> searchMembers(String query, String filter) async {
+    try {
+      String whereClause = '';
+      List<dynamic> whereArgs = [];
+
+      if (query.isNotEmpty) {
+        whereClause += '(name LIKE ? OR CAST(id AS TEXT) LIKE ? OR code LIKE ? OR phone LIKE ?)';
+        whereArgs.addAll(['%$query%', '%$query%', '%$query%', '%$query%']);
+      }
+
+      if (filter != 'الكل') {
+        if (whereClause.isNotEmpty) whereClause += ' AND ';
+        whereClause += 'status = ?';
+        whereArgs.add(filter);
+      }
+
+      final List<Map<String, dynamic>> maps = await database.query(
+        'members',
+        where: whereClause.isNotEmpty ? whereClause : null,
+        whereArgs: whereArgs.isNotEmpty ? whereArgs : null,
+      );
+      return maps.map((map) => MemberModel.fromJson(map)).toList();
+    } catch (e) {
+      throw core.DatabaseException();
+    }
+  }
+}

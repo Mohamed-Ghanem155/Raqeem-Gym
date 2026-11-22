@@ -1,0 +1,94 @@
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
+import 'package:gym/core/database/database_helper.dart';
+import 'package:gym/core/services/auth_service.dart';
+
+/// اختبارات الحماية من التخمين (Brute-force) + سجل التدقيق.
+void main() {
+  late Directory tempDir;
+  late Database db;
+
+  setUpAll(() {
+    sqfliteFfiInit();
+    databaseFactory = databaseFactoryFfi;
+  });
+
+  tearDownAll(() async {
+    await DatabaseHelper.instance.close();
+  });
+
+  setUp(() async {
+    tempDir = Directory.systemTemp.createTempSync('gym_bruteforce_');
+    DatabaseHelper.pathOverride = '${tempDir.path}${Platform.pathSeparator}gym_database.db';
+    db = await DatabaseHelper.instance.database;
+    await db.delete('users');
+    await db.delete('audit_log');
+  });
+
+  tearDown(() async {
+    await DatabaseHelper.instance.close();
+    try {
+      tempDir.deleteSync(recursive: true);
+    } catch (_) {}
+  });
+
+  test('يُقفل الدخول بعد 5 محاولات فاشلة', () async {
+    final auth = AuthService(database: db);
+    await auth.initializeDefaultUsersIfEmpty();
+
+    // 4 محاولات فاشلة → ما زال الدخول متاحاً
+    for (var i = 0; i < 4; i++) {
+      expect(await auth.login(username: 'admin', password: 'wrong'), isFalse);
+    }
+    expect(await auth.lockRemaining('user:admin'), isNull);
+
+    // المحاولة الخامسة → القفل
+    expect(await auth.login(username: 'admin', password: 'wrong'), isFalse);
+    expect(await auth.lockRemaining('user:admin'), isNotNull);
+    expect(auth.lastLoginError, contains('إيقاف الدخول مؤقتاً'));
+
+    // حتى كلمة المرور الصحيحة لا تعمل أثناء القفل
+    expect(await auth.login(username: 'admin', password: 'admin123'), isFalse);
+  });
+
+  test('الدخول الصحيح يصفّر العدّاد', () async {
+    final auth = AuthService(database: db);
+    await auth.initializeDefaultUsersIfEmpty();
+
+    expect(await auth.login(username: 'admin', password: 'wrong'), isFalse);
+    expect(await auth.login(username: 'admin', password: 'wrong'), isFalse);
+    expect(auth.lastLoginError, contains('المحاولات المتبقية'));
+
+    expect(await auth.login(username: 'admin', password: 'admin123'), isTrue);
+    expect(auth.lastLoginError, isNull);
+    expect(await auth.lockRemaining('user:admin'), isNull);
+  });
+
+  test('قفل الـ PIN منفصل عن قفل اسم المستخدم', () async {
+    final auth = AuthService(database: db);
+    await auth.initializeDefaultUsersIfEmpty();
+
+    for (var i = 0; i < 5; i++) {
+      expect(await auth.loginWithPin('0000'), isFalse);
+    }
+    expect(await auth.lockRemaining('pin:0000'), isNotNull);
+    // اسم المستخدم لا يزال متاحاً
+    expect(await auth.login(username: 'admin', password: 'admin123'), isTrue);
+  });
+
+  test('تسجيل الدخول والخروج يُسجَّلان في سجل التدقيق', () async {
+    final auth = AuthService(database: db);
+    await auth.initializeDefaultUsersIfEmpty();
+
+    expect(await auth.login(username: 'admin', password: 'admin123'), isTrue);
+    auth.logout();
+
+    final logs = await db.query('audit_log', orderBy: 'id ASC');
+    final actions = logs.map((l) => l['action']).toList();
+    expect(actions, contains('تسجيل دخول'));
+    expect(actions, contains('تسجيل خروج'));
+  });
+}

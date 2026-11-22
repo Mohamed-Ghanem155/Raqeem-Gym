@@ -1,0 +1,371 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import '../../../../injection_container.dart';
+import '../../../../core/widgets/custom_header_widget.dart';
+import '../../../../core/widgets/custom_button_widget.dart';
+import '../../../../core/widgets/custom_card_widget.dart';
+import '../../domain/entities/pt_subscription.dart';
+import '../bloc/pt_bloc.dart';
+import '../bloc/pt_event.dart';
+import '../bloc/pt_state.dart';
+import '../widgets/add_trainer_dialog.dart';
+import '../widgets/add_pt_subscription_dialog.dart';
+import '../widgets/pt_subscriptions_table_widget.dart';
+import '../widgets/trainers_list_widget.dart';
+
+class PtPage extends StatefulWidget {
+  const PtPage({super.key});
+
+  @override
+  State<PtPage> createState() => _PtPageState();
+}
+
+class _PtPageState extends State<PtPage> with SingleTickerProviderStateMixin {
+  late TabController _tabController;
+  String _searchQuery = '';
+  String _filter = 'الكل'; // 'الكل', 'نشط', 'مكتمل'
+
+  @override
+  void initState() {
+    super.initState();
+    _tabController = TabController(length: 2, vsync: this);
+  }
+
+  @override
+  void dispose() {
+    _tabController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return BlocProvider(
+      create: (_) => sl<PtBloc>()..add(LoadPtDataEvent()),
+      child: Builder(
+        builder: (context) => BlocListener<PtBloc, PtState>(
+          listener: (context, state) {
+            if (state is PtActionSuccess) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(content: Text(state.message), backgroundColor: Colors.green),
+              );
+            } else if (state is PtError) {
+              debugPrint('[PtPage] pt error: ${state.message}');
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(
+                  content: Text('تعذّر تنفيذ العملية على بيانات التدريب الخاص'),
+                  backgroundColor: Colors.red,
+                ),
+              );
+            }
+          },
+          child: Padding(
+            padding: const EdgeInsets.all(24.0),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                BlocBuilder<PtBloc, PtState>(
+                  builder: (context, state) {
+                    final trainers = state is PtLoaded ? state.trainers : [];
+
+                    return CustomHeaderWidget(
+                      title: 'التدريب الخاص وحصص المدربين (PT)',
+                      subtitle: 'متابعة رصيد واستهلاك الحصص، باقات التدريب، وفريق المدربين',
+                      actions: [
+                        IconButton(
+                          icon: const Icon(Icons.refresh_rounded),
+                          tooltip: 'تحديث',
+                          onPressed: () => context.read<PtBloc>().add(LoadPtDataEvent()),
+                        ),
+                        CustomButtonWidget(
+                          text: 'إضافة مدرب جديد',
+                          icon: Icons.person_add_alt_1_rounded,
+                          backgroundColor: Colors.blueGrey,
+                          onPressed: () {
+                            showDialog(
+                              context: context,
+                              builder: (_) => AddTrainerDialog(
+                                onAdd: (trainer) {
+                                  context.read<PtBloc>().add(AddTrainerEvent(trainer));
+                                },
+                              ),
+                            );
+                          },
+                        ),
+                        CustomButtonWidget(
+                          text: 'اشتراك تدريب خاص جديد',
+                          icon: Icons.fitness_center_rounded,
+                          backgroundColor: Colors.deepPurple,
+                          onPressed: () {
+                            if (trainers.isEmpty) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(content: Text('يرجى إضافة مدرب أولاً'), backgroundColor: Colors.orange),
+                              );
+                              return;
+                            }
+                            showDialog(
+                              context: context,
+                              builder: (_) => AddPtSubscriptionDialog(
+                                trainers: state is PtLoaded ? state.trainers : [],
+                                onAdd: (sub) {
+                                  context.read<PtBloc>().add(AddPtSubscriptionEvent(sub));
+                                },
+                              ),
+                            );
+                          },
+                        ),
+                      ],
+                    );
+                  },
+                ),
+                const SizedBox(height: 20),
+
+                // Tabs Selector
+                TabBar(
+                  controller: _tabController,
+                  // موبايل: تمرير أفقي حتى لا يتزاحم النص
+                  isScrollable: MediaQuery.sizeOf(context).width < 900,
+                  tabAlignment: MediaQuery.sizeOf(context).width < 900
+                      ? TabAlignment.start
+                      : null,
+                  labelColor: Colors.deepPurple,
+                  unselectedLabelColor: Colors.grey,
+                  indicatorColor: Colors.deepPurple,
+                  tabs: const [
+                    Tab(icon: Icon(Icons.assignment_ind_rounded), text: 'اشتراكات التدريب الخاص'),
+                    Tab(icon: Icon(Icons.sports_rounded), text: 'فريق المدربين'),
+                  ],
+                ),
+                const SizedBox(height: 16),
+
+                // Tab Content
+                Expanded(
+                  child: BlocBuilder<PtBloc, PtState>(
+                    buildWhen: (prev, curr) =>
+                        curr is PtLoaded || curr is PtLoading || curr is PtError,
+                    builder: (context, state) {
+                      if (state is PtLoading) {
+                        return const Center(child: CircularProgressIndicator());
+                      } else if (state is PtError) {
+                        return _buildErrorCard(
+                          message: 'تعذّر تحميل بيانات التدريب الخاص من قاعدة البيانات',
+                          onRetry: () => context.read<PtBloc>().add(LoadPtDataEvent()),
+                        );
+                      } else if (state is PtLoaded) {
+                        return TabBarView(
+                          controller: _tabController,
+                          children: [
+                            // Tab 1: Subscriptions
+                            _buildSubscriptionsTab(context, state.subscriptions),
+
+                            // Tab 2: Trainers
+                            SingleChildScrollView(
+                              child: TrainersListWidget(
+                                trainers: state.trainers,
+                                onDeleteTrainer: (id) {
+                                  context.read<PtBloc>().add(DeleteTrainerEvent(id));
+                                },
+                              ),
+                            ),
+                          ],
+                        );
+                      }
+                      return const SizedBox();
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// كارت خطأ واضح مع زر إعادة المحاولة (بدل spinner لا ينتهي).
+  Widget _buildErrorCard({required String message, required VoidCallback onRetry}) {
+    return CustomCardWidget(
+      child: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.cloud_off_rounded, size: 52, color: Colors.red.shade300),
+            const SizedBox(height: 12),
+            Text(
+              'حدث خطأ',
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.red.shade700),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              message,
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontSize: 13, color: Colors.grey),
+            ),
+            const SizedBox(height: 16),
+            ElevatedButton.icon(
+              onPressed: onRetry,
+              icon: const Icon(Icons.refresh_rounded, size: 18),
+              label: const Text('إعادة المحاولة'),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.red.shade600,
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// حالة فارغة: تفرّق بين «لا توجد اشتراكات» و«لا توجد نتائج مطابقة للفلتر».
+  Widget _buildEmptyState({required bool hasActiveFilter}) {
+    return CustomCardWidget(
+      child: Padding(
+        padding: const EdgeInsets.all(40),
+        child: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                hasActiveFilter ? Icons.search_off_rounded : Icons.fitness_center_rounded,
+                size: 64,
+                color: Colors.black12,
+              ),
+              const SizedBox(height: 12),
+              Text(
+                hasActiveFilter ? 'لا توجد نتائج مطابقة للبحث' : 'لا توجد اشتراكات تدريب خاص مسجلة',
+                style: const TextStyle(color: Colors.grey, fontSize: 16),
+              ),
+              if (hasActiveFilter) ...[
+                const SizedBox(height: 6),
+                const Text(
+                  'جرّب تعديل البحث أو إلغاء الفلتر لعرض جميع الاشتراكات',
+                  style: TextStyle(color: Colors.grey, fontSize: 12),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSubscriptionsTab(BuildContext context, List<PtSubscription> subscriptions) {
+    final filtered = subscriptions.where((sub) {
+      final matchesSearch = _searchQuery.isEmpty ||
+          sub.memberName.toLowerCase().contains(_searchQuery.toLowerCase()) ||
+          sub.trainerName.toLowerCase().contains(_searchQuery.toLowerCase()) ||
+          (sub.memberCode != null && sub.memberCode!.contains(_searchQuery));
+
+      if (!matchesSearch) return false;
+
+      if (_filter == 'نشط') {
+        return sub.status == 'نشط' && !sub.isCompleted;
+      } else if (_filter == 'مكتمل') {
+        return sub.status == 'مكتمل' || sub.isCompleted;
+      }
+      return true;
+    }).toList();
+
+    final hasActiveFilter = _filter != 'الكل' || _searchQuery.isNotEmpty;
+
+    return Column(
+      children: [
+        Row(
+          children: [
+            Expanded(
+              flex: 2,
+              child: TextField(
+                onChanged: (val) => setState(() => _searchQuery = val.trim()),
+                decoration: InputDecoration(
+                  hintText: 'بحث باسم المشترك أو الكابتن أو الكود...',
+                  prefixIcon: const Icon(Icons.search),
+                  isDense: true,
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                ),
+              ),
+            ),
+            const SizedBox(width: 16),
+            Wrap(
+              spacing: 8,
+              children: ['الكل', 'نشط', 'مكتمل'].map((tab) {
+                final isSelected = _filter == tab;
+                return ChoiceChip(
+                  label: Text(tab),
+                  selected: isSelected,
+                  selectedColor: Colors.deepPurple.withValues(alpha: 0.2),
+                  onSelected: (selected) {
+                    if (selected) setState(() => _filter = tab);
+                  },
+                );
+              }).toList(),
+            ),
+          ],
+        ),
+        const SizedBox(height: 16),
+        Expanded(
+          child: filtered.isEmpty
+              ? _buildEmptyState(hasActiveFilter: hasActiveFilter)
+              : PtSubscriptionsTableWidget(
+                  subscriptions: filtered,
+                  onDeductSession: (sub) {
+                    _showDeductSessionConfirmDialog(context, sub);
+                  },
+                ),
+        ),
+      ],
+    );
+  }
+
+  void _showDeductSessionConfirmDialog(BuildContext context, PtSubscription sub) {
+    final notesController = TextEditingController();
+
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('تسجيل حضور حصة تدريب'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('هل تريد خصم حصة تدريب واحدة للمشترك "${sub.memberName}" مع كابتن "${sub.trainerName}"؟'),
+            const SizedBox(height: 8),
+            Text(
+              'الرصيد الحالي: ${sub.completedSessions} من ${sub.totalSessions} حصة (المتبقي: ${sub.remainingSessions})',
+              style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.deepPurple),
+            ),
+            const SizedBox(height: 14),
+            TextField(
+              controller: notesController,
+              decoration: const InputDecoration(
+                hintText: 'ملاحظات التمرين (اختياري)...',
+                isDense: true,
+                border: OutlineInputBorder(),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('إلغاء')),
+          ElevatedButton(
+            onPressed: () {
+              Navigator.pop(ctx);
+              context.read<PtBloc>().add(
+                DeductPtSessionEvent(
+                  ptSubscriptionId: sub.id!,
+                  notes: notesController.text.trim(),
+                ),
+              );
+            },
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Colors.deepPurple,
+              foregroundColor: Colors.white,
+            ),
+            child: const Text('تأكيد خصم الحصة (-1)'),
+          ),
+        ],
+      ),
+    );
+  }
+}

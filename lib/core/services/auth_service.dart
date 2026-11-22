@@ -1,0 +1,471 @@
+import 'dart:convert';
+import 'dart:math';
+import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart';
+import 'package:sqflite/sqflite.dart';
+import '../models/app_user.dart';
+import 'audit_log_service.dart';
+import 'clock_integrity_service.dart';
+
+class AuthService {
+  final Database database;
+  late final ValueNotifier<AppUser?> currentUserNotifier;
+
+  AuthService({required this.database}) {
+    currentUserNotifier = ValueNotifier<AppUser?>(null);
+  }
+
+  AppUser? get currentUser => currentUserNotifier.value;
+  bool get isAuthenticated => currentUser != null;
+  bool get isAdmin => currentUser?.isAdmin ?? false;
+  bool get isReceptionist => currentUser?.isReceptionist ?? false;
+
+  // ------------------------------------------------------------------
+  // الحماية من التخمين (Brute-force protection)
+  // ------------------------------------------------------------------
+  /// عدد المحاولات الفاشلة المسموح بها قبل القفل المؤقت.
+  static const int maxFailedAttempts = 5;
+  /// مدة القفل المؤقت بعد تجاوز الحد.
+  static const Duration lockoutDuration = Duration(minutes: 5);
+
+  /// مرجع اختياضي لخدمة سلامة الساعة (لاستخدام الوقت الموثوق الذي لا يتراجع).
+  ClockIntegrityService? clockIntegrity;
+
+  /// آخر رسالة خطأ (تُعرض في شاشة الدخول).
+  String? lastLoginError;
+
+  /// هل المعرّف مقفل حالياً؟ ويُرجع المتبقي من زمن القفل.
+  ///
+  /// يعتمد على **الوقت الموثوق** (max بين ساعة النظام وآخر وقت موثّق)،
+  /// لذا فإن رجوع ساعة النظام لا يُلغي القفل.
+  Future<Duration?> lockRemaining(String identifier) async {
+    final row = await _readAttempt(identifier);
+    if (row == null) return null;
+    final lockedUntil = DateTime.tryParse(row['lockedUntil'] as String? ?? '');
+    if (lockedUntil == null) return null;
+    final effectiveNow = _effectiveNow();
+    final remaining = lockedUntil.difference(effectiveNow);
+    if (remaining.isNegative) return null;
+    return remaining;
+  }
+
+  /// الوقت الفعّال المستخدم في القيود الزمنية (لا يتراجع مع رجوع الساعة).
+  DateTime _effectiveNow() {
+    final now = DateTime.now();
+    final trusted = clockIntegrity?.trustedNow;
+    if (trusted != null && trusted.isAfter(now)) return trusted;
+    return now;
+  }
+
+  Future<void> _registerFailure(String identifier) async {
+    final row = await _readAttempt(identifier);
+    var count = (row?['failCount'] as num?)?.toInt() ?? 0;
+    var lockLevel = (row?['lockLevel'] as num?)?.toInt() ?? 0;
+
+    // ملاحظة: العدّاد لا يُصفَّر بانتهاء القفل — يُصفَّر فقط عند دخول ناجح.
+    // لذلك لا تنفع القفزة بساعة النظام في الحصول على محاولات مجانية جديدة.
+
+    count++;
+    DateTime? newLock;
+    if (count >= maxFailedAttempts) {
+      // مدة قفل متصاعدة: كل قفل يتجاوزه يضاعف المدة (حتى 8 ساعات كحد أقصى).
+      // هذا يجعل القفز بساعة النظام للأمام بلا فائدة تُذكر، لأن العدّاد دائم
+      // والقفل التالي أطول بكثير.
+      final multiplier = 1 << (lockLevel > 6 ? 6 : lockLevel);
+      final duration = Duration(minutes: lockoutDuration.inMinutes * multiplier);
+      newLock = _effectiveNow().add(duration);
+      lockLevel++;
+      lastLoginError =
+          'تم إيقاف الدخول مؤقتاً بعد $maxFailedAttempts محاولات فاشلة.\n'
+          'حاول مرة أخرى بعد ${duration.inMinutes} دقيقة.';
+    } else {
+      final left = maxFailedAttempts - count;
+      lastLoginError = 'بيانات الدخول غير صحيحة. المحاولات المتبقية: $left';
+    }
+
+    await _writeAttempt(identifier, count, lockLevel, newLock);
+  }
+
+  Future<void> _clearFailures(String identifier) async {
+    lastLoginError = null;
+    try {
+      await database.delete('login_attempts', where: 'identifier = ?', whereArgs: [identifier]);
+    } catch (_) {}
+  }
+
+  Future<Map<String, dynamic>?> _readAttempt(String identifier) async {
+    try {
+      final rows = await database.query(
+        'login_attempts',
+        where: 'identifier = ?',
+        whereArgs: [identifier],
+        limit: 1,
+      );
+      return rows.isEmpty ? null : rows.first;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _writeAttempt(
+    String identifier,
+    int count,
+    int lockLevel,
+    DateTime? lockedUntil,
+  ) async {
+    try {
+      await database.insert(
+        'login_attempts',
+        {
+          'identifier': identifier,
+          'failCount': count,
+          'lockLevel': lockLevel,
+          'lockedUntil': lockedUntil?.toIso8601String(),
+          'updatedAt': _effectiveNow().toIso8601String(),
+        },
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+    } catch (_) {}
+  }
+
+  /// كلمات المرور الافتراضية التي يجب تغييرها عند أول دخول.
+  static const Map<String, String> defaultCredentials = {
+    'admin': 'admin123',
+    'reception': '1234',
+  };
+
+  /// يولّد salt عشوائي لكل مستخدم (16 حرف hex).
+  static String generateSalt() {
+    final random = Random.secure();
+    final bytes = List<int>.generate(16, (_) => random.nextInt(256));
+    return bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+  }
+
+  /// تشفير كلمة المرور مع salt (SHA-256). للتوافق مع الحسابات القديمة التي
+  /// كانت بدون salt يتم التحقق من الصيغة القديمة أيضاً عند الدخول.
+  String hashPassword(String password, [String? salt]) {
+    final bytes = utf8.encode(password.trim());
+    if (salt == null || salt.isEmpty) {
+      return sha256.convert(bytes).toString();
+    }
+    return sha256.convert(utf8.encode('$salt::${password.trim()}')).toString();
+  }
+
+  Future<void> initializeDefaultUsersIfEmpty() async {
+    try {
+      final res = await database.rawQuery('SELECT COUNT(*) as count FROM users');
+      final count = (res.first['count'] as num?)?.toInt() ?? 0;
+
+      if (count == 0) {
+        final now = DateTime.now().toIso8601String();
+
+        final adminSalt = generateSalt();
+        await database.insert('users', {
+          'username': 'admin',
+          'displayName': 'مدير النظام',
+          'passwordHash': hashPassword('admin123', adminSalt),
+          'salt': adminSalt,
+          'pin': '1111',
+          'role': 'admin',
+          'isActive': 1,
+          'mustChangePassword': 1,
+          'createdAt': now,
+        });
+
+        final receptionSalt = generateSalt();
+        await database.insert('users', {
+          'username': 'reception',
+          'displayName': 'موظف الاستقبال',
+          'passwordHash': hashPassword('1234', receptionSalt),
+          'salt': receptionSalt,
+          'pin': '1234',
+          'role': 'receptionist',
+          'isActive': 1,
+          'mustChangePassword': 1,
+          'createdAt': now,
+        });
+      }
+    } catch (e) {
+      debugPrint('[AuthService] Error initializing default users: $e');
+    }
+  }
+
+  Future<bool> login({required String username, required String password}) async {
+    try {
+      final cleanUsername = username.trim().toLowerCase();
+      final cleanPassword = password.trim();
+      final identifier = 'user:$cleanUsername';
+
+      // قفل مؤقت بعد محاولات تخمين متكررة
+      final locked = await lockRemaining(identifier);
+      if (locked != null) {
+        lastLoginError =
+            'تم إيقاف الدخول مؤقتاً. حاول مرة أخرى بعد ${locked.inMinutes + 1} دقيقة.';
+        return false;
+      }
+
+      final rows = await database.query(
+        'users',
+        where: 'username = ? AND isActive = 1',
+        whereArgs: [cleanUsername],
+        limit: 1,
+      );
+
+      if (rows.isEmpty) {
+        await _registerFailure(identifier);
+        return false;
+      }
+
+      final userRow = rows.first;
+      final storedHash = userRow['passwordHash'] as String?;
+      final storedSalt = userRow['salt'] as String?;
+      final storedPin = userRow['pin'] as String?;
+
+      final isPasswordValid = _verifyPassword(storedHash, storedSalt, cleanPassword);
+      final isPinValid = (storedPin != null && storedPin.isNotEmpty && storedPin == cleanPassword);
+
+      if (isPasswordValid || isPinValid) {
+        final nowStr = DateTime.now().toIso8601String();
+        await database.update(
+          'users',
+          {'lastLoginAt': nowStr},
+          where: 'id = ?',
+          whereArgs: [userRow['id']],
+        );
+
+        final user = AppUser.fromMap(userRow).copyWith(lastLoginAt: nowStr);
+        currentUserNotifier.value = user;
+        await _clearFailures(identifier);
+        await _log('تسجيل دخول', 'user', '${userRow['id']}', cleanUsername);
+        return true;
+      }
+
+      await _registerFailure(identifier);
+      await _log('محاولة دخول فاشلة', 'user', '${userRow['id']}', cleanUsername);
+      return false;
+    } catch (e) {
+      debugPrint('[AuthService] Login error: $e');
+      return false;
+    }
+  }
+
+  /// تحقق يدعم الصيغتين: salted (الجديدة) و legacy unsalted (القديمة).
+  bool _verifyPassword(String? storedHash, String? storedSalt, String password) {
+    if (storedHash == null) return false;
+    if (storedSalt != null && storedSalt.isNotEmpty) {
+      return storedHash == hashPassword(password, storedSalt);
+    }
+    return storedHash == hashPassword(password);
+  }
+
+  Future<bool> loginWithPin(String pin) async {
+    try {
+      final cleanPin = pin.trim();
+      if (cleanPin.isEmpty) return false;
+      final identifier = 'pin:$cleanPin';
+
+      final locked = await lockRemaining(identifier);
+      if (locked != null) {
+        lastLoginError =
+            'تم إيقاف الدخول مؤقتاً. حاول مرة أخرى بعد ${locked.inMinutes + 1} دقيقة.';
+        return false;
+      }
+
+      final rows = await database.query(
+        'users',
+        where: 'pin = ? AND isActive = 1',
+        whereArgs: [cleanPin],
+        limit: 1,
+      );
+
+      if (rows.isEmpty) {
+        await _registerFailure(identifier);
+        return false;
+      }
+
+      final userRow = rows.first;
+      final nowStr = DateTime.now().toIso8601String();
+      await database.update(
+        'users',
+        {'lastLoginAt': nowStr},
+        where: 'id = ?',
+        whereArgs: [userRow['id']],
+      );
+
+      final user = AppUser.fromMap(userRow).copyWith(lastLoginAt: nowStr);
+      currentUserNotifier.value = user;
+      await _clearFailures(identifier);
+      await _log('تسجيل دخول بـ PIN', 'user', '${userRow['id']}', '${userRow['username']}');
+      return true;
+    } catch (e) {
+      debugPrint('[AuthService] PIN Login error: $e');
+      return false;
+    }
+  }
+
+  void logout() {
+    final username = currentUser?.username;
+    currentUserNotifier.value = null;
+    if (username != null) {
+      _log('تسجيل خروج', 'user', null, username);
+    }
+  }
+
+  /// كتابة عملية في سجل التدقيق (بدون إيقاف العملية الأصلية عند الفشل).
+  Future<void> _log(String action, String entityType, String? entityId, String? details) async {
+    try {
+      await AuditLogService(database: database).log(
+        action: action,
+        entityType: entityType,
+        entityId: entityId,
+        details: details,
+        username: currentUser?.username,
+      );
+    } catch (_) {}
+  }
+
+  /// قائمة كل المستخدمين (للإدارة).
+  Future<List<AppUser>> getAllUsers() async {
+    try {
+      final rows = await database.query('users', orderBy: 'id ASC');
+      return rows.map((r) => AppUser.fromMap(r)).toList();
+    } catch (e) {
+      debugPrint('[AuthService] Error loading users: $e');
+      return [];
+    }
+  }
+
+  /// يتحقق من أن الـ PIN غير مستخدم في حساب آخر (تفرّد PIN).
+  Future<bool> isPinAvailable(String pin, {int? excludeUserId}) async {
+    final clean = pin.trim();
+    if (clean.isEmpty) return false;
+    final rows = await database.query(
+      'users',
+      where: 'pin = ? AND id != ?',
+      whereArgs: [clean, excludeUserId ?? -1],
+      limit: 1,
+    );
+    return rows.isEmpty;
+  }
+
+  /// يتحقق من أن المستخدم كلمة المرور الافتراضية (لإجبار تغييرها).
+  Future<bool> hasDefaultPassword(int userId) async {
+    final rows = await database.query(
+      'users',
+      where: 'id = ?',
+      whereArgs: [userId],
+      limit: 1,
+    );
+    if (rows.isEmpty) return false;
+    final row = rows.first;
+    final storedHash = row['passwordHash'] as String?;
+    final storedSalt = row['salt'] as String?;
+    final username = (row['username'] as String? ?? '').toLowerCase();
+    final defaultPassword = defaultCredentials[username];
+    if (defaultPassword == null) {
+      return ((row['mustChangePassword'] as int? ?? 0) == 1);
+    }
+    return _verifyPassword(storedHash, storedSalt, defaultPassword);
+  }
+
+  /// عدد المديرين النشطين (لحماية آخر مدير في النظام).
+  Future<int> countActiveAdmins({int? excludeUserId}) async {
+    final res = await database.rawQuery(
+      "SELECT COUNT(*) as count FROM users WHERE role = 'admin' AND isActive = 1 AND id != ?",
+      [excludeUserId ?? -1],
+    );
+    return (res.first['count'] as num?)?.toInt() ?? 0;
+  }
+
+  Future<int> createUser(AppUser user, String password) async {
+    final now = DateTime.now().toIso8601String();
+    final salt = generateSalt();
+    final userMap = user.toMap(passwordHash: hashPassword(password, salt), salt: salt);
+    userMap['createdAt'] = now;
+    userMap['mustChangePassword'] = user.mustChangePassword ? 1 : 0;
+    final id = await database.insert('users', userMap);
+    await _log('إضافة مستخدم', 'user', '$id', '${user.username} (${user.role.name})');
+    return id;
+  }
+
+  Future<void> updateUser(AppUser user, {String? newPassword}) async {
+    if (user.id == null) return;
+
+    // حراسة آخر مدير نشط: لا يمكن تنزيل صلاحية أو تعطيل آخر مدير في النظام.
+    final isLosingAdmin = user.role != UserRole.admin || !user.isActive;
+    if (isLosingAdmin) {
+      final others = await countActiveAdmins(excludeUserId: user.id);
+      if (others == 0) {
+        throw Exception('لا يمكن تعطيل أو تنزيل صلاحية آخر مدير نشط في النظام.\nأضف حساب مدير آخر أولاً.');
+      }
+    }
+
+    final userMap = user.toMap();
+    if (newPassword != null && newPassword.trim().isNotEmpty) {
+      final salt = generateSalt();
+      userMap['passwordHash'] = hashPassword(newPassword.trim(), salt);
+      userMap['salt'] = salt;
+      userMap['mustChangePassword'] = 0;
+    }
+
+    await database.update(
+      'users',
+      userMap,
+      where: 'id = ?',
+      whereArgs: [user.id],
+    );
+
+    // If currently logged in user was updated, refresh state
+    if (currentUser?.id == user.id) {
+      currentUserNotifier.value = user;
+    }
+
+    await _log(
+      'تعديل مستخدم',
+      'user',
+      '${user.id}',
+      '${user.username} — الدور: ${user.role.name} — نشط: ${user.isActive}'
+          '${newPassword != null && newPassword.trim().isNotEmpty ? ' — تم تغيير كلمة المرور' : ''}',
+    );
+  }
+
+  /// تغيير كلمة المرور للحساب الحالي (مع salt جديد).
+  Future<void> changeOwnPassword(int userId, String newPassword, {String? newPin}) async {
+    final rows = await database.query('users', where: 'id = ?', whereArgs: [userId], limit: 1);
+    if (rows.isEmpty) throw Exception('المستخدم غير موجود');
+
+    final salt = generateSalt();
+    final updates = <String, dynamic>{
+      'passwordHash': hashPassword(newPassword, salt),
+      'salt': salt,
+      'mustChangePassword': 0,
+    };
+
+    if (newPin != null && newPin.trim().isNotEmpty) {
+      if (!await isPinAvailable(newPin, excludeUserId: userId)) {
+        throw Exception('رمز PIN مستخدم بالفعل في حساب آخر');
+      }
+      updates['pin'] = newPin.trim();
+    }
+
+    await database.update('users', updates, where: 'id = ?', whereArgs: [userId]);
+
+    final refreshed = await database.query('users', where: 'id = ?', whereArgs: [userId], limit: 1);
+    if (refreshed.isNotEmpty && currentUser?.id == userId) {
+      currentUserNotifier.value = AppUser.fromMap(refreshed.first);
+    }
+  }
+
+  Future<void> deleteUser(int userId) async {
+    // Prevent deleting the main admin account if it's the last one
+    final userRow = await database.query('users', where: 'id = ?', whereArgs: [userId]);
+    if (userRow.isNotEmpty && userRow.first['username'] == 'admin') {
+      final others = await countActiveAdmins(excludeUserId: userId);
+      if (others == 0) {
+        throw Exception('لا يمكن حذف حساب المدير الرئيسي للنظام (لا يوجد مدير نشط آخر)');
+      }
+    }
+    await database.delete('users', where: 'id = ?', whereArgs: [userId]);
+    await _log('حذف مستخدم', 'user', '$userId', userRow.isNotEmpty ? '${userRow.first['username']}' : null);
+  }
+}

@@ -1,0 +1,979 @@
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+import 'dart:io' show Platform, File;
+import 'package:flutter/foundation.dart';
+import 'package:path/path.dart';
+import 'package:path_provider/path_provider.dart';
+
+class DatabaseHelper {
+  static final DatabaseHelper instance = DatabaseHelper._init();
+  static Database? _database;
+
+  DatabaseHelper._init();
+
+  /// اسم ملف قاعدة البيانات الرئيسي داخل مجلد المستندات.
+  static const String dbFileName = 'gym_database.db';
+
+  /// بادئة ملف الاستعادة المعلّق (يُطبَّق عند إعادة تشغيل التطبيق).
+  static const String pendingRestoreSuffix = '.restore_pending';
+
+  /// مسار مخصص لقاعدة البيانات (يُستخدم في الاختبارات الآلية).
+  static String? pathOverride;
+
+  Future<Database> get database async {
+    if (_database != null && _database!.isOpen) return _database!;
+    _database = await _initDB(dbFileName);
+    return _database!;
+  }
+
+  /// يغلق الاتصال الحالي بقاعدة البيانات (يُستخدم قبل الاستعادة/إعادة التشغيل).
+  Future<void> close() async {
+    try {
+      if (_database != null && _database!.isOpen) {
+        await _database!.close();
+      }
+    } catch (_) {
+      // ignore
+    }
+    _database = null;
+  }
+
+  /// مسار ملف قاعدة البيانات على القرص.
+  Future<String> getDatabasePath() async {
+    final dbPath = await getApplicationDocumentsDirectory();
+    return join(dbPath.path, dbFileName);
+  }
+
+  Future<Database> _initDB(String filePath) async {
+    if (Platform.isWindows || Platform.isLinux || Platform.isMacOS) {
+      sqfliteFfiInit();
+      databaseFactory = databaseFactoryFfi;
+    }
+
+    String path;
+    final override = pathOverride;
+    if (override != null) {
+      path = override;
+    } else {
+      final dbPath = await getApplicationDocumentsDirectory();
+      path = join(dbPath.path, filePath);
+    }
+
+    // تطبيق أي نسخة استعادة معلّقة قبل فتح القاعدة (يمنع الكتابة فوق ملف مستعاد).
+    await _applyPendingRestore(path);
+
+    final database = await databaseFactory.openDatabase(
+      path,
+      options: OpenDatabaseOptions(
+        version: 5,
+        onCreate: _createDB,
+        onUpgrade: _onUpgrade,
+      ),
+    );
+    await database.execute('PRAGMA foreign_keys = ON');
+    await _ensureAllTables(database);
+    await _migrateSchema(database);
+    return database;
+  }
+
+  /// إنشاء/تحديث كل الجداولgpio المتابعة (idempotent).
+  Future<void> _ensureAllTables(Database db) async {
+    await _ensurePtTables(db);
+    await _ensureGymProfileTable(db);
+    await _ensureLicenseTable(db);
+    await _ensureAppSettingsTable(db);
+    await _ensureAuditLogTable(db);
+    await _ensureLoginAttemptsTable(db);
+    await _ensurePosTables(db);
+    await _ensureUsersTable(db);
+    await _ensureMeasurementsTable(db);
+    await _ensureShiftsTable(db);
+    await _ensureLockersTable(db);
+    await _ensureClassesTables(db);
+    await _ensureCrmTables(db);
+  }
+
+  /// يطبّق نسخة استعادة معلّقة (إن وُجدت) على ملف قاعدة البيانات قبل فتحه.
+  Future<void> _applyPendingRestore(String dbPath) async {
+    final pending = File('$dbPath$pendingRestoreSuffix');
+    if (!await pending.exists()) return;
+    try {
+      final target = File(dbPath);
+      if (await target.exists()) {
+        final safety = File(
+          '$dbPath.pre_restore_${DateTime.now().millisecondsSinceEpoch}.bak',
+        );
+        await target.copy(safety.path);
+      }
+      await pending.copy(dbPath);
+      await pending.delete();
+      debugPrint('[DatabaseHelper] Pending restore applied successfully.');
+    } catch (e) {
+      debugPrint('[DatabaseHelper] Failed to apply pending restore: $e');
+      if (await pending.exists()) {
+        try {
+          await pending.rename('$dbPath.restore_failed');
+        } catch (_) {}
+      }
+    }
+  }
+
+  Future _createDB(Database db, int version) async {
+    const idType = 'INTEGER PRIMARY KEY AUTOINCREMENT';
+    const textType = 'TEXT NOT NULL';
+    const textNullType = 'TEXT';
+    const integerType = 'INTEGER NOT NULL';
+    const doubleType = 'REAL NOT NULL';
+    const doubleNullType = 'REAL';
+
+    await db.execute('''
+CREATE TABLE members (
+  id $idType,
+  code $textNullType UNIQUE,
+  name $textType,
+  phone $textNullType,
+  height $doubleNullType,
+  weight $doubleNullType,
+  trainingProgram $textNullType,
+  notes $textNullType,
+  subscriptionType $textType,
+  startDate $textType,
+  endDate $textType,
+  status $textType
+)
+''');
+
+    await db.execute('''
+CREATE TABLE subscriptions (
+  id $idType,
+  memberId $integerType,
+  type $textType,
+  startDate $textType,
+  endDate $textType,
+  price $doubleType,
+  status $textType,
+  FOREIGN KEY (memberId) REFERENCES members(id) ON DELETE CASCADE
+)
+''');
+
+    await db.execute('''
+CREATE TABLE attendance (
+  id $idType,
+  memberId $integerType,
+  date $textType,
+  time $textType,
+  shiftId INTEGER,
+  FOREIGN KEY (memberId) REFERENCES members(id) ON DELETE CASCADE
+)
+''');
+
+    await db.execute('''
+CREATE TABLE payments (
+  id $idType,
+  memberId INTEGER,
+  description $textType,
+  amount $doubleType,
+  date $textType,
+  type $textType
+)
+''');
+
+    await _ensurePtTables(db);
+  }
+
+  Future _onUpgrade(Database db, int oldVersion, int newVersion) async {
+    if (oldVersion < 2) {
+      await db.execute('''
+CREATE TABLE subscriptions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  memberId INTEGER NOT NULL,
+  type TEXT NOT NULL,
+  startDate TEXT NOT NULL,
+  endDate TEXT NOT NULL,
+  price REAL NOT NULL,
+  status TEXT NOT NULL,
+  FOREIGN KEY (memberId) REFERENCES members(id) ON DELETE CASCADE
+)
+''');
+
+      final members = await db.query('members');
+      for (var member in members) {
+        await db.insert('subscriptions', {
+          'memberId': member['id'],
+          'type': member['subscriptionType'],
+          'startDate': member['startDate'],
+          'endDate': member['endDate'],
+          'price': 0.0,
+          'status': member['status'],
+        });
+      }
+
+      await db.execute('ALTER TABLE payments ADD COLUMN memberId INTEGER');
+    }
+
+    if (oldVersion < 3) {
+      await db.execute('ALTER TABLE members ADD COLUMN code TEXT UNIQUE');
+      await db.execute('ALTER TABLE members ADD COLUMN height REAL');
+      await db.execute('ALTER TABLE members ADD COLUMN weight REAL');
+      await db.execute('ALTER TABLE members ADD COLUMN trainingProgram TEXT');
+      await db.execute('ALTER TABLE members ADD COLUMN notes TEXT');
+    }
+
+    if (oldVersion < 4) {
+      await _ensurePtTables(db);
+    }
+
+    if (oldVersion < 5) {
+      // ضمان وجود كل الجداول أولاً، ثم الترحيل (قد تكون جداول جديدة غير موجودة بعد)
+      await _ensureAllTables(db);
+      await _migrateSchema(db);
+    }
+  }
+
+  /// إعدادات عامة للتطبيق (مفتاح/قيمة) تُستخدم لحالة النسخة التجريبية للترخيص.
+  Future<void> _ensureAppSettingsTable(Database db) async {
+    await db.execute('''
+CREATE TABLE IF NOT EXISTS app_settings (
+  key TEXT PRIMARY KEY,
+  value TEXT
+)
+''');
+  }
+
+  /// سجل تدقيق للعمليات الحساسة (حذف/تعديل/استعادة).
+  Future<void> _ensureAuditLogTable(Database db) async {
+    await db.execute('''
+CREATE TABLE IF NOT EXISTS audit_log (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  createdAt TEXT NOT NULL,
+  username TEXT,
+  action TEXT NOT NULL,
+  entityType TEXT,
+  entityId TEXT,
+  details TEXT
+)
+''');
+  }
+
+  /// محاولات الدخول الفاشلة — تُحفظ بشكل دائم حتى لا يُصفّر العدّاد
+  /// بإعادة تشغيل التطبيق أو بتغيير ساعة النظام.
+  Future<void> _ensureLoginAttemptsTable(Database db) async {
+    await db.execute('''
+CREATE TABLE IF NOT EXISTS login_attempts (
+  identifier TEXT PRIMARY KEY,
+  failCount INTEGER NOT NULL DEFAULT 0,
+  lockLevel INTEGER NOT NULL DEFAULT 0,
+  lockedUntil TEXT,
+  updatedAt TEXT
+)
+''');
+  }
+
+  /// أعمدة إضافية لأعمدة موجودة، تُنفَّذ فقط إذا لم تكن موجودة (idempotent).
+  Future<void> _addColumnIfMissing(
+    Database db,
+    String table,
+    String column,
+    String definition,
+  ) async {
+    final cols = await db.rawQuery('PRAGMA table_info($table)');
+    if (cols.isEmpty) {
+      // الجدول غير موجود أصلاً — لا يمكن إضافة عمود إليه
+      return;
+    }
+    final exists = cols.any((c) => (c['name'] as String?) == column);
+    if (!exists) {
+      await db.execute('ALTER TABLE $table ADD COLUMN $column $definition');
+    }
+  }
+
+  /// ترحيل موحّد للمخطط: يضيف الأعمدة الناقصة ويصحّح القيم المتعارضة.
+  /// يُنفَّذ في كل إقلاع ويضمن أن قواعد البيانات القديمة تطابق الكود الحالي.
+  Future<void> _migrateSchema(Database db) async {
+    // --- المدفوعات: وقت تسجيل دقيق + طريقة الدفع ---
+    await _addColumnIfMissing(db, 'payments', 'createdAt', 'TEXT');
+    await _addColumnIfMissing(
+      db,
+      'payments',
+      'paymentMethod',
+      "TEXT DEFAULT 'نقدي'",
+    );
+
+    // --- الأعضاء: بيانات التجميد (لاحتساب الأيام المتبقية بدقة) ---
+    await _addColumnIfMissing(db, 'members', 'freezeDays', 'INTEGER DEFAULT 0');
+    await _addColumnIfMissing(db, 'members', 'frozenUntil', 'TEXT');
+
+    // --- المستخدمون: salt لكل مستخدم + إجبار تغيير كلمة المرور الافتراضية ---
+    await _addColumnIfMissing(db, 'users', 'salt', 'TEXT');
+    await _addColumnIfMissing(
+      db,
+      'users',
+      'mustChangePassword',
+      'INTEGER DEFAULT 0',
+    );
+
+    // --- طلبات POS: دعم الإلغاء/المرتجع ---
+    await _addColumnIfMissing(
+      db,
+      'pos_orders',
+      'status',
+      "TEXT DEFAULT 'completed'",
+    );
+    await _addColumnIfMissing(db, 'pos_orders', 'voidedAt', 'TEXT');
+    await _addColumnIfMissing(db, 'pos_orders', 'voidReason', 'TEXT');
+
+    // --- الحصص الجماعية: توحيد الأعمدة المستخدمة في الكود ---
+    await _addColumnIfMissing(db, 'fitness_classes', 'instructor', 'TEXT');
+    await _addColumnIfMissing(db, 'fitness_classes', 'capacity', 'INTEGER');
+    await _addColumnIfMissing(
+      db,
+      'fitness_classes',
+      'colorHex',
+      "TEXT DEFAULT '#FF7643'",
+    );
+    await _addColumnIfMissing(db, 'fitness_classes', 'notes', 'TEXT');
+    await _addColumnIfMissing(
+      db,
+      'fitness_classes',
+      'pricePerSession',
+      'REAL DEFAULT 0.0',
+    );
+    await _addColumnIfMissing(
+      db,
+      'fitness_classes',
+      'isActive',
+      'INTEGER NOT NULL DEFAULT 1',
+    );
+
+    // توحيد أسماء الأيام: من رقم (1=السبت) إلى نص عربي
+    await db.rawUpdate('''
+      UPDATE fitness_classes
+      SET dayOfWeek = CASE CAST(dayOfWeek AS INTEGER)
+        WHEN 1 THEN 'السبت'
+        WHEN 2 THEN 'الأحد'
+        WHEN 3 THEN 'الاثنين'
+        WHEN 4 THEN 'الثلاثاء'
+        WHEN 5 THEN 'الأربعاء'
+        WHEN 6 THEN 'الخميس'
+        WHEN 7 THEN 'الجمعة'
+        ELSE dayOfWeek
+      END
+      WHERE typeof(dayOfWeek) = 'integer'
+    ''');
+
+    // نقل المدرب والسعة القديمة إلى الأعمدة الموحّدة
+    await db.rawUpdate(
+      "UPDATE fitness_classes SET instructor = trainerName WHERE (instructor IS NULL OR instructor = '') AND trainerName IS NOT NULL",
+    );
+    await db.rawUpdate(
+      'UPDATE fitness_classes SET capacity = maxCapacity WHERE capacity IS NULL OR capacity = 0',
+    );
+    // توحيد كتابة أسماء الأيام (الإثنين → الاثنين)
+    await db.rawUpdate(
+      "UPDATE fitness_classes SET dayOfWeek = 'الاثنين' WHERE dayOfWeek = 'الإثنين'",
+    );
+
+    // --- الخزائن: توحيد أسماء الأقسام مع الواجهة ---
+    await db.rawUpdate(
+      "UPDATE lockers SET section = 'صالة رجال' WHERE section = 'رجال' OR section = 'A'",
+    );
+    await db.rawUpdate(
+      "UPDATE lockers SET section = 'صالة سيدات' WHERE section = 'سيدات' OR section = 'B'",
+    );
+
+    // --- بوت انتهاء الاشتراك (على من تجاوز endDate) ---
+    await _addColumnIfMissing(
+      db,
+      'crm_settings',
+      'autoExpiredEnabled',
+      'INTEGER DEFAULT 1',
+    );
+
+    // --- قوالب رسائل انتهاء الاشتراك ---
+    await _addColumnIfMissing(
+      db,
+      'crm_settings',
+      'expiredMessageTemplate',
+      'TEXT',
+    );
+
+    // --- ربط سجلات الحضور بالوردية (لتمييز تكرار الدخول في نفس الوردية) ---
+    await _addColumnIfMissing(db, 'attendance', 'shiftId', 'INTEGER');
+
+    // --- سجل الرسائل: عمودا القناة والمعرّف من المزوّد ---
+    await _addColumnIfMissing(db, 'crm_message_logs', 'sendMethod', 'TEXT');
+    await _addColumnIfMissing(
+      db,
+      'crm_message_logs',
+      'providerMessageId',
+      'TEXT',
+    );
+
+    // --- واتساب كلاود API (أعمدة إعدادات CRM) ---
+    await _addColumnIfMissing(
+      db,
+      'crm_settings',
+      'waProvider',
+      "TEXT DEFAULT 'wa_me'",
+    );
+    await _addColumnIfMissing(
+      db,
+      'crm_settings',
+      'waMetaPhoneNumberId',
+      "TEXT DEFAULT ''",
+    );
+    await _addColumnIfMissing(
+      db,
+      'crm_settings',
+      'waMetaAccessToken',
+      "TEXT DEFAULT ''",
+    );
+    await _addColumnIfMissing(
+      db,
+      'crm_settings',
+      'waMetaApiVersion',
+      "TEXT DEFAULT 'v21.0'",
+    );
+    await _addColumnIfMissing(
+      db,
+      'crm_settings',
+      'waAutoSendEnabled',
+      'INTEGER DEFAULT 0',
+    );
+    await _addColumnIfMissing(
+      db,
+      'crm_settings',
+      'waAutoSendDailyLimit',
+      'INTEGER DEFAULT 100',
+    );
+
+    // --- تعبئة paymentMethod للسجلات القديمة ---
+    await db.rawUpdate(
+      "UPDATE payments SET paymentMethod = 'نقدي' WHERE paymentMethod IS NULL OR paymentMethod = ''",
+    );
+
+    // --- توحيد نسب عمولة المدربين (تُخزَّن ككسر: 0.20 = 20%) ---
+    await db.rawUpdate(
+      'UPDATE trainers SET commissionRate = commissionRate / 100.0 WHERE commissionRate > 1',
+    );
+
+    // --- الورديات: رقم هاتف الكاشير (يُضاف للقواعد القديمة بدون أي خسارة بيانات) ---
+    await _addColumnIfMissing(db, 'shifts', 'cashierPhone', 'TEXT');
+  }
+
+  Future<void> _ensurePtTables(Database db) async {
+    await db.execute('''
+CREATE TABLE IF NOT EXISTS trainers (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  phone TEXT,
+  specialty TEXT,
+  commissionRate REAL DEFAULT 0,
+  notes TEXT,
+  status TEXT NOT NULL DEFAULT 'نشط'
+)
+''');
+
+    await db.execute('''
+CREATE TABLE IF NOT EXISTS pt_subscriptions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  memberId INTEGER NOT NULL,
+  trainerId INTEGER NOT NULL,
+  packageType TEXT NOT NULL,
+  totalSessions INTEGER NOT NULL,
+  completedSessions INTEGER NOT NULL DEFAULT 0,
+  price REAL NOT NULL,
+  startDate TEXT NOT NULL,
+  endDate TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'نشط',
+  notes TEXT,
+  FOREIGN KEY (memberId) REFERENCES members(id) ON DELETE CASCADE,
+  FOREIGN KEY (trainerId) REFERENCES trainers(id) ON DELETE CASCADE
+)
+''');
+
+    await db.execute('''
+CREATE TABLE IF NOT EXISTS pt_sessions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  ptSubscriptionId INTEGER NOT NULL,
+  memberId INTEGER NOT NULL,
+  trainerId INTEGER NOT NULL,
+  date TEXT NOT NULL,
+  time TEXT NOT NULL,
+  notes TEXT,
+  FOREIGN KEY (ptSubscriptionId) REFERENCES pt_subscriptions(id) ON DELETE CASCADE
+)
+''');
+  }
+
+  Future<void> _ensureGymProfileTable(Database db) async {
+    await db.execute('''
+CREATE TABLE IF NOT EXISTS gym_profile (
+  id INTEGER PRIMARY KEY,
+  gymName TEXT NOT NULL,
+  phone TEXT,
+  address TEXT,
+  slogan TEXT,
+  currency TEXT DEFAULT 'ج.م'
+)
+''');
+
+    final res = await db.rawQuery('SELECT COUNT(*) as count FROM gym_profile');
+    final count = (res.first['count'] as num?)?.toInt() ?? 0;
+    if (count == 0) {
+      await db.insert('gym_profile', {
+        'id': 1,
+        'gymName': 'Raqeem Gym',
+        'phone': '01000000000',
+        'address': 'الفرع الرئيسي',
+        'slogan': 'صحتك ولياقتك أولويتنا 💪',
+        'currency': 'ج.م',
+      });
+    }
+  }
+
+  Future<void> _ensureLicenseTable(Database db) async {
+    await db.execute('''
+CREATE TABLE IF NOT EXISTS app_license (
+  id INTEGER PRIMARY KEY,
+  licenseToken TEXT NOT NULL,
+  activatedAt TEXT NOT NULL
+)
+''');
+  }
+
+  Future<void> _ensurePosTables(Database db) async {
+    await db.execute('''
+CREATE TABLE IF NOT EXISTS pos_products (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  barcode TEXT UNIQUE,
+  name TEXT NOT NULL,
+  category TEXT NOT NULL,
+  costPrice REAL NOT NULL DEFAULT 0.0,
+  sellingPrice REAL NOT NULL DEFAULT 0.0,
+  stockQuantity INTEGER NOT NULL DEFAULT 0,
+  minStockAlert INTEGER NOT NULL DEFAULT 5,
+  unit TEXT NOT NULL DEFAULT 'قطعة',
+  createdAt TEXT NOT NULL
+)
+''');
+
+    await db.execute('''
+CREATE TABLE IF NOT EXISTS pos_orders (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  orderNumber TEXT NOT NULL UNIQUE,
+  memberId INTEGER,
+  customerName TEXT NOT NULL,
+  totalAmount REAL NOT NULL,
+  totalCost REAL NOT NULL DEFAULT 0.0,
+  discount REAL NOT NULL DEFAULT 0.0,
+  paidAmount REAL NOT NULL,
+  paymentMethod TEXT NOT NULL DEFAULT 'نقدي',
+  date TEXT NOT NULL,
+  time TEXT NOT NULL,
+  notes TEXT,
+  FOREIGN KEY (memberId) REFERENCES members(id) ON DELETE SET NULL
+)
+''');
+
+    await db.execute('''
+CREATE TABLE IF NOT EXISTS pos_order_items (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  orderId INTEGER NOT NULL,
+  productId INTEGER NOT NULL,
+  productName TEXT NOT NULL,
+  quantity INTEGER NOT NULL,
+  unitPrice REAL NOT NULL,
+  unitCost REAL NOT NULL DEFAULT 0.0,
+  subtotal REAL NOT NULL,
+  FOREIGN KEY (orderId) REFERENCES pos_orders(id) ON DELETE CASCADE
+)
+''');
+
+    // Seed starter products if empty
+    final res = await db.rawQuery('SELECT COUNT(*) as count FROM pos_products');
+    final count = (res.first['count'] as num?)?.toInt() ?? 0;
+    if (count == 0) {
+      final now = DateTime.now().toIso8601String();
+      final starterProducts = [
+        {
+          'barcode': '6221001001',
+          'name': 'مياه معدنية 600 مل',
+          'category': 'مشروبات',
+          'costPrice': 4.0,
+          'sellingPrice': 7.0,
+          'stockQuantity': 48,
+          'minStockAlert': 12,
+          'unit': 'زجاجة',
+          'createdAt': now,
+        },
+        {
+          'barcode': '6221001002',
+          'name': 'مشروب طاقة ريد بول 250 مل',
+          'category': 'مشروبات',
+          'costPrice': 35.0,
+          'sellingPrice': 45.0,
+          'stockQuantity': 24,
+          'minStockAlert': 6,
+          'unit': 'علبة',
+          'createdAt': now,
+        },
+        {
+          'barcode': '6221001003',
+          'name': 'سكوب واي بروتين جولد ستاندرد',
+          'category': 'مكملات وسكوبات',
+          'costPrice': 22.0,
+          'sellingPrice': 35.0,
+          'stockQuantity': 50,
+          'minStockAlert': 10,
+          'unit': 'سكوب',
+          'createdAt': now,
+        },
+        {
+          'barcode': '6221001004',
+          'name': 'بروتين بار شوكولاتة كرانش',
+          'category': 'سناكس وصحي',
+          'costPrice': 20.0,
+          'sellingPrice': 30.0,
+          'stockQuantity': 30,
+          'minStockAlert': 8,
+          'unit': 'قطعة',
+          'createdAt': now,
+        },
+        {
+          'barcode': '6221001005',
+          'name': 'سكوب كرياتين مونوهيدرات',
+          'category': 'مكملات وسكوبات',
+          'costPrice': 10.0,
+          'sellingPrice': 20.0,
+          'stockQuantity': 60,
+          'minStockAlert': 15,
+          'unit': 'سكوب',
+          'createdAt': now,
+        },
+        {
+          'barcode': '6221001006',
+          'name': 'شيكر جيم بروتين 700 مل',
+          'category': 'مستلزمات رياضية',
+          'costPrice': 45.0,
+          'sellingPrice': 70.0,
+          'stockQuantity': 15,
+          'minStockAlert': 3,
+          'unit': 'قطعة',
+          'createdAt': now,
+        },
+      ];
+
+      for (var p in starterProducts) {
+        await db.insert('pos_products', p);
+      }
+    }
+  }
+
+  Future<void> _ensureUsersTable(Database db) async {
+    await db.execute('''
+CREATE TABLE IF NOT EXISTS users (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  username TEXT UNIQUE NOT NULL,
+  displayName TEXT NOT NULL,
+  passwordHash TEXT NOT NULL,
+  salt TEXT,
+  pin TEXT,
+  role TEXT NOT NULL DEFAULT 'receptionist',
+  phone TEXT,
+  isActive INTEGER NOT NULL DEFAULT 1,
+  mustChangePassword INTEGER NOT NULL DEFAULT 0,
+  createdAt TEXT NOT NULL,
+  lastLoginAt TEXT
+)
+''');
+  }
+
+  Future<void> _ensureMeasurementsTable(Database db) async {
+    await db.execute('''
+CREATE TABLE IF NOT EXISTS body_measurements (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  memberId INTEGER NOT NULL,
+  date TEXT NOT NULL,
+  weight REAL NOT NULL,
+  height REAL,
+  bodyFatPercentage REAL,
+  muscleMass REAL,
+  waterPercentage REAL,
+  chest REAL,
+  waist REAL,
+  arms REAL,
+  thighs REAL,
+  bmi REAL,
+  bmr REAL,
+  notes TEXT,
+  FOREIGN KEY (memberId) REFERENCES members(id) ON DELETE CASCADE
+)
+''');
+  }
+
+  Future<void> _ensureShiftsTable(Database db) async {
+    await db.execute('''
+CREATE TABLE IF NOT EXISTS shifts (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  cashierId INTEGER,
+  cashierName TEXT NOT NULL,
+  cashierPhone TEXT,
+  openedAt TEXT NOT NULL,
+  closedAt TEXT,
+  openingCash REAL NOT NULL DEFAULT 0.0,
+  closingCashCounted REAL,
+  expectedCash REAL,
+  difference REAL DEFAULT 0.0,
+  totalCard REAL DEFAULT 0.0,
+  totalWallet REAL DEFAULT 0.0,
+  totalRevenue REAL DEFAULT 0.0,
+  totalExpenses REAL DEFAULT 0.0,
+  notes TEXT,
+  status TEXT NOT NULL DEFAULT 'open'
+)
+''');
+  }
+
+  Future<void> _ensureLockersTable(Database db) async {
+    await db.execute('''
+CREATE TABLE IF NOT EXISTS lockers (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  lockerNumber TEXT UNIQUE NOT NULL,
+  section TEXT NOT NULL DEFAULT 'صالة رجال',
+  status TEXT NOT NULL DEFAULT 'available',
+  currentMemberId INTEGER,
+  currentMemberName TEXT,
+  currentMemberPhone TEXT,
+  rentalStartDate TEXT,
+  rentalEndDate TEXT,
+  rentalFee REAL DEFAULT 0.0,
+  depositFee REAL DEFAULT 0.0,
+  notes TEXT
+)
+''');
+
+    // Seed initial lockers if empty
+    final lockerRes = await db.rawQuery(
+      'SELECT COUNT(*) as count FROM lockers',
+    );
+    final count = (lockerRes.first['count'] as num?)?.toInt() ?? 0;
+    if (count == 0) {
+      for (int i = 101; i <= 112; i++) {
+        await db.insert('lockers', {
+          'lockerNumber': '$i',
+          'section': 'صالة رجال',
+          'status': 'available',
+          'rentalFee': 100.0,
+          'depositFee': 50.0,
+        });
+      }
+      for (int i = 201; i <= 208; i++) {
+        await db.insert('lockers', {
+          'lockerNumber': '$i',
+          'section': 'صالة سيدات',
+          'status': 'available',
+          'rentalFee': 100.0,
+          'depositFee': 50.0,
+        });
+      }
+    }
+  }
+
+  Future<void> _ensureClassesTables(Database db) async {
+    await db.execute('''
+CREATE TABLE IF NOT EXISTS fitness_classes (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  title TEXT NOT NULL,
+  trainerId INTEGER,
+  trainerName TEXT,
+  instructor TEXT,
+  dayOfWeek TEXT NOT NULL,
+  startTime TEXT NOT NULL,
+  endTime TEXT NOT NULL,
+  room TEXT,
+  maxCapacity INTEGER NOT NULL DEFAULT 20,
+  capacity INTEGER NOT NULL DEFAULT 20,
+  colorHex TEXT DEFAULT '#FF7643',
+  notes TEXT,
+  pricePerSession REAL DEFAULT 0.0,
+  isActive INTEGER NOT NULL DEFAULT 1
+)
+''');
+
+    await db.execute('''
+CREATE TABLE IF NOT EXISTS class_bookings (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  classId INTEGER NOT NULL,
+  memberId INTEGER NOT NULL,
+  memberName TEXT NOT NULL,
+  memberPhone TEXT,
+  bookingDate TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'confirmed',
+  FOREIGN KEY (classId) REFERENCES fitness_classes(id) ON DELETE CASCADE,
+  FOREIGN KEY (memberId) REFERENCES members(id) ON DELETE CASCADE
+)
+''');
+
+    // Seed starter classes if empty
+    final classRes = await db.rawQuery(
+      'SELECT COUNT(*) as count FROM fitness_classes',
+    );
+    final classCount = (classRes.first['count'] as num?)?.toInt() ?? 0;
+    if (classCount == 0) {
+      final starterClasses = [
+        {
+          'title': 'كروس فيت لياقة وقوة (Crossfit WOD)',
+          'trainerName': 'كابتن أحمد سامي',
+          'instructor': 'كابتن أحمد سامي',
+          'dayOfWeek': 'السبت',
+          'startTime': '18:00',
+          'endTime': '19:00',
+          'room': 'صالة الوظيفي (Zone A)',
+          'maxCapacity': 15,
+          'capacity': 15,
+          'pricePerSession': 50.0,
+          'isActive': 1,
+        },
+        {
+          'title': 'سبينينج حرق دهون (Spinning Cardio)',
+          'trainerName': 'كابتن محمود رضا',
+          'instructor': 'كابتن محمود رضا',
+          'dayOfWeek': 'الاثنين',
+          'startTime': '19:30',
+          'endTime': '20:30',
+          'room': 'قاعة الدراجات (Spinning Studio)',
+          'maxCapacity': 20,
+          'capacity': 20,
+          'pricePerSession': 40.0,
+          'isActive': 1,
+        },
+        {
+          'title': 'ملاكمة ولياقة بدنية (Boxing & Agility)',
+          'trainerName': 'كابتن أحمد سامي',
+          'instructor': 'كابتن أحمد سامي',
+          'dayOfWeek': 'الأربعاء',
+          'startTime': '20:00',
+          'endTime': '21:00',
+          'room': 'حلبة التدريب (Combat Arena)',
+          'maxCapacity': 12,
+          'capacity': 12,
+          'pricePerSession': 60.0,
+          'isActive': 1,
+        },
+      ];
+
+      for (var c in starterClasses) {
+        await db.insert('fitness_classes', c);
+      }
+    }
+  }
+
+  Future<void> _ensureCrmTables(Database db) async {
+    await db.execute('''
+CREATE TABLE IF NOT EXISTS crm_settings (
+  id INTEGER PRIMARY KEY,
+  isEnabled INTEGER DEFAULT 1,
+  whatsappConnected INTEGER DEFAULT 0,
+  connectedPhoneNumber TEXT,
+  autoWelcomeEnabled INTEGER DEFAULT 1,
+  welcomeMessageTemplate TEXT,
+  autoRenewalReminderEnabled INTEGER DEFAULT 1,
+  autoExpiredEnabled INTEGER DEFAULT 1,
+  renewalDaysBefore INTEGER DEFAULT 3,
+  renewalMessageTemplate TEXT,
+  expiredMessageTemplate TEXT,
+  autoReceiptEnabled INTEGER DEFAULT 1,
+  receiptMessageTemplate TEXT,
+  autoInBodyEnabled INTEGER DEFAULT 1,
+  inBodyMessageTemplate TEXT,
+  autoWinBackEnabled INTEGER DEFAULT 1,
+  winBackDays INTEGER DEFAULT 7,
+  winBackMessageTemplate TEXT,
+  ownerDailyReportEnabled INTEGER DEFAULT 1,
+  ownerPhoneNumber TEXT,
+  antiBanDelaySeconds INTEGER DEFAULT 4,
+  isTrialActive INTEGER DEFAULT 1,
+  trialStartedAt TEXT,
+  crmLicenseKey TEXT,
+  waProvider TEXT DEFAULT 'wa_me',
+  waMetaPhoneNumberId TEXT DEFAULT '',
+  waMetaAccessToken TEXT DEFAULT '',
+  waMetaApiVersion TEXT DEFAULT 'v21.0',
+  waAutoSendEnabled INTEGER DEFAULT 0,
+  waAutoSendDailyLimit INTEGER DEFAULT 100
+);
+''');
+
+    await db.execute('''
+CREATE TABLE IF NOT EXISTS crm_message_logs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  recipientName TEXT NOT NULL,
+  recipientPhone TEXT NOT NULL,
+  messageType TEXT NOT NULL,
+  messageText TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'sent',
+  sentAt TEXT NOT NULL,
+  errorMessage TEXT,
+  sendMethod TEXT,
+  providerMessageId TEXT
+);
+''');
+
+    final crmRes = await db.rawQuery(
+      'SELECT COUNT(*) as count FROM crm_settings',
+    );
+    final count = (crmRes.first['count'] as num?)?.toInt() ?? 0;
+    if (count == 0) {
+      await db.insert('crm_settings', {
+        'id': 1,
+        'isEnabled': 1,
+        'whatsappConnected': 0,
+        'connectedPhoneNumber': '01000000000',
+        'autoWelcomeEnabled': 1,
+        'welcomeMessageTemplate':
+            'أهلاً بك كابتن {اسم_العضو} في عائلة {اسم_الجيم}! 🏋️\nسعداء بانضمامك معنا. كود اشتراكك هو: {كود_العضو}.\nلأي استفسار يمكنك التواصل معنا دائماً عبر هذا الرقم.',
+        'autoRenewalReminderEnabled': 1,
+        'autoExpiredEnabled': 1,
+        'renewalDaysBefore': 3,
+        'renewalMessageTemplate':
+            'مرحباً كابتن {اسم_العضو} 🌹\nنود تذكيرك بأن اشتراكك في {اسم_الجيم} سينتهي خلال {الأيام_المتبقية} أيام (بتاريخ {تاريخ_الانتهاء}).\nبادر بالتجديد للحفاظ على استمرارية لياقتك وعروض التجديد الحصرية! 💪',
+        'expiredMessageTemplate':
+            'مرحباً كابتن {اسم_العضو} 🌹\nنود تنبيهك بأن اشتراكك في {اسم_الجيم} **انتهى** بتاريخ {تاريخ_الانتهاء}.\nمنتظرينك لتجديد الاشتراك ومواصلة رحلتك معنا! 💪\nللتواصل: {هاتف_الجيم}',
+        'autoReceiptEnabled': 1,
+        'receiptMessageTemplate':
+            'إيصال دفع رسمي من {اسم_الجيم} 🧾\nعزيزي كابتن {اسم_العضو}، تم استلام مبلغ {المبلغ} {العملة} بنجاح مقابل: {نوع_المعاملة}.\nشكراً لثقتكم بنا! 🏋️',
+        'autoInBodyEnabled': 1,
+        'inBodyMessageTemplate':
+            'تقرير InBody والتحول البدني من {اسم_الجيم} 📊\nكابتن {اسم_العضو}، تم تسجيل قياساتك الجديدة بنجاح:\n• الوزن: {الوزن} كجم\n• مؤشر كتلة الجسم BMI: {مؤشر_BMI}\n• معدل الحرق الأساسي BMR: {معدل_الحرق} سعرة\nعاش يا كابتن واستمر في التقدم نحو هدفك! 🎯',
+        'autoWinBackEnabled': 1,
+        'winBackDays': 7,
+        'winBackMessageTemplate':
+            'وحشتنا في الجيم يا كابتن {اسم_العضو}! 🏋️\nلاحظنا غيابك من {أيام_الغياب} أيام، وعضلاتك بتناديك! ننتظرك اليوم في {اسم_الجيم} لتمرين حماسي وكسر الروتين 💪',
+        'ownerDailyReportEnabled': 1,
+        'ownerPhoneNumber': '',
+        'antiBanDelaySeconds': 4,
+        'isTrialActive': 1,
+        'trialStartedAt': DateTime.now().toIso8601String(),
+        'crmLicenseKey': '',
+        'waProvider': 'wa_me',
+        'waMetaPhoneNumberId': '',
+        'waMetaAccessToken': '',
+        'waMetaApiVersion': 'v21.0',
+        'waAutoSendEnabled': 0,
+        'waAutoSendDailyLimit': 100,
+      });
+    }
+
+    try {
+      await db.execute('''
+UPDATE crm_settings SET 
+  welcomeMessageTemplate = REPLACE(welcomeMessageTemplate, '\\n', CHAR(10)),
+  renewalMessageTemplate = REPLACE(renewalMessageTemplate, '\\n', CHAR(10)),
+  receiptMessageTemplate = REPLACE(receiptMessageTemplate, '\\n', CHAR(10)),
+  inBodyMessageTemplate = REPLACE(inBodyMessageTemplate, '\\n', CHAR(10)),
+  winBackMessageTemplate = REPLACE(winBackMessageTemplate, '\\n', CHAR(10))
+WHERE id = 1 AND welcomeMessageTemplate LIKE '%\\n%';
+''');
+    } catch (_) {}
+  }
+}

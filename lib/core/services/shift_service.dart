@@ -1,0 +1,298 @@
+import 'package:flutter/foundation.dart';
+import 'package:sqflite/sqflite.dart';
+import '../../features/shifts/domain/entities/shift.dart';
+import 'gym_profile_service.dart';
+
+class ShiftService {
+  final Database _db;
+  final ValueNotifier<Shift?> activeShiftNotifier = ValueNotifier<Shift?>(null);
+
+  ShiftService(this._db);
+
+  Shift? get activeShift => activeShiftNotifier.value;
+  bool get hasActiveShift => activeShiftNotifier.value != null;
+
+  Future<void> init() async {
+    final shift = await getActiveShift();
+    activeShiftNotifier.value = shift;
+  }
+
+  Future<Shift?> getActiveShift() async {
+    try {
+      final results = await _db.query(
+        'shifts',
+        where: 'status = ?',
+        whereArgs: ['open'],
+        orderBy: 'id DESC',
+        limit: 1,
+      );
+      if (results.isNotEmpty) {
+        return Shift.fromMap(results.first);
+      }
+    } catch (e) {
+      debugPrint('Error getting active shift: $e');
+    }
+    return null;
+  }
+
+  Future<Shift> openShift({
+    required String cashierName,
+    int? cashierId,
+    String? cashierPhone,
+    double openingCash = 0.0,
+  }) async {
+    final nowIso = DateTime.now().toIso8601String();
+    final id = await _db.insert('shifts', {
+      'cashierId': cashierId,
+      'cashierName': cashierName.trim().isEmpty ? 'كاشير عام' : cashierName.trim(),
+      'cashierPhone': cashierPhone?.trim().isEmpty == true ? null : cashierPhone?.trim(),
+      'openedAt': nowIso,
+      'openingCash': openingCash,
+      'status': 'open',
+      'totalCard': 0.0,
+      'totalWallet': 0.0,
+      'totalRevenue': 0.0,
+      'totalExpenses': 0.0,
+    });
+
+    final newShift = Shift(
+      id: id,
+      cashierId: cashierId,
+      cashierName: cashierName,
+      cashierPhone: cashierPhone?.trim().isEmpty == true ? null : cashierPhone?.trim(),
+      openedAt: nowIso,
+      openingCash: openingCash,
+      status: 'open',
+    );
+    activeShiftNotifier.value = newShift;
+    return newShift;
+  }
+
+  Future<Map<String, double>> calculateShiftFinancials(Shift shift) async {
+    double totalRevenue = 0.0;
+    double totalExpenses = 0.0;
+    double cashRevenue = 0.0;
+    double cardRevenue = 0.0;
+
+    try {
+      final payments = await _db.query('payments');
+      final shiftStart = DateTime.tryParse(shift.openedAt) ?? DateTime.now();
+      final shiftDay = shift.openedAt.length >= 10 ? shift.openedAt.substring(0, 10) : '';
+      final shiftClose = shift.closedAt != null ? DateTime.tryParse(shift.closedAt!) : null;
+
+      for (final p in payments) {
+        final dateStr = (p['date'] as String? ?? '').trim();
+        if (dateStr.isEmpty) continue;
+
+        final createdAtStr = (p['createdAt'] as String? ?? '').trim();
+        final type = (p['type'] as String? ?? '').trim();
+        final amount = (p['amount'] as num?)?.toDouble() ?? 0.0;
+        final method = (p['paymentMethod'] as String? ?? 'نقدي').trim();
+
+        bool belongsToShift = false;
+
+        // السجلات الحديثة تحتوي createdAt بالتوقيت الدقيق → نستخدمه للحساب الدقيق
+        if (createdAtStr.isNotEmpty) {
+          final createdAt = DateTime.tryParse(createdAtStr);
+          if (createdAt != null) {
+            final isAfterStart = createdAt.isAfter(shiftStart.subtract(const Duration(minutes: 2)));
+            final isBeforeClose = shiftClose == null || createdAt.isBefore(shiftClose.add(const Duration(minutes: 2)));
+            belongsToShift = isAfterStart && isBeforeClose;
+          }
+        }
+
+        // السجلات القديمة (بدون createdAt) تُحسب باليوم — تذكير بأن النتيجة تقريبية
+        if (!belongsToShift && createdAtStr.isEmpty) {
+          final paymentDate = DateTime.tryParse(dateStr);
+          if (paymentDate != null) {
+            if (dateStr.contains('T') || dateStr.contains(' ')) {
+              final isAfterStart = paymentDate.isAfter(shiftStart.subtract(const Duration(minutes: 2)));
+              final isBeforeClose = shiftClose == null || paymentDate.isBefore(shiftClose.add(const Duration(minutes: 2)));
+              belongsToShift = isAfterStart && isBeforeClose;
+            } else {
+              belongsToShift = (dateStr == shiftDay);
+            }
+          } else {
+            belongsToShift = shiftDay.isNotEmpty && dateStr.startsWith(shiftDay);
+          }
+        }
+
+        if (belongsToShift) {
+          if (type == 'مصروف' || type == 'expense') {
+            totalExpenses += amount;
+          } else {
+            totalRevenue += amount;
+            if (method == 'نقدي' || method.isEmpty) {
+              cashRevenue += amount;
+            } else {
+              cardRevenue += amount;
+            }
+          }
+        }
+      }
+    } catch (e) {
+      debugPrint('Error calculating shift financials: $e');
+    }
+
+    // النقدية المتوقعة بالدرج تعتمد على الدفعات النقدية فقط
+    // (مبيعات الكارت/المحفظة لا تدخل في الدرج)
+    final expectedCash = shift.openingCash + cashRevenue - totalExpenses;
+    return {
+      'openingCash': shift.openingCash,
+      'totalRevenue': totalRevenue,
+      'totalExpenses': totalExpenses,
+      'cashRevenue': cashRevenue,
+      'cardRevenue': cardRevenue,
+      'expectedCash': expectedCash,
+    };
+  }
+
+  Future<Shift> closeShift({
+    required int shiftId,
+    required double closingCashCounted,
+    String? notes,
+  }) async {
+    final current = activeShiftNotifier.value;
+    final nowIso = DateTime.now().toIso8601String();
+
+    Map<String, double> stats;
+    if (current != null && current.id == shiftId) {
+      stats = await calculateShiftFinancials(current);
+    } else {
+      stats = {
+        'openingCash': current?.openingCash ?? 0.0,
+        'totalRevenue': 0.0,
+        'totalExpenses': 0.0,
+        'expectedCash': current?.openingCash ?? 0.0,
+      };
+    }
+
+    final expectedCash = stats['expectedCash'] ?? 0.0;
+    final diff = closingCashCounted - expectedCash;
+
+    await _db.update(
+      'shifts',
+      {
+        'closedAt': nowIso,
+        'closingCashCounted': closingCashCounted,
+        'expectedCash': expectedCash,
+        'difference': diff,
+        'totalRevenue': stats['totalRevenue'] ?? 0.0,
+        'totalExpenses': stats['totalExpenses'] ?? 0.0,
+        'notes': notes,
+        'status': 'closed',
+      },
+      where: 'id = ?',
+      whereArgs: [shiftId],
+    );
+
+    final closedShift = Shift(
+      id: shiftId,
+      cashierId: current?.cashierId,
+      cashierName: current?.cashierName ?? 'كاشير عام',
+      cashierPhone: current?.cashierPhone,
+      openedAt: current?.openedAt ?? nowIso,
+      closedAt: nowIso,
+      openingCash: current?.openingCash ?? 0.0,
+      closingCashCounted: closingCashCounted,
+      expectedCash: expectedCash,
+      difference: diff,
+      totalRevenue: stats['totalRevenue'] ?? 0.0,
+      totalExpenses: stats['totalExpenses'] ?? 0.0,
+      notes: notes,
+      status: 'closed',
+    );
+
+    activeShiftNotifier.value = null;
+    return closedShift;
+  }
+
+  Future<List<Shift>> getRecentShifts({int limit = 50}) async {
+    try {
+      final results = await _db.query(
+        'shifts',
+        orderBy: 'id DESC',
+        limit: limit,
+      );
+      return results.map((m) => Shift.fromMap(m)).toList();
+    } catch (e) {
+      debugPrint('Error getting recent shifts: $e');
+      return [];
+    }
+  }
+
+  /// عدد من سجّلوا حضورهم في هذه الوردية (عمود shiftId التوثيقي).
+  Future<int> countShiftAttendance(int? shiftId) async {
+    if (shiftId == null) return 0;
+    try {
+      final rows = await _db.rawQuery(
+        'SELECT COUNT(*) as cnt FROM attendance WHERE shiftId = ?',
+        [shiftId],
+      );
+      return Sqflite.firstIntValue(rows) ?? 0;
+    } catch (_) {
+      return 0;
+    }
+  }
+
+  /// تقرير إغلاق الوردية (Z-Report)
+  String generateZReportText(Shift shift, GymProfile profile, {double? cashRevenue, double? cardRevenue, int? attendanceCount}) {
+    final currency = profile.currency;
+    final diff = shift.difference ?? 0.0;
+    final cash = cashRevenue;
+    final card = cardRevenue;
+    String diffStatus;
+    if (diff > 0.01) {
+      diffStatus = 'فائض بالدرج (+${diff.toStringAsFixed(1)} $currency)';
+    } else if (diff < -0.01) {
+      diffStatus = 'عجز بالدرج (${diff.toStringAsFixed(1)} $currency)';
+    } else {
+      diffStatus = 'متطابق تماماً بدون عجز أو زيادة ✅';
+    }
+
+    final opened = shift.openedAt.length > 16 ? shift.openedAt.substring(0, 16).replaceAll('T', ' ') : shift.openedAt;
+    final closed = (shift.closedAt != null && shift.closedAt!.length > 16)
+        ? shift.closedAt!.substring(0, 16).replaceAll('T', ' ')
+        : (shift.closedAt ?? 'مفتوحة حالياً');
+
+    final breakdown = (cash != null || card != null)
+        ? '''
+• إيراد نقدي (يدخل الدرج): ${(cash ?? 0).toStringAsFixed(1)} $currency
+• إيراد الكارت/المحفظة (لا يدخل الدرج): ${(card ?? 0).toStringAsFixed(1)} $currency
+'''
+        : '';
+
+    final attendanceSection = attendanceCount != null
+        ? '''----------------------------------------
+[إحصائيات الوردية]
+• عدد من سجّلوا حضورهم في هذه الوردية: $attendanceCount
+'''
+        : '';
+
+    return '''
+========================================
+       ${profile.gymName}
+  تقرير إغلاق الوردية والدرج (Z-Report)
+========================================
+رقم الوردية: #${shift.id ?? '---'}
+الكاشير المسؤول: ${shift.cashierName}${shift.cashierPhone != null && shift.cashierPhone!.isNotEmpty ? '\nهاتف الكاشير: ${shift.cashierPhone}' : ''}
+وقت الفتح: $opened
+وقت الإغلاق: $closed
+----------------------------------------
+[حركة الخزينة والدرج]
+• رصيد بداية الدرج (العهدة): ${shift.openingCash.toStringAsFixed(1)} $currency
+• إجمالي الإيرادات المحصلة: +${shift.totalRevenue.toStringAsFixed(1)} $currency
+• إجمالي المصروفات المنصرفة: -${shift.totalExpenses.toStringAsFixed(1)} $currency
+----------------------------------------
+$breakdown----------------------------------------
+• النقدية المتوقعة بالدرج: ${(shift.expectedCash ?? 0.0).toStringAsFixed(1)} $currency
+• النقدية الفعلية المحصية: ${(shift.closingCashCounted ?? 0.0).toStringAsFixed(1)} $currency
+----------------------------------------
+[حالة المطابقة]
+النتيجة: $diffStatus
+${shift.notes != null && shift.notes!.isNotEmpty ? 'ملاحظات: ${shift.notes}\n' : ''}$attendanceSection
+توقيع المستلم: ........................
+========================================
+''';
+  }
+}
