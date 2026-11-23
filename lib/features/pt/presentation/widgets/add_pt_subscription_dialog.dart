@@ -27,8 +27,8 @@ class _AddPtSubscriptionDialogState extends State<AddPtSubscriptionDialog> {
 
   List<Map<String, dynamic>> _members = [];
   bool _isLoadingMembers = true;
-  Map<String, dynamic>? _selectedMember;
-  Trainer? _selectedTrainer;
+  int? _selectedMemberId;
+  int? _selectedTrainerId;
 
   String _packageType = '12 حصة';
   late TextEditingController _sessionsController;
@@ -53,7 +53,7 @@ class _AddPtSubscriptionDialogState extends State<AddPtSubscriptionDialog> {
     _notesController = TextEditingController();
 
     if (widget.trainers.isNotEmpty) {
-      _selectedTrainer = widget.trainers.first;
+      _selectedTrainerId = widget.trainers.first.id;
     }
     _loadMembers();
   }
@@ -78,7 +78,12 @@ class _AddPtSubscriptionDialogState extends State<AddPtSubscriptionDialog> {
       setState(() {
         _members = res;
         if (_members.isNotEmpty) {
-          _selectedMember = _members.first;
+          final exists = _members.any((m) => m['id'] == _selectedMemberId);
+          if (!exists) {
+            _selectedMemberId = _members.first['id'] as int?;
+          }
+        } else {
+          _selectedMemberId = null;
         }
         _isLoadingMembers = false;
       });
@@ -97,15 +102,37 @@ class _AddPtSubscriptionDialogState extends State<AddPtSubscriptionDialog> {
 
   void _submit() {
     if (_formKey.currentState!.validate()) {
-      if (_selectedMember == null) {
+      if (_selectedMemberId == null) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('يرجى اختيار المشترك'), backgroundColor: Colors.red),
         );
         return;
       }
-      if (_selectedTrainer == null || _selectedTrainer!.id == null) {
+      if (_selectedTrainerId == null) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('يرجى اختيار المدرب'), backgroundColor: Colors.red),
+        );
+        return;
+      }
+
+      final selectedMember = _members.firstWhere(
+        (m) => m['id'] == _selectedMemberId,
+        orElse: () => {},
+      );
+      if (selectedMember.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('بيانات المشترك غير صحيحة'), backgroundColor: Colors.red),
+        );
+        return;
+      }
+
+      final selectedTrainer = widget.trainers.cast<Trainer?>().firstWhere(
+        (t) => t?.id == _selectedTrainerId,
+        orElse: () => null,
+      );
+      if (selectedTrainer == null || selectedTrainer.id == null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('بيانات المدرب غير صحيحة'), backgroundColor: Colors.red),
         );
         return;
       }
@@ -114,12 +141,12 @@ class _AddPtSubscriptionDialogState extends State<AddPtSubscriptionDialog> {
       final price = double.tryParse(_priceController.text.trim()) ?? 0.0;
 
       final sub = PtSubscription(
-        memberId: _selectedMember!['id'] as int,
-        memberName: _selectedMember!['name'] as String,
-        memberPhone: _selectedMember!['phone'] as String?,
-        memberCode: (_selectedMember!['code'] as String?) ?? _selectedMember!['id'].toString(),
-        trainerId: _selectedTrainer!.id!,
-        trainerName: _selectedTrainer!.name,
+        memberId: selectedMember['id'] as int,
+        memberName: selectedMember['name'] as String,
+        memberPhone: selectedMember['phone'] as String?,
+        memberCode: (selectedMember['code'] as String?) ?? selectedMember['id'].toString(),
+        trainerId: selectedTrainer.id!,
+        trainerName: selectedTrainer.name,
         packageType: _packageType,
         totalSessions: sessions,
         completedSessions: 0,
@@ -179,8 +206,11 @@ class _AddPtSubscriptionDialogState extends State<AddPtSubscriptionDialog> {
                       // Member Dropdown
                       const Text('اختر المشترك *', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
                       const SizedBox(height: 6),
-                      DropdownButtonFormField<Map<String, dynamic>>(
-                        initialValue: _selectedMember,
+                      DropdownButtonFormField<int>(
+                        initialValue: _members.any((m) => m['id'] == _selectedMemberId)
+                            ? _selectedMemberId
+                            : null,
+                        hint: const Text('اختر المشترك'),
                         decoration: const InputDecoration(
                           prefixIcon: Icon(Icons.person_outline),
                           isDense: true,
@@ -188,32 +218,38 @@ class _AddPtSubscriptionDialogState extends State<AddPtSubscriptionDialog> {
                         ),
                         items: _members.map((m) {
                           final code = m['code'] != null ? ' (${m['code']})' : '';
-                          return DropdownMenuItem(
-                            value: m,
+                          return DropdownMenuItem<int>(
+                            value: m['id'] as int,
                             child: Text('${m['name']}$code'),
                           );
                         }).toList(),
-                        onChanged: (val) => setState(() => _selectedMember = val),
+                        onChanged: (val) => setState(() => _selectedMemberId = val),
+                        validator: (val) => val == null ? 'يرجى اختيار المشترك' : null,
                       ),
                       const SizedBox(height: 14),
 
                       // Trainer Dropdown
                       const Text('اختر المدرب (Trainer) *', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
                       const SizedBox(height: 6),
-                      DropdownButtonFormField<Trainer>(
-                        initialValue: _selectedTrainer,
+                      DropdownButtonFormField<int>(
+                        initialValue: widget.trainers.any((t) => t.id == _selectedTrainerId)
+                            ? _selectedTrainerId
+                            : null,
+                        hint: const Text('اختر المدرب'),
                         decoration: const InputDecoration(
                           prefixIcon: Icon(Icons.sports_rounded),
                           isDense: true,
                           border: OutlineInputBorder(),
                         ),
                         items: widget.trainers.map((t) {
-                          return DropdownMenuItem(
-                            value: t,
-                            child: Text('${t.name} - ${t.specialty ?? ''}'),
+                          final spec = (t.specialty != null && t.specialty!.isNotEmpty) ? ' - ${t.specialty}' : '';
+                          return DropdownMenuItem<int>(
+                            value: t.id,
+                            child: Text('${t.name}$spec'),
                           );
                         }).toList(),
-                        onChanged: (val) => setState(() => _selectedTrainer = val),
+                        onChanged: (val) => setState(() => _selectedTrainerId = val),
+                        validator: (val) => val == null ? 'يرجى اختيار المدرب' : null,
                       ),
                       const SizedBox(height: 16),
 
