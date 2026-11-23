@@ -492,32 +492,8 @@ class PtLocalDataSourceImpl implements PtLocalDataSource {
       final clean = identifier.trim();
       if (clean.isEmpty) return null;
 
-      final numericId = int.tryParse(clean);
-      List<Map<String, dynamic>> memberCheck = await database.query(
-        'members',
-        where: 'code = ?',
-        whereArgs: [clean],
-      );
-
-      if (memberCheck.isEmpty) {
-        memberCheck = await database.query(
-          'members',
-          where: 'phone = ?',
-          whereArgs: [clean],
-        );
-      }
-
-      if (memberCheck.isEmpty && numericId != null) {
-        memberCheck = await database.query(
-          'members',
-          where: 'id = ?',
-          whereArgs: [numericId],
-        );
-      }
-
-      if (memberCheck.isEmpty) return null;
-
-      final memberId = memberCheck.first['id'] as int;
+      final numeric = int.tryParse(clean);
+      final likePattern = '%$clean%';
 
       final List<Map<String, dynamic>> maps = await database.rawQuery('''
         SELECT 
@@ -539,10 +515,25 @@ class PtLocalDataSourceImpl implements PtLocalDataSource {
         FROM pt_subscriptions ps
         INNER JOIN members m ON ps.memberId = m.id
         INNER JOIN trainers t ON ps.trainerId = t.id
-        WHERE ps.memberId = ? AND ps.status = 'نشط' AND ps.completedSessions < ps.totalSessions
+        WHERE (
+          m.code = ? 
+          OR m.phone LIKE ? 
+          OR m.name LIKE ?
+          OR t.name LIKE ?
+          ${numeric != null ? 'OR m.id = ? OR ps.id = ?' : ''}
+        )
+        AND ps.status = 'نشط' 
+        AND ps.completedSessions < ps.totalSessions
         ORDER BY ps.id DESC
         LIMIT 1
-      ''', [memberId]);
+      ''', [
+        clean,
+        likePattern,
+        likePattern,
+        likePattern,
+        if (numeric != null) numeric,
+        if (numeric != null) numeric,
+      ]);
 
       if (maps.isEmpty) return null;
       return PtSubscriptionModel.fromJson(maps.first);

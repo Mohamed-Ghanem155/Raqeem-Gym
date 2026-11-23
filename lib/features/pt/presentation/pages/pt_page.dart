@@ -24,14 +24,100 @@ class PtPage extends StatefulWidget {
 }
 
 class _PtPageState extends State<PtPage> with SingleTickerProviderStateMixin {
+  late final PtBloc _ptBloc;
   late TabController _tabController;
   String _searchQuery = '';
   String _filter = 'الكل'; // 'الكل', 'نشط', 'مكتمل'
   final _quickPtCheckInController = TextEditingController();
 
+  @override
+  void initState() {
+    super.initState();
+    _ptBloc = sl<PtBloc>()..add(LoadPtDataEvent());
+    _tabController = TabController(length: 3, vsync: this);
+  }
+
+  @override
+  void dispose() {
+    _quickPtCheckInController.dispose();
+    _tabController.dispose();
+    _ptBloc.close();
+    super.dispose();
+  }
+
   Future<void> _handleQuickPtCheckIn(String input) async {
     final query = input.trim();
-    if (query.isEmpty) return;
+
+    // إذا ضغط المستخدم على الزر وحقل البحث فارغ، نفتح له نافذة سريعة لاختيار المشترك والخصم بضغطة زر
+    if (query.isEmpty) {
+      try {
+        final ds = sl<PtLocalDataSource>();
+        final subs = await ds.getPtSubscriptions();
+        final activeSubs = subs.where((s) => s.status == 'نشط' && !s.toEntity().isCompleted).toList();
+
+        if (!mounted) return;
+
+        if (activeSubs.isEmpty) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('لا توجد اشتراكات تدريب خاص نشطة حالياً لتسجيل حضورها'),
+              backgroundColor: Colors.orange,
+            ),
+          );
+          return;
+        }
+
+        showDialog(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+            title: const Row(
+              children: [
+                Icon(Icons.fitness_center_rounded, color: Colors.deepPurple, size: 24),
+                SizedBox(width: 8),
+                Text('اختر اشتراك لتسجيل الحصة (-1)'),
+              ],
+            ),
+            content: SizedBox(
+              width: 440,
+              child: ListView.separated(
+                shrinkWrap: true,
+                itemCount: activeSubs.length,
+                separatorBuilder: (_, __) => const Divider(height: 12),
+                itemBuilder: (dialogCtx, i) {
+                  final sub = activeSubs[i].toEntity();
+                  return ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const CircleAvatar(
+                      backgroundColor: Colors.deepPurple,
+                      child: Icon(Icons.person, color: Colors.white, size: 18),
+                    ),
+                    title: Text(sub.memberName, style: const TextStyle(fontWeight: FontWeight.bold)),
+                    subtitle: Text('كابتن: ${sub.trainerName} • متبقي ${sub.remainingSessions} حصة'),
+                    trailing: ElevatedButton(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: Colors.deepPurple,
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                      ),
+                      onPressed: () {
+                        Navigator.pop(ctx);
+                        _showDeductSessionConfirmDialog(context, sub);
+                      },
+                      child: const Text('تسجيل (-1)'),
+                    ),
+                  );
+                },
+              ),
+            ),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('إلغاء')),
+            ],
+          ),
+        );
+      } catch (_) {}
+      return;
+    }
 
     try {
       final ds = sl<PtLocalDataSource>();
@@ -42,7 +128,7 @@ class _PtPageState extends State<PtPage> with SingleTickerProviderStateMixin {
       } else if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('لم يتم العثور على اشتراك تدريب خاص نشط للعضو "$query"'),
+            content: Text('لم يتم العثور على اشتراك تدريب خاص نشط مطابق لـ "$query"'),
             backgroundColor: Colors.orange.shade800,
           ),
         );
@@ -56,29 +142,16 @@ class _PtPageState extends State<PtPage> with SingleTickerProviderStateMixin {
       builder: (_) => AddTrainerDialog(
         trainer: trainer,
         onAdd: (updated) {
-          context.read<PtBloc>().add(UpdateTrainerEvent(updated));
+          _ptBloc.add(UpdateTrainerEvent(updated));
         },
       ),
     );
   }
 
   @override
-  void initState() {
-    super.initState();
-    _tabController = TabController(length: 3, vsync: this);
-  }
-
-  @override
-  void dispose() {
-    _quickPtCheckInController.dispose();
-    _tabController.dispose();
-    super.dispose();
-  }
-
-  @override
   Widget build(BuildContext context) {
-    return BlocProvider(
-      create: (_) => sl<PtBloc>()..add(LoadPtDataEvent()),
+    return BlocProvider.value(
+      value: _ptBloc,
       child: Builder(
         builder: (context) => BlocListener<PtBloc, PtState>(
           listener: (context, state) {
@@ -434,7 +507,7 @@ class _PtPageState extends State<PtPage> with SingleTickerProviderStateMixin {
           ElevatedButton(
             onPressed: () {
               Navigator.pop(ctx);
-              context.read<PtBloc>().add(
+              _ptBloc.add(
                 DeductPtSessionEvent(
                   ptSubscriptionId: sub.id!,
                   notes: notesController.text.trim(),
