@@ -77,7 +77,7 @@ class MobileDrawerWidget extends StatelessWidget {
                           ),
                         ),
                         child: Image.asset(
-                          'assets/images/logo_light.png',
+                          'assets/images/logo_icon.png',
                           fit: BoxFit.contain,
                           errorBuilder: (_, __, ___) => const Icon(
                             Icons.fitness_center_rounded,
