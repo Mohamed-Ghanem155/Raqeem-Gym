@@ -469,6 +469,27 @@ CREATE TABLE IF NOT EXISTS trainers (
   specialty TEXT,
   commissionRate REAL DEFAULT 0,
   notes TEXT,
+  status TEXT NOT NULL DEFAULT 'نشط',
+  workingDays TEXT,
+  shiftStart TEXT,
+  shiftEnd TEXT
+)
+''');
+
+    await _addColumnIfMissing(db, 'trainers', 'workingDays', 'TEXT');
+    await _addColumnIfMissing(db, 'trainers', 'shiftStart', 'TEXT');
+    await _addColumnIfMissing(db, 'trainers', 'shiftEnd', 'TEXT');
+
+    await db.execute('''
+CREATE TABLE IF NOT EXISTS pt_packages (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  sessionsCount INTEGER NOT NULL,
+  price REAL NOT NULL,
+  validityDays INTEGER NOT NULL DEFAULT 30,
+  trainerCommission REAL DEFAULT 0,
+  isSingleSession INTEGER NOT NULL DEFAULT 0,
+  notes TEXT,
   status TEXT NOT NULL DEFAULT 'نشط'
 )
 ''');
@@ -503,6 +524,37 @@ CREATE TABLE IF NOT EXISTS pt_sessions (
   FOREIGN KEY (ptSubscriptionId) REFERENCES pt_subscriptions(id) ON DELETE CASCADE
 )
 ''');
+
+    await db.execute('''
+CREATE TABLE IF NOT EXISTS trainer_payouts (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  trainerId INTEGER NOT NULL,
+  amount REAL NOT NULL,
+  sessionsCount INTEGER NOT NULL DEFAULT 0,
+  date TEXT NOT NULL,
+  time TEXT NOT NULL,
+  notes TEXT,
+  paymentMethod TEXT DEFAULT 'نقدي',
+  status TEXT NOT NULL DEFAULT 'تم الدفع',
+  FOREIGN KEY (trainerId) REFERENCES trainers(id) ON DELETE CASCADE
+)
+''');
+
+    // بذار الباقات الافتراضية إذا كان جدول الباقات فارغاً
+    final pkgCountRes = await db.rawQuery('SELECT COUNT(*) as count FROM pt_packages');
+    final pkgCount = (pkgCountRes.first['count'] as num?)?.toInt() ?? 0;
+    if (pkgCount == 0) {
+      final defaultPackages = [
+        {'name': 'حصة فردية (بالسيشن)', 'sessionsCount': 1, 'price': 100.0, 'validityDays': 7, 'trainerCommission': 40.0, 'isSingleSession': 1, 'notes': 'حصة تدريب خاص واحدة يتم تحصيلها بالسيشن'},
+        {'name': 'باقة 8 حصص (شهرية)', 'sessionsCount': 8, 'price': 600.0, 'validityDays': 30, 'trainerCommission': 200.0, 'isSingleSession': 0, 'notes': 'باقة تدريب خاص شهرية - حصتين أسبوعياً'},
+        {'name': 'باقة 12 حصة (شهرية)', 'sessionsCount': 12, 'price': 850.0, 'validityDays': 35, 'trainerCommission': 300.0, 'isSingleSession': 0, 'notes': 'باقة تدريب خاص شهرية - 3 حصص أسبوعياً'},
+        {'name': 'باقة 16 حصة (مكثفة)', 'sessionsCount': 16, 'price': 1100.0, 'validityDays': 45, 'trainerCommission': 400.0, 'isSingleSession': 0, 'notes': 'باقة مكثفة 4 حصص أسبوعياً'},
+        {'name': 'باقة 24 حصة (شاملة)', 'sessionsCount': 24, 'price': 1500.0, 'validityDays': 60, 'trainerCommission': 600.0, 'isSingleSession': 0, 'notes': 'باقة تدريب شاملة لمدة شهرين'},
+      ];
+      for (final pkg in defaultPackages) {
+        await db.insert('pt_packages', pkg);
+      }
+    }
   }
 
   Future<void> _ensureGymProfileTable(Database db) async {

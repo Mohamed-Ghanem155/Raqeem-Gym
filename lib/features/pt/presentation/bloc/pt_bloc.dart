@@ -8,6 +8,9 @@ import '../../domain/usecases/add_pt_subscription.dart';
 import '../../domain/usecases/deduct_pt_session.dart';
 import 'pt_event.dart';
 import 'pt_state.dart';
+import '../../data/datasources/pt_local_data_source.dart';
+import '../../data/models/trainer_model.dart';
+import '../../../../injection_container.dart';
 
 class PtBloc extends Bloc<PtEvent, PtState> {
   final GetTrainers getTrainers;
@@ -27,9 +30,21 @@ class PtBloc extends Bloc<PtEvent, PtState> {
   }) : super(PtInitial()) {
     on<LoadPtDataEvent>(_onLoadPtData);
     on<AddTrainerEvent>(_onAddTrainer);
+    on<UpdateTrainerEvent>(_onUpdateTrainer);
     on<DeleteTrainerEvent>(_onDeleteTrainer);
     on<AddPtSubscriptionEvent>(_onAddPtSubscription);
     on<DeductPtSessionEvent>(_onDeductPtSession);
+  }
+
+  Future<void> _onUpdateTrainer(UpdateTrainerEvent event, Emitter<PtState> emit) async {
+    try {
+      final ds = sl<PtLocalDataSource>();
+      await ds.updateTrainer(TrainerModel.fromEntity(event.trainer));
+      emit(const PtActionSuccess('تم تحديث بيانات وجدولة المدرب بنجاح'));
+      add(LoadPtDataEvent());
+    } catch (e) {
+      emit(const PtError('تعذر تحديث بيانات المدرب'));
+    }
   }
 
   Future<void> _onLoadPtData(LoadPtDataEvent event, Emitter<PtState> emit) async {

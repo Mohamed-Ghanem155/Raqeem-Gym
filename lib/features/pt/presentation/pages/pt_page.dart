@@ -1,3 +1,6 @@
+import '../widgets/trainer_payouts_widget.dart';
+import '../../data/datasources/pt_local_data_source.dart';
+import '../../domain/entities/trainer.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../../injection_container.dart';
@@ -24,15 +27,50 @@ class _PtPageState extends State<PtPage> with SingleTickerProviderStateMixin {
   late TabController _tabController;
   String _searchQuery = '';
   String _filter = 'الكل'; // 'الكل', 'نشط', 'مكتمل'
+  final _quickPtCheckInController = TextEditingController();
+
+  Future<void> _handleQuickPtCheckIn(String input) async {
+    final query = input.trim();
+    if (query.isEmpty) return;
+
+    try {
+      final ds = sl<PtLocalDataSource>();
+      final ptSub = await ds.findActivePtSubscription(query);
+      if (ptSub != null && mounted) {
+        _quickPtCheckInController.clear();
+        _showDeductSessionConfirmDialog(context, ptSub.toEntity());
+      } else if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('لم يتم العثور على اشتراك تدريب خاص نشط للعضو "$query"'),
+            backgroundColor: Colors.orange.shade800,
+          ),
+        );
+      }
+    } catch (_) {}
+  }
+
+  void _showEditTrainerDialog(BuildContext context, Trainer trainer) {
+    showDialog(
+      context: context,
+      builder: (_) => AddTrainerDialog(
+        trainer: trainer,
+        onAdd: (updated) {
+          context.read<PtBloc>().add(UpdateTrainerEvent(updated));
+        },
+      ),
+    );
+  }
 
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 2, vsync: this);
+    _tabController = TabController(length: 3, vsync: this);
   }
 
   @override
   void dispose() {
+    _quickPtCheckInController.dispose();
     _tabController.dispose();
     super.dispose();
   }
@@ -132,7 +170,8 @@ class _PtPageState extends State<PtPage> with SingleTickerProviderStateMixin {
                   indicatorColor: Colors.deepPurple,
                   tabs: const [
                     Tab(icon: Icon(Icons.assignment_ind_rounded), text: 'اشتراكات التدريب الخاص'),
-                    Tab(icon: Icon(Icons.sports_rounded), text: 'فريق المدربين'),
+                    Tab(icon: Icon(Icons.calendar_month_rounded), text: 'فريق المدربين والجدولة'),
+                    Tab(icon: Icon(Icons.payments_rounded), text: 'مستحقات وأرباح المدربين'),
                   ],
                 ),
                 const SizedBox(height: 16),
@@ -157,14 +196,20 @@ class _PtPageState extends State<PtPage> with SingleTickerProviderStateMixin {
                             // Tab 1: Subscriptions
                             _buildSubscriptionsTab(context, state.subscriptions),
 
-                            // Tab 2: Trainers
+                            // Tab 2: Trainers & Schedules
                             SingleChildScrollView(
                               child: TrainersListWidget(
                                 trainers: state.trainers,
+                                onEditTrainer: (trainer) => _showEditTrainerDialog(context, trainer),
                                 onDeleteTrainer: (id) {
                                   context.read<PtBloc>().add(DeleteTrainerEvent(id));
                                 },
                               ),
+                            ),
+
+                            // Tab 3: Trainer Payouts & Commissions
+                            TrainerPayoutsWidget(
+                              trainers: state.trainers,
                             ),
                           ],
                         );
@@ -272,6 +317,44 @@ class _PtPageState extends State<PtPage> with SingleTickerProviderStateMixin {
 
     return Column(
       children: [
+        // شريط تسجيل الحضور السريع لحصص التدريب الخاص (PT)
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+          margin: const EdgeInsets.only(bottom: 14),
+          decoration: BoxDecoration(
+            color: Colors.deepPurple.withValues(alpha: 0.05),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: Colors.deepPurple.shade100),
+          ),
+          child: Row(
+            children: [
+              const Icon(Icons.qr_code_scanner_rounded, color: Colors.deepPurple, size: 24),
+              const SizedBox(width: 12),
+              Expanded(
+                child: TextField(
+                  controller: _quickPtCheckInController,
+                  decoration: const InputDecoration(
+                    hintText: 'امسح الباركود أو أدخل كود أو هاتف العضو لتسجيل حضور حصة تدريب خاص فوراً...',
+                    isDense: true,
+                    border: InputBorder.none,
+                  ),
+                  onSubmitted: _handleQuickPtCheckIn,
+                ),
+              ),
+              ElevatedButton.icon(
+                onPressed: () => _handleQuickPtCheckIn(_quickPtCheckInController.text),
+                icon: const Icon(Icons.check_circle_outline, size: 18),
+                label: const Text('تسجيل حضور حصة (-1)'),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: Colors.deepPurple,
+                  foregroundColor: Colors.white,
+                  elevation: 0,
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                ),
+              ),
+            ],
+          ),
+        ),
         Row(
           children: [
             Expanded(

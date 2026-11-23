@@ -366,49 +366,50 @@ class _PosInvoicesWidgetState extends State<PosInvoicesWidget> {
                                     ),
                                   ),
                                   DataCell(
-                                    Semantics(
-                                      label: 'عرض وطباعة الإيصال الحراري',
-                                      button: true,
-                                      child: IconButton(
-                                        icon: const Icon(Icons.print_rounded, size: 20, color: AppTheme.primaryColor),
-                                        tooltip: 'عرض وطباعة الإيصال الحراري',
-                                        onPressed: () {
-                                          PosReceiptDialog.show(
-                                            context,
-                                            order: order,
-                                          );
-                                        },
-                                      ),
-                                    ),
-                                  ),
-                                  DataCell(
-                                    Semantics(
-                                      label: isVoided ? 'الفاتورة ملغاة' : 'تعديل الفاتورة',
-                                      button: true,
-                                      child: IconButton(
-                                        icon: Icon(
-                                          Icons.edit_rounded,
-                                          size: 20,
-                                          color: isVoided ? Colors.grey.shade300 : Colors.blue.shade700,
+                                    Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Semantics(
+                                          label: 'عرض وطباعة الإيصال الحراري',
+                                          button: true,
+                                          child: IconButton(
+                                            icon: const Icon(Icons.print_rounded, size: 20, color: AppTheme.primaryColor),
+                                            tooltip: 'عرض وطباعة الإيصال الحراري',
+                                            onPressed: () {
+                                              PosReceiptDialog.show(
+                                                context,
+                                                order: order,
+                                              );
+                                            },
+                                          ),
                                         ),
-                                        tooltip: isVoided ? 'الفاتورة ملغاة' : 'تعديل الفاتورة',
-                                        onPressed: isVoided ? null : () => _editOrder(context, order),
-                                      ),
-                                    ),
-                                  ),
-                                  DataCell(
-                                    Semantics(
-                                      label: isVoided ? 'الفاتورة ملغاة مسبقاً' : 'إلغاء الفاتورة (مرتجع)',
-                                      button: true,
-                                      child: IconButton(
-                                        icon: Icon(
-                                          Icons.cancel_rounded,
-                                          size: 20,
-                                          color: isVoided ? Colors.grey.shade300 : Colors.red.shade700,
+                                        Semantics(
+                                          label: isVoided ? 'الفاتورة ملغاة' : 'تعديل الفاتورة',
+                                          button: true,
+                                          child: IconButton(
+                                            icon: Icon(
+                                              Icons.edit_rounded,
+                                              size: 20,
+                                              color: isVoided ? Colors.grey.shade300 : Colors.blue.shade700,
+                                            ),
+                                            tooltip: isVoided ? 'الفاتورة ملغاة' : 'تعديل الفاتورة',
+                                            onPressed: isVoided ? null : () => _editOrder(context, order),
+                                          ),
                                         ),
-                                        tooltip: isVoided ? 'الفاتورة ملغاة مسبقاً' : 'إلغاء الفاتورة (مرتجع)',
-                                        onPressed: isVoided ? null : () => _confirmVoidOrder(context, order),
-                                      ),
+                                        Semantics(
+                                          label: isVoided ? 'الفاتورة ملغاة مسبقاً' : 'إلغاء الفاتورة (مرتجع)',
+                                          button: true,
+                                          child: IconButton(
+                                            icon: Icon(
+                                              Icons.cancel_rounded,
+                                              size: 20,
+                                              color: isVoided ? Colors.grey.shade300 : Colors.red.shade700,
+                                            ),
+                                            tooltip: isVoided ? 'الفاتورة ملغاة مسبقاً' : 'إلغاء الفاتورة (مرتجع)',
+                                            onPressed: isVoided ? null : () => _confirmVoidOrder(context, order),
+                                          ),
+                                        ),
+                                      ],
                                     ),
                                   ),
                                 ],

@@ -4,6 +4,8 @@ import '../../../../core/error/exceptions.dart' as core;
 import '../models/trainer_model.dart';
 import '../models/pt_subscription_model.dart';
 import '../models/pt_session_model.dart';
+import '../models/pt_package_model.dart';
+import '../models/trainer_payout_model.dart';
 
 abstract class PtLocalDataSource {
   Future<List<TrainerModel>> getTrainers();
@@ -15,6 +17,26 @@ abstract class PtLocalDataSource {
   Future<void> addPtSubscription(PtSubscriptionModel subscription);
   Future<void> deductPtSession(int ptSubscriptionId, String notes);
   Future<List<PtSessionModel>> getPtSessions(int ptSubscriptionId);
+
+  // إدارة باقات التدريب الخاص
+  Future<List<PtPackageModel>> getPtPackages();
+  Future<void> addPtPackage(PtPackageModel package);
+  Future<void> updatePtPackage(PtPackageModel package);
+  Future<void> deletePtPackage(int id);
+
+  // مستحقات وعمولات المدربين
+  Future<List<TrainerPayoutModel>> getTrainerPayouts(int? trainerId);
+  Future<void> payTrainerCommission({
+    required int trainerId,
+    required double amount,
+    required int sessionsCount,
+    String? notes,
+    String paymentMethod = 'نقدي',
+  });
+  Future<Map<String, dynamic>> getTrainerFinancialSummary(int trainerId);
+
+  // البحث السريع عن اشتراك PT نشط لعضو
+  Future<PtSubscriptionModel?> findActivePtSubscription(String identifier);
 }
 
 class PtLocalDataSourceImpl implements PtLocalDataSource {
@@ -70,7 +92,6 @@ class PtLocalDataSourceImpl implements PtLocalDataSource {
   @override
   Future<void> deleteTrainer(int id) async {
     try {
-      // منع حذف مدرب له اشتراكات (فقدان سجلات وإيرادات) — يُنصح بتعطيله بدلاً من حذفه
       final subsRes = await database.rawQuery(
         'SELECT COUNT(*) as count FROM pt_subscriptions WHERE trainerId = ?',
         [id],
@@ -140,7 +161,7 @@ class PtLocalDataSourceImpl implements PtLocalDataSource {
         'notes': subscription.notes,
       });
 
-      // Log payment in treasury
+      // إثبات الإيراد في الخزينة
       if (subscription.price > 0) {
         await database.insert('payments', {
           'memberId': subscription.memberId,
@@ -179,7 +200,6 @@ class PtLocalDataSourceImpl implements PtLocalDataSource {
         throw core.DatabaseException('هذا الاشتراك غير نشط ($status) ولا يمكن خصم حصص منه');
       }
 
-      // فرض انتهاء الباقة حسب التاريخ
       final today = DateFormat('yyyy-MM-dd').format(DateTime.now());
       if (endDateStr.isNotEmpty && endDateStr.compareTo(today) < 0) {
         throw core.DatabaseException(
@@ -262,6 +282,272 @@ class PtLocalDataSourceImpl implements PtLocalDataSource {
       return maps.map((m) => PtSessionModel.fromJson(m)).toList();
     } catch (e) {
       throw core.DatabaseException();
+    }
+  }
+
+  // --- باقات وأسعار التدريب الخاص ---
+  @override
+  Future<List<PtPackageModel>> getPtPackages() async {
+    try {
+      final List<Map<String, dynamic>> maps = await database.query(
+        'pt_packages',
+        where: "status = 'نشط'",
+        orderBy: 'sessionsCount ASC',
+      );
+      return maps.map((m) => PtPackageModel.fromJson(m)).toList();
+    } catch (e) {
+      throw core.DatabaseException();
+    }
+  }
+
+  @override
+  Future<void> addPtPackage(PtPackageModel package) async {
+    try {
+      await database.insert(
+        'pt_packages',
+        package.toJson()..remove('id'),
+      );
+    } catch (e) {
+      throw core.DatabaseException();
+    }
+  }
+
+  @override
+  Future<void> updatePtPackage(PtPackageModel package) async {
+    try {
+      if (package.id == null) throw core.DatabaseException();
+      await database.update(
+        'pt_packages',
+        package.toJson(),
+        where: 'id = ?',
+        whereArgs: [package.id],
+      );
+    } catch (e) {
+      throw core.DatabaseException();
+    }
+  }
+
+  @override
+  Future<void> deletePtPackage(int id) async {
+    try {
+      await database.update(
+        'pt_packages',
+        {'status': 'غير نشط'},
+        where: 'id = ?',
+        whereArgs: [id],
+      );
+    } catch (e) {
+      throw core.DatabaseException();
+    }
+  }
+
+  // --- مستحقات وعمولات المدربين ---
+  @override
+  Future<List<TrainerPayoutModel>> getTrainerPayouts(int? trainerId) async {
+    try {
+      String query = '''
+        SELECT 
+          tp.id,
+          tp.trainerId,
+          t.name as trainerName,
+          tp.amount,
+          tp.sessionsCount,
+          tp.date,
+          tp.time,
+          tp.notes,
+          tp.paymentMethod,
+          tp.status
+        FROM trainer_payouts tp
+        INNER JOIN trainers t ON tp.trainerId = t.id
+      ''';
+      List<dynamic> args = [];
+      if (trainerId != null) {
+        query += ' WHERE tp.trainerId = ?';
+        args.add(trainerId);
+      }
+      query += ' ORDER BY tp.id DESC';
+
+      final List<Map<String, dynamic>> maps = await database.rawQuery(query, args);
+      return maps.map((m) => TrainerPayoutModel.fromJson(m)).toList();
+    } catch (e) {
+      throw core.DatabaseException();
+    }
+  }
+
+  @override
+  Future<void> payTrainerCommission({
+    required int trainerId,
+    required double amount,
+    required int sessionsCount,
+    String? notes,
+    String paymentMethod = 'نقدي',
+  }) async {
+    try {
+      final now = DateTime.now();
+      final date = DateFormat('yyyy-MM-dd').format(now);
+      final time = DateFormat('hh:mm a').format(now);
+
+      final trainerRows = await database.query(
+        'trainers',
+        columns: ['name'],
+        where: 'id = ?',
+        whereArgs: [trainerId],
+      );
+      final trainerName = trainerRows.isNotEmpty
+          ? (trainerRows.first['name'] as String)
+          : 'مدرب #$trainerId';
+
+      await database.insert('trainer_payouts', {
+        'trainerId': trainerId,
+        'amount': amount,
+        'sessionsCount': sessionsCount,
+        'date': date,
+        'time': time,
+        'notes': notes,
+        'paymentMethod': paymentMethod,
+        'status': 'تم الدفع',
+      });
+
+      if (amount > 0) {
+        await database.insert('payments', {
+          'memberId': null,
+          'description': 'صرف عمولة تدريب خاص (PT) - كابتن $trainerName ($sessionsCount حصة)',
+          'amount': amount,
+          'date': date,
+          'createdAt': now.toIso8601String(),
+          'paymentMethod': paymentMethod,
+          'type': 'مصروف',
+        });
+      }
+    } catch (e) {
+      throw core.DatabaseException();
+    }
+  }
+
+  @override
+  Future<Map<String, dynamic>> getTrainerFinancialSummary(int trainerId) async {
+    try {
+      final trainerRows = await database.query(
+        'trainers',
+        where: 'id = ?',
+        whereArgs: [trainerId],
+      );
+      if (trainerRows.isEmpty) throw core.DatabaseException('لم يتم العثور على المدرب');
+      final trainer = trainerRows.first;
+      final commissionRate = (trainer['commissionRate'] as num?)?.toDouble() ?? 0.0;
+
+      final sessionCountRes = await database.rawQuery(
+        'SELECT COUNT(*) as count FROM pt_sessions WHERE trainerId = ?',
+        [trainerId],
+      );
+      final totalSessionsCompleted = (sessionCountRes.first['count'] as num?)?.toInt() ?? 0;
+
+      final subsRes = await database.rawQuery('''
+        SELECT 
+          id, price, totalSessions, completedSessions
+        FROM pt_subscriptions
+        WHERE trainerId = ?
+      ''', [trainerId]);
+
+      double totalRevenue = 0.0;
+      double totalCommissionEarned = 0.0;
+
+      for (final sub in subsRes) {
+        final subPrice = (sub['price'] as num?)?.toDouble() ?? 0.0;
+        final subTotalSessions = (sub['totalSessions'] as num?)?.toInt() ?? 1;
+        final subCompletedSessions = (sub['completedSessions'] as num?)?.toInt() ?? 0;
+
+        totalRevenue += subPrice;
+        if (subTotalSessions > 0) {
+          final pricePerSession = subPrice / subTotalSessions;
+          totalCommissionEarned += subCompletedSessions * pricePerSession * commissionRate;
+        }
+      }
+
+      final payoutsRes = await database.rawQuery(
+        'SELECT COALESCE(SUM(amount), 0) as totalPaid FROM trainer_payouts WHERE trainerId = ?',
+        [trainerId],
+      );
+      final totalPaid = (payoutsRes.first['totalPaid'] as num?)?.toDouble() ?? 0.0;
+      final pendingCommission = (totalCommissionEarned - totalPaid).clamp(0.0, double.infinity);
+
+      return {
+        'trainerId': trainerId,
+        'trainerName': trainer['name'],
+        'commissionRate': commissionRate,
+        'totalSessionsCompleted': totalSessionsCompleted,
+        'totalRevenue': totalRevenue,
+        'totalCommissionEarned': totalCommissionEarned,
+        'totalPaid': totalPaid,
+        'pendingCommission': pendingCommission,
+      };
+    } catch (e) {
+      throw core.DatabaseException();
+    }
+  }
+
+  @override
+  Future<PtSubscriptionModel?> findActivePtSubscription(String identifier) async {
+    try {
+      final clean = identifier.trim();
+      if (clean.isEmpty) return null;
+
+      final numericId = int.tryParse(clean);
+      List<Map<String, dynamic>> memberCheck = await database.query(
+        'members',
+        where: 'code = ?',
+        whereArgs: [clean],
+      );
+
+      if (memberCheck.isEmpty) {
+        memberCheck = await database.query(
+          'members',
+          where: 'phone = ?',
+          whereArgs: [clean],
+        );
+      }
+
+      if (memberCheck.isEmpty && numericId != null) {
+        memberCheck = await database.query(
+          'members',
+          where: 'id = ?',
+          whereArgs: [numericId],
+        );
+      }
+
+      if (memberCheck.isEmpty) return null;
+
+      final memberId = memberCheck.first['id'] as int;
+
+      final List<Map<String, dynamic>> maps = await database.rawQuery('''
+        SELECT 
+          ps.id,
+          ps.memberId,
+          m.name as memberName,
+          m.phone as memberPhone,
+          m.code as memberCode,
+          ps.trainerId,
+          t.name as trainerName,
+          ps.packageType,
+          ps.totalSessions,
+          ps.completedSessions,
+          ps.price,
+          ps.startDate,
+          ps.endDate,
+          ps.status,
+          ps.notes
+        FROM pt_subscriptions ps
+        INNER JOIN members m ON ps.memberId = m.id
+        INNER JOIN trainers t ON ps.trainerId = t.id
+        WHERE ps.memberId = ? AND ps.status = 'نشط' AND ps.completedSessions < ps.totalSessions
+        ORDER BY ps.id DESC
+        LIMIT 1
+      ''', [memberId]);
+
+      if (maps.isEmpty) return null;
+      return PtSubscriptionModel.fromJson(maps.first);
+    } catch (e) {
+      return null;
     }
   }
 }

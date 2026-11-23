@@ -57,22 +57,33 @@ class PaymentsTableWidget extends StatelessWidget {
 
     return CustomCardWidget(
       padding: EdgeInsets.zero,
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: DataTable(
-              headingRowColor: WidgetStateProperty.resolveWith((states) => Colors.grey[50]),
-              columns: const [
-                DataColumn(label: Text('التاريخ', style: TextStyle(fontWeight: FontWeight.bold))),
-                DataColumn(label: Text('الوصف', style: TextStyle(fontWeight: FontWeight.bold))),
-                DataColumn(label: Text('النوع', style: TextStyle(fontWeight: FontWeight.bold))),
-                DataColumn(label: Text('المبلغ', style: TextStyle(fontWeight: FontWeight.bold))),
-                DataColumn(label: Text('إجراءات', style: TextStyle(fontWeight: FontWeight.bold))),
-              ],
-              rows: payments.map((payment) => _buildDataRow(context, payment)).toList(),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          return SingleChildScrollView(
+            scrollDirection: Axis.vertical,
+            physics: const AlwaysScrollableScrollPhysics(),
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(minWidth: constraints.maxWidth),
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: DataTable(
+                    headingRowColor: WidgetStateProperty.resolveWith((states) => Colors.grey[50]),
+                    columns: const [
+                      DataColumn(label: Text('التاريخ', style: TextStyle(fontWeight: FontWeight.bold))),
+                      DataColumn(label: Text('الوصف', style: TextStyle(fontWeight: FontWeight.bold))),
+                      DataColumn(label: Text('النوع', style: TextStyle(fontWeight: FontWeight.bold))),
+                      DataColumn(label: Text('المبلغ', style: TextStyle(fontWeight: FontWeight.bold))),
+                      DataColumn(label: Text('إجراءات', style: TextStyle(fontWeight: FontWeight.bold))),
+                    ],
+                    rows: payments.map((payment) => _buildDataRow(context, payment)).toList(),
+                  ),
+                ),
+              ),
             ),
-        ),
+          );
+        },
       ),
     );
   }

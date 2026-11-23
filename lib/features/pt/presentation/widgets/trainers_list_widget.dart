@@ -6,11 +6,13 @@ import 'package:gym/core/utils/external_launcher.dart';
 
 class TrainersListWidget extends StatelessWidget {
   final List<Trainer> trainers;
+  final Function(Trainer)? onEditTrainer;
   final Function(int) onDeleteTrainer;
 
   const TrainersListWidget({
     super.key,
     required this.trainers,
+    this.onEditTrainer,
     required this.onDeleteTrainer,
   });
 
@@ -50,12 +52,14 @@ class TrainersListWidget extends StatelessWidget {
             crossAxisCount: crossAxisCount,
             crossAxisSpacing: 16,
             mainAxisSpacing: 16,
-            mainAxisExtent: 190,
+            mainAxisExtent: 240,
           ),
           itemCount: trainers.length,
           itemBuilder: (context, index) {
             final trainer = trainers[index];
             final commissionPct = (trainer.commissionRate * 100).round();
+            final hasSchedule = trainer.workingDays != null && trainer.workingDays!.isNotEmpty;
+            final hasShift = trainer.shiftStart != null && trainer.shiftEnd != null;
 
             return CustomCardWidget(
               padding: const EdgeInsets.all(16),
@@ -66,75 +70,120 @@ class TrainersListWidget extends StatelessWidget {
                   Row(
                     children: [
                       CircleAvatar(
-                        radius: 24,
+                        radius: 22,
                         backgroundColor: AppTheme.accentColor.withValues(alpha: 0.1),
                         child: Text(
                           trainer.name.isNotEmpty ? trainer.name[0] : 'C',
-                          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18, color: AppTheme.accentColor),
+                          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: AppTheme.accentColor),
                         ),
                       ),
-                      const SizedBox(width: 12),
+                      const SizedBox(width: 10),
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
                               trainer.name,
-                              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                             ),
-                            const SizedBox(height: 2),
                             Text(
                               trainer.specialty ?? 'مدرب لياقة بدنية',
-                              style: const TextStyle(fontSize: 12, color: AppTheme.textLightColor),
+                              style: const TextStyle(fontSize: 11, color: AppTheme.textLightColor),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                             ),
                           ],
                         ),
                       ),
-                      Semantics(
-                        label: 'حذف المدرب',
-                        button: true,
-                        child: IconButton(
-                          icon: Icon(Icons.delete_outline, color: Colors.red.shade700, size: 20),
-                          tooltip: 'حذف المدرب',
-                          onPressed: () {
-                            if (trainer.id != null) {
-                              showDialog(
-                                context: context,
-                                builder: (ctx) => AlertDialog(
-                                  title: const Text('تأكيد حذف المدرب'),
-                                  content: Text('هل أنت متأكد من حذف المدرب "${trainer.name}"؟'),
-                                  actions: [
-                                    TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('إلغاء')),
-                                    ElevatedButton(
-                                      onPressed: () {
-                                        Navigator.pop(ctx);
-                                        onDeleteTrainer(trainer.id!);
-                                      },
-                                      style: ElevatedButton.styleFrom(backgroundColor: Colors.red.shade700),
-                                      child: const Text('حذف', style: TextStyle(color: Colors.white)),
-                                    ),
-                                  ],
-                                ),
-                              );
-                            }
-                          },
+                      if (onEditTrainer != null)
+                        IconButton(
+                          icon: const Icon(Icons.edit_outlined, color: Colors.blue, size: 19),
+                          tooltip: 'تعديل والجدولة',
+                          onPressed: () => onEditTrainer!(trainer),
                         ),
+                      IconButton(
+                        icon: Icon(Icons.delete_outline, color: Colors.red.shade700, size: 19),
+                        tooltip: 'حذف المدرب',
+                        onPressed: () {
+                          if (trainer.id != null) {
+                            showDialog(
+                              context: context,
+                              builder: (ctx) => AlertDialog(
+                                title: const Text('تأكيد حذف المدرب'),
+                                content: Text('هل أنت متأكد من حذف المدرب "${trainer.name}"؟'),
+                                actions: [
+                                  TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('إلغاء')),
+                                  ElevatedButton(
+                                    onPressed: () {
+                                      Navigator.pop(ctx);
+                                      onDeleteTrainer(trainer.id!);
+                                    },
+                                    style: ElevatedButton.styleFrom(backgroundColor: Colors.red.shade700),
+                                    child: const Text('حذف', style: TextStyle(color: Colors.white)),
+                                  ),
+                                ],
+                              ),
+                            );
+                          }
+                        },
                       ),
                     ],
                   ),
-                  const Divider(height: 16),
+                  const Divider(height: 12),
+
+                  // Schedule & Shift info
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: Colors.deepPurple.withValues(alpha: 0.04),
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: Colors.deepPurple.withValues(alpha: 0.1)),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            const Icon(Icons.calendar_today_outlined, size: 13, color: Colors.deepPurple),
+                            const SizedBox(width: 4),
+                            Expanded(
+                              child: Text(
+                                hasSchedule ? trainer.workingDays! : 'مواعيد العمل: مرنة',
+                                style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.deepPurple),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ],
+                        ),
+                        if (hasShift) ...[
+                          const SizedBox(height: 3),
+                          Row(
+                            children: [
+                              const Icon(Icons.access_time_rounded, size: 13, color: AppTheme.textLightColor),
+                              const SizedBox(width: 4),
+                              Text(
+                                'الشفت: ${trainer.shiftStart} إلى ${trainer.shiftEnd}',
+                                style: const TextStyle(fontSize: 10, color: AppTheme.textLightColor),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+
+                  const SizedBox(height: 6),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       Row(
                         children: [
-                          Icon(Icons.percent_rounded, size: 18, color: Colors.green.shade700),
-                          const SizedBox(width: 4),
-                          Text('نسبة الحصة: $commissionPct%', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
+                          Icon(Icons.percent_rounded, size: 16, color: Colors.green.shade700),
+                          const SizedBox(width: 3),
+                          Text('نسبة الحصة: $commissionPct%', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 11)),
                         ],
                       ),
                       Container(
@@ -145,25 +194,24 @@ class TrainersListWidget extends StatelessWidget {
                         ),
                         child: Text(
                           trainer.status,
-                          style: TextStyle(color: Colors.green.shade800, fontWeight: FontWeight.bold, fontSize: 11),
+                          style: TextStyle(color: Colors.green.shade800, fontWeight: FontWeight.bold, fontSize: 10),
                         ),
                       ),
                     ],
                   ),
                   if (trainer.phone != null && trainer.phone!.isNotEmpty) ...[
-                    const SizedBox(height: 8),
                     InkWell(
                       onTap: () => _openWhatsApp(trainer.phone!),
-                      borderRadius: BorderRadius.circular(8),
+                      borderRadius: BorderRadius.circular(6),
                       child: Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 8),
+                        padding: const EdgeInsets.symmetric(vertical: 4),
                         child: Row(
                           children: [
-                            const Icon(Icons.phone_outlined, size: 18, color: AppTheme.textLightColor),
-                            const SizedBox(width: 6),
-                            Text(trainer.phone!, style: const TextStyle(fontSize: 12, color: AppTheme.textLightColor)),
+                            const Icon(Icons.phone_outlined, size: 15, color: AppTheme.textLightColor),
+                            const SizedBox(width: 4),
+                            Text(trainer.phone!, style: const TextStyle(fontSize: 11, color: AppTheme.textLightColor)),
                             const Spacer(),
-                            const Icon(Icons.chat_bubble_outline, size: 18, color: Color(0xFF25D366)),
+                            const Icon(Icons.chat_bubble_outline, size: 15, color: Color(0xFF25D366)),
                           ],
                         ),
                       ),

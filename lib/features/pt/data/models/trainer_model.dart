@@ -8,6 +8,9 @@ class TrainerModel {
   final double commissionRate;
   final String? notes;
   final String status;
+  final String? workingDays;
+  final String? shiftStart;
+  final String? shiftEnd;
 
   const TrainerModel({
     this.id,
@@ -17,6 +20,9 @@ class TrainerModel {
     this.commissionRate = 0.0,
     this.notes,
     this.status = 'نشط',
+    this.workingDays,
+    this.shiftStart,
+    this.shiftEnd,
   });
 
   factory TrainerModel.fromJson(Map<String, dynamic> json) {
@@ -28,6 +34,9 @@ class TrainerModel {
       commissionRate: (json['commissionRate'] as num?)?.toDouble() ?? 0.0,
       notes: json['notes'] as String?,
       status: (json['status'] as String?) ?? 'نشط',
+      workingDays: json['workingDays'] as String?,
+      shiftStart: json['shiftStart'] as String?,
+      shiftEnd: json['shiftEnd'] as String?,
     );
   }
 
@@ -40,6 +49,9 @@ class TrainerModel {
       'commissionRate': commissionRate,
       'notes': notes,
       'status': status,
+      'workingDays': workingDays,
+      'shiftStart': shiftStart,
+      'shiftEnd': shiftEnd,
     };
   }
 
@@ -52,6 +64,9 @@ class TrainerModel {
       commissionRate: commissionRate,
       notes: notes,
       status: status,
+      workingDays: workingDays,
+      shiftStart: shiftStart,
+      shiftEnd: shiftEnd,
     );
   }
 
@@ -64,6 +79,9 @@ class TrainerModel {
       commissionRate: entity.commissionRate,
       notes: entity.notes,
       status: entity.status,
+      workingDays: entity.workingDays,
+      shiftStart: entity.shiftStart,
+      shiftEnd: entity.shiftEnd,
     );
   }
 }

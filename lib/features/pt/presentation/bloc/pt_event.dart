@@ -20,6 +20,15 @@ class AddTrainerEvent extends PtEvent {
   List<Object?> get props => [trainer];
 }
 
+class UpdateTrainerEvent extends PtEvent {
+  final Trainer trainer;
+
+  const UpdateTrainerEvent(this.trainer);
+
+  @override
+  List<Object?> get props => [trainer];
+}
+
 class DeleteTrainerEvent extends PtEvent {
   final int trainerId;
 

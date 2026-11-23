@@ -14,6 +14,7 @@ import '../../../../core/widgets/custom_header_widget.dart';
 import '../../../../core/widgets/custom_card_widget.dart';
 import '../../../../core/services/audio_feedback_service.dart';
 import '../../../../core/utils/scanner_burst_detector.dart';
+import '../../../pt/data/datasources/pt_local_data_source.dart';
 
 class AttendancePage extends StatefulWidget {
   const AttendancePage({super.key});
@@ -138,6 +139,73 @@ class _AttendancePageState extends State<AttendancePage> {
     );
   }
 
+
+  Future<void> _checkAndPromptPtSession(String identifier) async {
+    try {
+      final ds = sl<PtLocalDataSource>();
+      final ptSub = await ds.findActivePtSubscription(identifier);
+      if (ptSub != null && mounted) {
+        final ptEntity = ptSub.toEntity();
+        showDialog(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+            title: const Row(
+              children: [
+                Icon(Icons.fitness_center_rounded, color: Colors.deepPurple, size: 26),
+                SizedBox(width: 8),
+                Text('تسجيل حصة تدريب خاص (PT)'),
+              ],
+            ),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'المشترك "${ptEntity.memberName}" لديه اشتراك تدريب خاص نشط مع كابتن "${ptEntity.trainerName}"!',
+                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'الرصيد: متبقي ${ptEntity.remainingSessions} من أصل ${ptEntity.totalSessions} حصة (باقة ${ptEntity.packageType}).',
+                  style: const TextStyle(color: Colors.deepPurple, fontSize: 12),
+                ),
+                const SizedBox(height: 12),
+                const Text('هل تريد تسجيل حضور حصة تدريب خاص وخصمها من رصيده الآن؟', style: TextStyle(fontSize: 13)),
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('حضور عام فقط (بدون حصة)'),
+              ),
+              ElevatedButton.icon(
+                icon: const Icon(Icons.check_circle_outline, size: 18),
+                label: const Text('تسجيل حصة PT (-1)'),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: Colors.deepPurple,
+                  foregroundColor: Colors.white,
+                ),
+                onPressed: () async {
+                  Navigator.pop(ctx);
+                  await ds.deductPtSession(ptEntity.id!, 'تم تسجيل الحصة عند الحضور بالاستقبال');
+                  if (mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text('تم خصم حصة PT بنجاح للعضو ${ptEntity.memberName} مع كابتن ${ptEntity.trainerName} 💪 (المتبقي: ${ptEntity.remainingSessions - 1} حصة)'),
+                        backgroundColor: Colors.deepPurple,
+                      ),
+                    );
+                  }
+                },
+              ),
+            ],
+          ),
+        );
+      }
+    } catch (_) {}
+  }
+
   bool _isDuplicateMessage(String message) =>
       message.contains('مسجل حضوره اليوم بالفعل') || message.contains('في هذه الوردية بالفعل');
 
@@ -165,6 +233,9 @@ class _AttendancePageState extends State<AttendancePage> {
             );
           } else if (state is AttendanceRegisteredSuccess) {
             _handleAttendanceAudio(state.message);
+            if (_lastIdentifier != null) {
+              _checkAndPromptPtSession(_lastIdentifier!);
+            }
             ScaffoldMessenger.of(context).showSnackBar(
               SnackBar(
                 content: Text(state.message),

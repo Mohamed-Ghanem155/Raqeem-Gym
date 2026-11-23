@@ -8,6 +8,9 @@ class Trainer extends Equatable {
   final double commissionRate;
   final String? notes;
   final String status;
+  final String? workingDays;
+  final String? shiftStart;
+  final String? shiftEnd;
 
   const Trainer({
     this.id,
@@ -17,6 +20,9 @@ class Trainer extends Equatable {
     this.commissionRate = 0.0,
     this.notes,
     this.status = 'نشط',
+    this.workingDays,
+    this.shiftStart,
+    this.shiftEnd,
   });
 
   @override
@@ -28,5 +34,8 @@ class Trainer extends Equatable {
         commissionRate,
         notes,
         status,
+        workingDays,
+        shiftStart,
+        shiftEnd,
       ];
 }

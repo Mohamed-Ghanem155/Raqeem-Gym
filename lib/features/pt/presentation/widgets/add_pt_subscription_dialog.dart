@@ -7,6 +7,8 @@ import '../../../../core/theme/app_theme.dart';
 import '../../../../core/services/gym_profile_service.dart';
 import '../../../../injection_container.dart';
 import 'package:gym/core/utils/platform_utils.dart';
+import 'manage_pt_packages_dialog.dart';
+import '../../data/models/pt_package_model.dart';
 
 class AddPtSubscriptionDialog extends StatefulWidget {
   final List<Trainer> trainers;
@@ -36,14 +38,25 @@ class _AddPtSubscriptionDialogState extends State<AddPtSubscriptionDialog> {
   late TextEditingController _notesController;
 
   final DateTime _startDate = DateTime.now();
-  final DateTime _endDate = DateTime.now().add(const Duration(days: 35));
+  DateTime _endDate = DateTime.now().add(const Duration(days: 35));
 
-  final List<Map<String, dynamic>> _presetPackages = [
-    {'name': '8 حصص', 'sessions': 8, 'price': 600.0},
-    {'name': '12 حصة', 'sessions': 12, 'price': 850.0},
-    {'name': '16 حصة', 'sessions': 16, 'price': 1100.0},
-    {'name': '24 حصة', 'sessions': 24, 'price': 1500.0},
-  ];
+  List<PtPackageModel> _dbPackages = [];
+
+  Future<void> _loadPackages() async {
+    try {
+      final db = sl<Database>();
+      final rows = await db.query(
+        'pt_packages',
+        where: "status = 'نشط'",
+        orderBy: 'sessionsCount ASC',
+      );
+      if (rows.isNotEmpty) {
+        setState(() {
+          _dbPackages = rows.map((r) => PtPackageModel.fromJson(r)).toList();
+        });
+      }
+    } catch (_) {}
+  }
 
   @override
   void initState() {
@@ -56,6 +69,7 @@ class _AddPtSubscriptionDialogState extends State<AddPtSubscriptionDialog> {
       _selectedTrainerId = widget.trainers.first.id;
     }
     _loadMembers();
+    _loadPackages();
   }
 
   @override
@@ -92,11 +106,12 @@ class _AddPtSubscriptionDialogState extends State<AddPtSubscriptionDialog> {
     }
   }
 
-  void _onPackageSelected(Map<String, dynamic> pkg) {
+  void _onPackageSelected(PtPackageModel pkg) {
     setState(() {
-      _packageType = pkg['name'] as String;
-      _sessionsController.text = (pkg['sessions'] as int).toString();
-      _priceController.text = (pkg['price'] as double).toStringAsFixed(0);
+      _packageType = pkg.name;
+      _sessionsController.text = pkg.sessionsCount.toString();
+      _priceController.text = pkg.price.toStringAsFixed(0);
+      _endDate = _startDate.add(Duration(days: pkg.validityDays));
     });
   }
 
@@ -254,19 +269,45 @@ class _AddPtSubscriptionDialogState extends State<AddPtSubscriptionDialog> {
                       const SizedBox(height: 16),
 
                       // Preset Packages
-                      const Text('باقة الحصص', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          const Text('باقة الحصص أو السيشن *', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                          TextButton.icon(
+                            onPressed: () {
+                              showDialog(
+                                context: context,
+                                builder: (_) => ManagePtPackagesDialog(
+                                  onPackagesChanged: _loadPackages,
+                                ),
+                              );
+                            },
+                            icon: const Icon(Icons.settings_outlined, size: 16),
+                            label: const Text('إدارة وتعديل الأسعار', style: TextStyle(fontSize: 12)),
+                          ),
+                        ],
+                      ),
                       const SizedBox(height: 6),
                       Wrap(
                         spacing: 8,
-                        children: _presetPackages.map((pkg) {
-                          final isSelected = _packageType == pkg['name'];
+                        runSpacing: 6,
+                        children: _dbPackages.map((pkg) {
+                          final isSelected = _packageType == pkg.name;
                           return ChoiceChip(
-                            label: Text('${pkg['name']} (${pkg['price']} ${sl<GymProfileService>().profile.currency})'),
+                            avatar: pkg.isSingleSession
+                                ? const Icon(Icons.timer_outlined, size: 16, color: Colors.orange)
+                                : const Icon(Icons.fitness_center_rounded, size: 16, color: Colors.deepPurple),
+                            label: Text('${pkg.name} (${pkg.price.toStringAsFixed(0)} ${sl<GymProfileService>().profile.currency})'),
                             selected: isSelected,
-                            selectedColor: Colors.deepPurple.withValues(alpha: 0.2),
+                            selectedColor: pkg.isSingleSession
+                                ? Colors.orange.withValues(alpha: 0.2)
+                                : Colors.deepPurple.withValues(alpha: 0.2),
                             labelStyle: TextStyle(
-                              color: isSelected ? Colors.deepPurple : Colors.black87,
+                              color: isSelected
+                                  ? (pkg.isSingleSession ? Colors.orange.shade900 : Colors.deepPurple)
+                                  : Colors.black87,
                               fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
+                              fontSize: 12,
                             ),
                             onSelected: (_) => _onPackageSelected(pkg),
                           );
