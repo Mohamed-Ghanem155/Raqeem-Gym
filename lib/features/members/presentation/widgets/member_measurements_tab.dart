@@ -5,6 +5,8 @@ import '../../../../core/theme/app_theme.dart';
 import '../../../../core/services/body_measurements_service.dart';
 import '../../../../core/services/gym_profile_service.dart';
 import '../../../../core/services/crm_service.dart';
+import '../../../../core/services/pdf_export_service.dart';
+import '../../../../core/widgets/media_share_dialog.dart';
 import '../../../../injection_container.dart';
 import '../../domain/entities/member.dart';
 import '../../domain/entities/body_measurement.dart';
@@ -76,23 +78,49 @@ class _MemberMeasurementsTabState extends State<MemberMeasurementsTab> {
   }
 
   void _shareViaWhatsApp(BodyMeasurement current, BodyMeasurement? previous) {
-    final gymName = sl<GymProfileService>().profile.gymName;
+    final profile = sl<GymProfileService>().profile;
     final message = _service.generateInBodyWhatsAppReport(
       current: current,
       previous: previous,
       memberName: widget.member.name,
-      gymName: gymName,
+      gymName: profile.gymName,
     );
 
-    _service.sendWhatsApp(rawPhone: widget.member.phone, message: message);
+    final pdfService = PdfExportService(
+      gymName: profile.gymName,
+      gymAddress: profile.address,
+      gymPhone: profile.phone,
+      slogan: profile.slogan,
+      currency: profile.currency,
+    );
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(widget.member.phone != null && widget.member.phone!.isNotEmpty
-            ? '✅ تم فتح واتساب وإعداد تقرير InBody للمتدرب'
-            : '📋 تم نسخ تقرير InBody للحافظة بنجاح'),
-        backgroundColor: Colors.green,
+    final dateStr = current.date;
+
+    MediaShareDialog.show(
+      context,
+      title: 'تقرير قياسات InBody والتحول البدني',
+      subtitle: 'إرسال التقرير كصورة بيانية أو كملف PDF رسمي أو رسالة نصية',
+      memberName: widget.member.name,
+      recipientPhone: widget.member.phone,
+      fileNamePrefix: 'تقرير_InBody_${widget.member.name.replaceAll(' ', '_')}',
+      getPdfBytes: () => pdfService.buildInBodyReportPdf(
+        memberName: widget.member.name,
+        date: dateStr,
+        weight: current.weight,
+        height: current.height,
+        bmi: current.bmi,
+        bmiCategory: current.bmiCategory,
+        bodyFatPercentage: current.bodyFatPercentage,
+        muscleMass: current.muscleMass,
+        waterPercentage: current.waterPercentage,
+        bmr: current.bmr,
+        chest: current.chest,
+        waist: current.waist,
+        arms: current.arms,
+        thighs: current.thighs,
+        notes: current.notes,
       ),
+      whatsAppTextMessage: message,
     );
   }
 

@@ -546,6 +546,328 @@ class PdfExportService {
     );
   }
 
+  /// تقرير قياسات InBody والتطور البدني كملف ومستند PDF
+  Future<Uint8List> buildInBodyReportPdf({
+    required String memberName,
+    required String date,
+    required double weight,
+    double? height,
+    double? bmi,
+    String? bmiCategory,
+    double? bodyFatPercentage,
+    double? muscleMass,
+    double? waterPercentage,
+    double? bmr,
+    double? chest,
+    double? waist,
+    double? arms,
+    double? thighs,
+    String? notes,
+  }) async {
+    final theme = await _theme();
+    final doc = pw.Document(theme: theme, title: 'تقرير InBody', author: gymName);
+    doc.addPage(
+      pw.Page(
+        pageTheme: pw.PageTheme(
+          pageFormat: PdfPageFormat.a4,
+          margin: const pw.EdgeInsets.all(30),
+          textDirection: pw.TextDirection.rtl,
+        ),
+        build: (context) => pw.Theme(
+          data: theme,
+          child: pw.Column(
+            crossAxisAlignment: pw.CrossAxisAlignment.start,
+            children: [
+              _pageHeader('تقرير قياسات InBody والتحول البدني', 'فحص تاريخ $date', null),
+              pw.Container(
+                padding: const pw.EdgeInsets.all(12),
+                decoration: pw.BoxDecoration(
+                  color: _lightRow,
+                  borderRadius: pw.BorderRadius.circular(8),
+                ),
+                child: pw.Row(
+                  mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                  children: [
+                    pw.Text('${_t("المتدرب:")} ${_t(memberName)}', style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 13)),
+                    pw.Text('${_t("تاريخ الفحص:")} $date', style: const pw.TextStyle(fontSize: 11)),
+                  ],
+                ),
+              ),
+              pw.SizedBox(height: 16),
+              pw.Text(_t('المؤشرات الحيوية والبدنية:'), style: pw.TextStyle(fontSize: 12, fontWeight: pw.FontWeight.bold, color: _primary)),
+              pw.SizedBox(height: 8),
+              pw.Table(
+                border: pw.TableBorder.all(color: PdfColors.grey300),
+                children: [
+                  pw.TableRow(
+                    decoration: const pw.BoxDecoration(color: _primary),
+                    children: [
+                      pw.Padding(padding: const pw.EdgeInsets.all(6), child: pw.Text(_t('القياس'), style: pw.TextStyle(color: PdfColors.white, fontWeight: pw.FontWeight.bold))),
+                      pw.Padding(padding: const pw.EdgeInsets.all(6), child: pw.Text(_t('القيمة'), style: pw.TextStyle(color: PdfColors.white, fontWeight: pw.FontWeight.bold))),
+                      pw.Padding(padding: const pw.EdgeInsets.all(6), child: pw.Text(_t('ملاحظات'), style: pw.TextStyle(color: PdfColors.white, fontWeight: pw.FontWeight.bold))),
+                    ],
+                  ),
+                  _tableRow('الوزن الحالي', '$weight كجم', ''),
+                  if (height != null && height > 0) _tableRow('الطول', '${height.toStringAsFixed(0)} سم', ''),
+                  if (bmi != null) _tableRow('مؤشر كتلة الجسم (BMI)', bmi.toStringAsFixed(1), bmiCategory ?? ''),
+                  if (bodyFatPercentage != null) _tableRow('نسبة الدهون', '${bodyFatPercentage.toStringAsFixed(1)}%', ''),
+                  if (muscleMass != null) _tableRow('الكتلة العضلية', '${muscleMass.toStringAsFixed(1)} كجم', ''),
+                  if (waterPercentage != null) _tableRow('نسبة السوائل والماء', '${waterPercentage.toStringAsFixed(1)}%', ''),
+                  if (bmr != null) _tableRow('معدل الحرق الأساسي (BMR)', '${bmr.toStringAsFixed(0)} سعرة/يوم', ''),
+                  if (chest != null) _tableRow('محيط الصدر', '$chest سم', ''),
+                  if (waist != null) _tableRow('محيط الخصر', '$waist سم', ''),
+                  if (arms != null) _tableRow('محيط الذراع', '$arms سم', ''),
+                  if (thighs != null) _tableRow('محيط الفخذ', '$thighs سم', ''),
+                ],
+              ),
+              if (notes != null && notes.isNotEmpty) ...[
+                pw.SizedBox(height: 14),
+                pw.Text(_t('توصيات الكابتن والمدرب:'), style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold, color: _primary)),
+                pw.SizedBox(height: 4),
+                pw.Container(
+                  padding: const pw.EdgeInsets.all(10),
+                  decoration: pw.BoxDecoration(
+                    color: PdfColors.amber50,
+                    border: pw.Border.all(color: PdfColors.amber200),
+                    borderRadius: pw.BorderRadius.circular(6),
+                  ),
+                  child: pw.Text(_t(notes), style: const pw.TextStyle(fontSize: 10)),
+                ),
+              ],
+              pw.Spacer(),
+              pw.Divider(color: _primary),
+              pw.Row(
+                mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                children: [
+                  pw.Text(_t('صحتك ولياقتك أولويتنا دائماً 💪'), style: const pw.TextStyle(fontSize: 9, color: PdfColors.grey700)),
+                  pw.Text(_t(gymPhone), style: const pw.TextStyle(fontSize: 9, color: PdfColors.grey700)),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    return doc.save();
+  }
+
+  pw.TableRow _tableRow(String label, String value, String note) {
+    return pw.TableRow(
+      children: [
+        pw.Padding(padding: const pw.EdgeInsets.all(6), child: pw.Text(_t(label))),
+        pw.Padding(padding: const pw.EdgeInsets.all(6), child: pw.Text(_t(value), style: pw.TextStyle(fontWeight: pw.FontWeight.bold))),
+        pw.Padding(padding: const pw.EdgeInsets.all(6), child: pw.Text(_t(note), style: const pw.TextStyle(fontSize: 9, color: PdfColors.grey700))),
+      ],
+    );
+  }
+
+  /// إيصال سداد مالي رسمي PDF
+  Future<Uint8List> buildReceiptPdf({
+    required String receiptNumber,
+    required String date,
+    required String memberName,
+    String? memberPhone,
+    required String description,
+    required double amount,
+    required String paymentMethod,
+    required String type,
+  }) async {
+    final theme = await _theme();
+    final doc = pw.Document(theme: theme, title: 'إيصال دفع', author: gymName);
+    doc.addPage(
+      pw.Page(
+        pageTheme: pw.PageTheme(
+          pageFormat: PdfPageFormat.a5,
+          margin: const pw.EdgeInsets.all(20),
+          textDirection: pw.TextDirection.rtl,
+        ),
+        build: (context) => pw.Theme(
+          data: theme,
+          child: pw.Container(
+            padding: const pw.EdgeInsets.all(16),
+            decoration: pw.BoxDecoration(
+              border: pw.Border.all(color: _primary, width: 1.5),
+              borderRadius: pw.BorderRadius.circular(10),
+            ),
+            child: pw.Column(
+              crossAxisAlignment: pw.CrossAxisAlignment.start,
+              children: [
+                pw.Row(
+                  mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                  children: [
+                    pw.Column(
+                      crossAxisAlignment: pw.CrossAxisAlignment.start,
+                      children: [
+                        pw.Text(_t(gymName), style: pw.TextStyle(fontSize: 16, fontWeight: pw.FontWeight.bold, color: _primary)),
+                        pw.Text(_t(slogan), style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey700)),
+                      ],
+                    ),
+                    pw.Column(
+                      crossAxisAlignment: pw.CrossAxisAlignment.end,
+                      children: [
+                        pw.Text(_t('إيصال دفع رسمي'), style: pw.TextStyle(fontSize: 12, fontWeight: pw.FontWeight.bold, color: _accent)),
+                        pw.Text(receiptNumber, style: pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold)),
+                        pw.Text(date, style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey700)),
+                      ],
+                    ),
+                  ],
+                ),
+                pw.Divider(height: 16),
+                _infoRow('المستلم / العضو', memberName),
+                if (memberPhone != null && memberPhone.isNotEmpty) _infoRow('رقم الهاتف', memberPhone),
+                _infoRow('البيان / الوصف', description),
+                _infoRow('طريقة السداد', paymentMethod),
+                _infoRow('نوع المعاملة', type),
+                pw.Divider(height: 16),
+                pw.Container(
+                  padding: const pw.EdgeInsets.all(10),
+                  decoration: pw.BoxDecoration(
+                    color: _lightRow,
+                    borderRadius: pw.BorderRadius.circular(8),
+                  ),
+                  child: pw.Row(
+                    mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                    children: [
+                      pw.Text(_t('المبلغ الإجمالي المدفوع:'), style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold)),
+                      pw.Text('${amount.toStringAsFixed(2)} ${_t(currency)}', style: pw.TextStyle(fontSize: 14, fontWeight: pw.FontWeight.bold, color: _accent)),
+                    ],
+                  ),
+                ),
+                pw.Spacer(),
+                pw.Row(
+                  mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                  children: [
+                    pw.Text(_t('توقيع الإدارة / الختم'), style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey700)),
+                    pw.Text(_t(gymPhone), style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey700)),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    return doc.save();
+  }
+
+  /// إيصال مبيعات البوفيه (POS) رسمي PDF
+  Future<Uint8List> buildPosReceiptPdf({
+    required String orderNumber,
+    required String date,
+    required String time,
+    required String customerName,
+    required String paymentMethod,
+    required List<Map<String, dynamic>> items,
+    required double totalAmount,
+    required double discount,
+    required double paidAmount,
+    String? notes,
+  }) async {
+    final theme = await _theme();
+    final doc = pw.Document(theme: theme, title: 'إيصال مبيعات البوفيه', author: gymName);
+    doc.addPage(
+      pw.Page(
+        pageTheme: pw.PageTheme(
+          pageFormat: PdfPageFormat.a5,
+          margin: const pw.EdgeInsets.all(20),
+          textDirection: pw.TextDirection.rtl,
+        ),
+        build: (context) => pw.Theme(
+          data: theme,
+          child: pw.Container(
+            padding: const pw.EdgeInsets.all(16),
+            decoration: pw.BoxDecoration(
+              border: pw.Border.all(color: _primary, width: 1.5),
+              borderRadius: pw.BorderRadius.circular(10),
+            ),
+            child: pw.Column(
+              crossAxisAlignment: pw.CrossAxisAlignment.start,
+              children: [
+                pw.Row(
+                  mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                  children: [
+                    pw.Column(
+                      crossAxisAlignment: pw.CrossAxisAlignment.start,
+                      children: [
+                        pw.Text(_t(gymName), style: pw.TextStyle(fontSize: 16, fontWeight: pw.FontWeight.bold, color: _primary)),
+                        if (slogan.isNotEmpty)
+                          pw.Text(_t(slogan), style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey700)),
+                      ],
+                    ),
+                    pw.Column(
+                      crossAxisAlignment: pw.CrossAxisAlignment.end,
+                      children: [
+                        pw.Text(_t('فاتورة مبيعات البوفيه'), style: pw.TextStyle(fontSize: 12, fontWeight: pw.FontWeight.bold, color: _accent)),
+                        pw.Text(orderNumber, style: pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold)),
+                        pw.Text('$date $time', style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey700)),
+                      ],
+                    ),
+                  ],
+                ),
+                pw.Divider(height: 14),
+                _infoRow('العميل', customerName),
+                _infoRow('طريقة السداد', paymentMethod),
+                pw.SizedBox(height: 10),
+                pw.Table(
+                  border: pw.TableBorder.all(color: PdfColors.grey300),
+                  children: [
+                    pw.TableRow(
+                      decoration: const pw.BoxDecoration(color: _primary),
+                      children: [
+                        pw.Padding(padding: const pw.EdgeInsets.all(5), child: pw.Text(_t('الصنف'), style: pw.TextStyle(color: PdfColors.white, fontWeight: pw.FontWeight.bold, fontSize: 9))),
+                        pw.Padding(padding: const pw.EdgeInsets.all(5), child: pw.Text(_t('الكمية'), style: pw.TextStyle(color: PdfColors.white, fontWeight: pw.FontWeight.bold, fontSize: 9))),
+                        pw.Padding(padding: const pw.EdgeInsets.all(5), child: pw.Text(_t('السعر'), style: pw.TextStyle(color: PdfColors.white, fontWeight: pw.FontWeight.bold, fontSize: 9))),
+                        pw.Padding(padding: const pw.EdgeInsets.all(5), child: pw.Text(_t('الإجمالي'), style: pw.TextStyle(color: PdfColors.white, fontWeight: pw.FontWeight.bold, fontSize: 9))),
+                      ],
+                    ),
+                    ...items.map((item) => pw.TableRow(
+                      children: [
+                        pw.Padding(padding: const pw.EdgeInsets.all(4), child: pw.Text(_t(item['name']?.toString() ?? ''), style: const pw.TextStyle(fontSize: 8))),
+                        pw.Padding(padding: const pw.EdgeInsets.all(4), child: pw.Text(item['quantity']?.toString() ?? '', style: const pw.TextStyle(fontSize: 8))),
+                        pw.Padding(padding: const pw.EdgeInsets.all(4), child: pw.Text(item['price']?.toString() ?? '', style: const pw.TextStyle(fontSize: 8))),
+                        pw.Padding(padding: const pw.EdgeInsets.all(4), child: pw.Text('${item['subtotal']} ${_t(currency)}', style: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold))),
+                      ],
+                    )),
+                  ],
+                ),
+                pw.SizedBox(height: 10),
+                if (discount > 0)
+                  _infoRow('الخصم', '- ${discount.toStringAsFixed(2)} ${_t(currency)}'),
+                pw.Container(
+                  padding: const pw.EdgeInsets.all(8),
+                  decoration: pw.BoxDecoration(
+                    color: _lightRow,
+                    borderRadius: pw.BorderRadius.circular(6),
+                  ),
+                  child: pw.Row(
+                    mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                    children: [
+                      pw.Text(_t('الصافي المدفوع:'), style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold)),
+                      pw.Text('${paidAmount.toStringAsFixed(2)} ${_t(currency)}', style: pw.TextStyle(fontSize: 13, fontWeight: pw.FontWeight.bold, color: _accent)),
+                    ],
+                  ),
+                ),
+                if (notes != null && notes.isNotEmpty) ...[
+                  pw.SizedBox(height: 6),
+                  pw.Text('${_t("ملاحظات:")} ${_t(notes)}', style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey700)),
+                ],
+                pw.Spacer(),
+                pw.Row(
+                  mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                  children: [
+                    pw.Text(_t('نتمنى لكم تمريناً ممتعاً 💪'), style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey700)),
+                    if (gymPhone.isNotEmpty) pw.Text(_t(gymPhone), style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey700)),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    return doc.save();
+  }
+
   /// يحفظ الملف في مسار محدد.
   Future<File> savePdfToFile(Uint8List bytes, String filePath) async {
     final file = File(filePath);

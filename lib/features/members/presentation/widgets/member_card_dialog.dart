@@ -9,12 +9,14 @@ import '../../../../core/services/pdf_export_service.dart';
 import '../../../../core/services/receipt_pdf_service.dart';
 import '../../../../injection_container.dart';
 import 'package:gym/core/utils/platform_utils.dart';
-import 'package:gym/core/utils/external_launcher.dart';
+import '../../../../core/widgets/media_share_dialog.dart';
+import '../../../../core/services/media_share_service.dart';
 
 class MemberCardDialog extends StatelessWidget {
   final Member member;
+  final GlobalKey _cardKey = GlobalKey();
 
-  const MemberCardDialog({super.key, required this.member});
+  MemberCardDialog({super.key, required this.member});
 
   String _formatCardWhatsAppMessage() {
     final profile = sl<GymProfileService>().current;
@@ -37,28 +39,6 @@ class MemberCardDialog extends StatelessWidget {
       buffer.writeln('📞 للاستفسار: ${profile.phone}');
     }
     return buffer.toString();
-  }
-
-  Future<void> _sendWhatsApp(BuildContext context) async {
-    String? phone = member.phone;
-    if (phone == null || phone.trim().isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('لا يوجد رقم هاتف مسجل لهذا العضو'), backgroundColor: Colors.orange),
-      );
-      return;
-    }
-
-    var clean = phone.replaceAll(RegExp(r'[^0-9]'), '');
-    if (clean.startsWith('0')) {
-      clean = '2$clean';
-    } else if (!clean.startsWith('2')) {
-      clean = '2$clean';
-    }
-
-    final text = _formatCardWhatsAppMessage();
-    final url = 'https://wa.me/$clean?text=${Uri.encodeComponent(text)}';
-
-    await ExternalLauncher.openUrl(url);
   }
 
   void _copyCardData(BuildContext context) {
@@ -166,6 +146,37 @@ class MemberCardDialog extends StatelessWidget {
     );
   }
 
+  void _openMediaShareOptions(BuildContext context) {
+    final code = member.code ?? member.id?.toString() ?? '-';
+    final profile = sl<GymProfileService>().profile;
+    final pdfService = PdfExportService(
+      gymName: profile.gymName,
+      gymAddress: profile.address,
+      gymPhone: profile.phone,
+      slogan: profile.slogan,
+      currency: profile.currency,
+    );
+
+    MediaShareDialog.show(
+      context,
+      title: 'بطاقة العضوية الرقمية',
+      subtitle: 'إرسال البطاقة كصورة ملونة عالية الجودة أو ملف PDF أو نص',
+      memberName: member.name,
+      recipientPhone: member.phone,
+      fileNamePrefix: 'بطاقة_عضوية',
+      getPdfBytes: () => pdfService.buildMemberCardPdf(
+        memberName: member.name,
+        memberCode: code,
+        phone: member.phone,
+        subscriptionType: member.subscriptionType,
+        endDate: member.endDate,
+        status: member.status,
+      ),
+      getPngBytes: () => MediaShareService.instance.captureWidgetToPng(_cardKey),
+      whatsAppTextMessage: _formatCardWhatsAppMessage(),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final code = member.code ?? member.id?.toString() ?? '-';
@@ -216,9 +227,11 @@ class MemberCardDialog extends StatelessWidget {
             const SizedBox(height: 16),
 
             // Card Simulator
-            Container(
-              width: PlatformUtils.dialogWidth(context, 470),
-              height: 270,
+            RepaintBoundary(
+              key: _cardKey,
+              child: Container(
+                width: PlatformUtils.dialogWidth(context, 470),
+                height: 270,
               padding: const EdgeInsets.all(22),
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(20),
@@ -415,7 +428,8 @@ class MemberCardDialog extends StatelessWidget {
                 ],
               ),
             ),
-            const SizedBox(height: 20),
+          ),
+          const SizedBox(height: 20),
 
             const SizedBox(height: 12),
 
@@ -461,11 +475,9 @@ class MemberCardDialog extends StatelessWidget {
                 const SizedBox(width: 10),
                 Expanded(
                   child: ElevatedButton.icon(
-                    onPressed: member.phone != null && member.phone!.isNotEmpty
-                        ? () => _sendWhatsApp(context)
-                        : null,
-                    icon: const Icon(Icons.chat_bubble_outline, size: 16),
-                    label: const Text('إرسال واتساب'),
+                    onPressed: () => _openMediaShareOptions(context),
+                    icon: const Icon(Icons.share_rounded, size: 16),
+                    label: const Text('مشاركة (صورة / ملف) 🚀'),
                     style: ElevatedButton.styleFrom(
                       backgroundColor: const Color(0xFF25D366),
                       foregroundColor: Colors.white,

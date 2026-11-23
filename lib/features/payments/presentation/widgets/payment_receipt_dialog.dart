@@ -5,10 +5,12 @@ import '../../domain/entities/payment.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/services/gym_profile_service.dart';
 import '../../../../core/services/receipt_pdf_service.dart';
+import '../../../../core/services/pdf_export_service.dart';
+import '../../../../core/services/media_share_service.dart';
+import '../../../../core/widgets/media_share_dialog.dart';
 import '../../../../core/utils/app_format.dart';
 import '../../../../injection_container.dart';
 import 'package:gym/core/utils/platform_utils.dart';
-import 'package:gym/core/utils/external_launcher.dart';
 
 class PaymentReceiptDialog extends StatefulWidget {
   final Payment payment;
@@ -29,6 +31,7 @@ class PaymentReceiptDialog extends StatefulWidget {
 }
 
 class _PaymentReceiptDialogState extends State<PaymentReceiptDialog> {
+  final GlobalKey _receiptKey = GlobalKey();
   String? _resolvedMemberName;
   String? _resolvedMemberPhone;
   String? _resolvedMemberCode;
@@ -199,50 +202,6 @@ class _PaymentReceiptDialogState extends State<PaymentReceiptDialog> {
     return buffer.toString();
   }
 
-  Future<void> _sendWhatsAppReceipt() async {
-    String? phone = _resolvedMemberPhone;
-
-    if (phone == null || phone.trim().isEmpty) {
-      // Prompt user to enter phone number
-      final phoneController = TextEditingController();
-      final entered = await showDialog<String>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: const Text('إدخال رقم هاتف المشترك'),
-          content: TextField(
-            controller: phoneController,
-            keyboardType: TextInputType.phone,
-            decoration: const InputDecoration(
-              hintText: '01xxxxxxxxx',
-              prefixIcon: Icon(Icons.phone),
-            ),
-          ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('إلغاء')),
-            ElevatedButton(
-              onPressed: () => Navigator.pop(ctx, phoneController.text.trim()),
-              child: const Text('متابعة'),
-            ),
-          ],
-        ),
-      );
-      if (entered == null || entered.trim().isEmpty) return;
-      phone = entered.trim();
-    }
-
-    var clean = phone.replaceAll(RegExp(r'[^0-9]'), '');
-    if (clean.startsWith('0')) {
-      clean = '2$clean';
-    } else if (!clean.startsWith('2')) {
-      clean = '2$clean';
-    }
-
-    final text = _generateReceiptText();
-    final url = 'https://wa.me/$clean?text=${Uri.encodeComponent(text)}';
-
-    await ExternalLauncher.openUrl(url);
-  }
-
   void _copyToClipboard() {
     Clipboard.setData(ClipboardData(text: _generateReceiptText()));
     ScaffoldMessenger.of(context).showSnackBar(
@@ -250,6 +209,42 @@ class _PaymentReceiptDialogState extends State<PaymentReceiptDialog> {
         content: Text('تم نسخ تفاصيل الإيصال إلى الحافظة بنجاح'),
         backgroundColor: Colors.green,
       ),
+    );
+  }
+
+  void _openReceiptMediaShare() {
+    final profile = sl<GymProfileService>().profile;
+    final pdfService = PdfExportService(
+      gymName: profile.gymName,
+      gymAddress: profile.address,
+      gymPhone: profile.phone,
+      slogan: profile.slogan,
+      currency: profile.currency,
+    );
+
+    final receiptNum = 'REC-${(widget.payment.id ?? 1000).toString().padLeft(5, '0')}';
+    final date = AppFormat.date(widget.payment.date);
+    final isRefund = widget.payment.amount < 0;
+
+    MediaShareDialog.show(
+      context,
+      title: 'إيصال سداد رقمي',
+      subtitle: 'إرسال الإيصال كصورة أو ملف PDF رسمي أو نص عبر الواتساب',
+      memberName: _resolvedMemberName ?? 'عميل',
+      recipientPhone: _resolvedMemberPhone,
+      fileNamePrefix: 'إيصال_$receiptNum',
+      getPdfBytes: () => pdfService.buildReceiptPdf(
+        receiptNumber: receiptNum,
+        date: date,
+        memberName: _resolvedMemberName ?? 'غير محدد',
+        memberPhone: _resolvedMemberPhone,
+        description: widget.payment.description,
+        amount: widget.payment.amount.abs(),
+        paymentMethod: _paymentMethod,
+        type: isRefund ? 'مرتجع / استرداد' : widget.payment.type,
+      ),
+      getPngBytes: () => MediaShareService.instance.captureWidgetToPng(_receiptKey),
+      whatsAppTextMessage: _generateReceiptText(),
     );
   }
 
@@ -302,22 +297,24 @@ class _PaymentReceiptDialogState extends State<PaymentReceiptDialog> {
                     const Divider(height: 24),
 
                     // Receipt Paper Preview Container
-                    Container(
-                      padding: const EdgeInsets.all(20),
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: Colors.grey.shade300),
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.black.withValues(alpha: 0.04),
-                            blurRadius: 10,
-                            offset: const Offset(0, 4),
-                          ),
-                        ],
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                    RepaintBoundary(
+                      key: _receiptKey,
+                      child: Container(
+                        padding: const EdgeInsets.all(20),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: Colors.grey.shade300),
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black.withValues(alpha: 0.04),
+                              blurRadius: 10,
+                              offset: const Offset(0, 4),
+                            ),
+                          ],
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           // Top Gym Logo & Branding
                           Row(
@@ -480,49 +477,50 @@ class _PaymentReceiptDialogState extends State<PaymentReceiptDialog> {
                         ],
                       ),
                     ),
-                    const SizedBox(height: 20),
+                  ),
+                  const SizedBox(height: 20),
 
-                    // Actions Bar
-                    Row(
-                      children: [
-                        Expanded(
-                          child: OutlinedButton.icon(
-                            onPressed: _copyToClipboard,
-                            icon: const Icon(Icons.copy_rounded, size: 16),
-                            label: const Text('نسخ النص'),
-                            style: OutlinedButton.styleFrom(
-                              padding: const EdgeInsets.symmetric(vertical: 12),
-                            ),
+                  // Actions Bar
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: _copyToClipboard,
+                          icon: const Icon(Icons.copy_rounded, size: 16),
+                          label: const Text('نسخ النص'),
+                          style: OutlinedButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(vertical: 12),
                           ),
                         ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: OutlinedButton.icon(
-                            onPressed: _isPrinting ? null : _printReceipt,
-                            icon: _isPrinting
-                                ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2))
-                                : const Icon(Icons.print_rounded, size: 16),
-                            label: const Text('طباعة'),
-                            style: OutlinedButton.styleFrom(
-                              padding: const EdgeInsets.symmetric(vertical: 12),
-                            ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: _isPrinting ? null : _printReceipt,
+                          icon: _isPrinting
+                              ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2))
+                              : const Icon(Icons.print_rounded, size: 16),
+                          label: const Text('طباعة'),
+                          style: OutlinedButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(vertical: 12),
                           ),
                         ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: ElevatedButton.icon(
-                            onPressed: _sendWhatsAppReceipt,
-                            icon: const Icon(Icons.chat_bubble_outline, size: 16),
-                            label: const Text('إرسال واتساب'),
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: const Color(0xFF25D366),
-                              foregroundColor: Colors.white,
-                              padding: const EdgeInsets.symmetric(vertical: 12),
-                            ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: ElevatedButton.icon(
+                          onPressed: _openReceiptMediaShare,
+                          icon: const Icon(Icons.share_rounded, size: 16),
+                          label: const Text('مشاركة (صورة / ملف) 🚀'),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: const Color(0xFF25D366),
+                            foregroundColor: Colors.white,
+                            padding: const EdgeInsets.symmetric(vertical: 12),
                           ),
                         ),
-                      ],
-                    ),
+                      ),
+                    ],
+                  ),
                   ],
                 ),
               ),

@@ -4,14 +4,18 @@ import '../../domain/entities/pos_order.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/services/gym_profile_service.dart';
 import '../../../../core/services/receipt_pdf_service.dart';
+import '../../../../core/services/pdf_export_service.dart';
+import '../../../../core/services/media_share_service.dart';
+import '../../../../core/widgets/media_share_dialog.dart';
 import '../../../../injection_container.dart';
 import 'package:gym/core/utils/platform_utils.dart';
 
 class PosReceiptDialog extends StatelessWidget {
   final PosOrder order;
   final String? customerPhone;
+  final GlobalKey _slipKey = GlobalKey();
 
-  const PosReceiptDialog({
+  PosReceiptDialog({
     super.key,
     required this.order,
     this.customerPhone,
@@ -94,15 +98,17 @@ class PosReceiptDialog extends StatelessWidget {
             Flexible(
               child: SingleChildScrollView(
                 padding: const EdgeInsets.all(24),
-                child: Container(
-                  padding: const EdgeInsets.all(20),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFFAFAFA),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: Colors.grey.shade300),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.center,
+                child: RepaintBoundary(
+                  key: _slipKey,
+                  child: Container(
+                    padding: const EdgeInsets.all(20),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFAFAFA),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: Colors.grey.shade300),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.center,
                     children: [
                       // Gym Profile Info
                       Text(
@@ -278,48 +284,104 @@ class PosReceiptDialog extends StatelessWidget {
                 ),
               ),
             ),
+          ),
 
-            // Action Buttons
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-              decoration: BoxDecoration(
-                color: Colors.grey.shade50,
-                borderRadius: const BorderRadius.vertical(bottom: Radius.circular(20)),
-                border: Border(top: BorderSide(color: Colors.grey.shade200)),
-              ),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      icon: const Icon(Icons.copy_rounded, size: 18),
-                      label: const Text('نسخ النص'),
-                      style: OutlinedButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(vertical: 12),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                      ),
-                      onPressed: () => _copyReceiptText(context, gymProfile.gymName, currency),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: ElevatedButton.icon(
-                      icon: const Icon(Icons.print_rounded, size: 18),
-                      label: const Text('طباعة الإيصال'),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: AppTheme.primaryColor,
-                        foregroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(vertical: 12),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                      ),
-                      onPressed: () => _printThermalReceipt(context, gymProfile.gymName, currency),
-                    ),
-                  ),
-                ],
-              ),
+          // Action Buttons
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+            decoration: BoxDecoration(
+              color: Colors.grey.shade50,
+              borderRadius: const BorderRadius.vertical(bottom: Radius.circular(20)),
+              border: Border(top: BorderSide(color: Colors.grey.shade200)),
             ),
-          ],
-        ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    icon: const Icon(Icons.copy_rounded, size: 16),
+                    label: const Text('نسخ النص'),
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                    ),
+                    onPressed: () => _copyReceiptText(context, gymProfile.gymName, currency),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    icon: const Icon(Icons.print_rounded, size: 16),
+                    label: const Text('طباعة'),
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                    ),
+                    onPressed: () => _printThermalReceipt(context, gymProfile.gymName, currency),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: ElevatedButton.icon(
+                    icon: const Icon(Icons.share_rounded, size: 16),
+                    label: const Text('مشاركة (صورة/ملف) 🚀'),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFF25D366),
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                    ),
+                    onPressed: () => _openPosMediaShare(context, gymProfile.gymName, currency),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
+    ),
+  );
+}
+
+  void _openPosMediaShare(BuildContext context, String gymName, String currency) {
+    final profile = sl<GymProfileService>().profile;
+    final pdfService = PdfExportService(
+      gymName: profile.gymName,
+      gymAddress: profile.address,
+      gymPhone: profile.phone,
+      slogan: profile.slogan,
+      currency: profile.currency,
+    );
+
+    final plainText = _generatePlainText(gymName, currency);
+
+    MediaShareDialog.show(
+      context,
+      title: 'فاتورة مبيعات البوفيه',
+      subtitle: 'إرسال الفاتورة كصورة أو ملف PDF رسمي أو نص عبر الواتساب',
+      memberName: order.customerName,
+      recipientPhone: customerPhone,
+      fileNamePrefix: 'فاتورة_بوفيه_${order.orderNumber}',
+      getPdfBytes: () => pdfService.buildPosReceiptPdf(
+        orderNumber: order.orderNumber,
+        date: order.date,
+        time: order.time,
+        customerName: order.customerName,
+        paymentMethod: order.paymentMethod,
+        items: order.items
+            .map((i) => {
+                  'name': i.productName,
+                  'quantity': i.quantity,
+                  'price': i.unitPrice.toStringAsFixed(1),
+                  'subtotal': i.subtotal.toStringAsFixed(1),
+                })
+            .toList(),
+        totalAmount: order.totalAmount,
+        discount: order.discount,
+        paidAmount: order.paidAmount,
+        notes: order.notes,
+      ),
+      getPngBytes: () => MediaShareService.instance.captureWidgetToPng(_slipKey),
+      whatsAppTextMessage: plainText,
     );
   }
 
