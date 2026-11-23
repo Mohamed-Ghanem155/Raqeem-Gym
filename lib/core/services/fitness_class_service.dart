@@ -217,4 +217,66 @@ class FitnessClassService {
       return [];
     }
   }
+
+  static int parseTimeToMinutes(String timeStr) {
+    try {
+      final clean = timeStr.trim().toLowerCase();
+      final isPm = clean.contains('م') || clean.contains('pm');
+      final isAm = clean.contains('ص') || clean.contains('am');
+
+      final numPart = clean.replaceAll(RegExp(r'[^0-9:]'), '');
+      final parts = numPart.split(':');
+      if (parts.isEmpty) return 0;
+      int hours = int.tryParse(parts[0]) ?? 0;
+      int minutes = parts.length > 1 ? (int.tryParse(parts[1]) ?? 0) : 0;
+
+      if (isPm && hours < 12) hours += 12;
+      if (isAm && hours == 12) hours = 0;
+
+      return hours * 60 + minutes;
+    } catch (_) {
+      return 0;
+    }
+  }
+
+  Future<FitnessClass?> checkRoomConflict({
+    required String room,
+    required String dayOfWeek,
+    required String startTime,
+    required String endTime,
+    int? excludeClassId,
+  }) async {
+    try {
+      final normalizedDay = FitnessClass.resolveDayOfWeek(dayOfWeek.trim());
+      final whereClause = StringBuffer('room = ? AND dayOfWeek = ? AND (isActive IS NULL OR isActive = 1)');
+      final whereArgs = <dynamic>[room.trim(), normalizedDay];
+
+      if (excludeClassId != null) {
+        whereClause.write(' AND id != ?');
+        whereArgs.add(excludeClassId);
+      }
+
+      final existingClasses = await _db.query(
+        'fitness_classes',
+        where: whereClause.toString(),
+        whereArgs: whereArgs,
+      );
+
+      final newStart = parseTimeToMinutes(startTime);
+      final newEnd = parseTimeToMinutes(endTime);
+
+      for (final row in existingClasses) {
+        final existStart = parseTimeToMinutes(row['startTime'] as String? ?? '');
+        final existEnd = parseTimeToMinutes(row['endTime'] as String? ?? '');
+
+        if (newStart < existEnd && existStart < newEnd) {
+          return FitnessClass.fromMap(row);
+        }
+      }
+      return null;
+    } catch (e) {
+      debugPrint('[FitnessClassService] checkRoomConflict error: $e');
+      return null;
+    }
+  }
 }

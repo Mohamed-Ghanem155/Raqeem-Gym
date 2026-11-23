@@ -90,6 +90,7 @@ class DatabaseHelper {
     await _ensureLockersTable(db);
     await _ensureClassesTables(db);
     await _ensureCrmTables(db);
+    await _ensureGymBranchesAndHalls(db);
   }
 
   /// يطبّق نسخة استعادة معلّقة (إن وُجدت) على ملف قاعدة البيانات قبل فتحه.
@@ -1027,5 +1028,78 @@ UPDATE crm_settings SET
 WHERE id = 1 AND welcomeMessageTemplate LIKE '%\\n%';
 ''');
     } catch (_) {}
+  }
+
+  Future<void> _ensureGymBranchesAndHalls(Database db) async {
+    await db.execute('''
+CREATE TABLE IF NOT EXISTS gym_branches (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  phone TEXT,
+  address TEXT,
+  isMain INTEGER DEFAULT 0,
+  status TEXT DEFAULT 'نشط',
+  notes TEXT
+)
+''');
+
+    await db.execute('''
+CREATE TABLE IF NOT EXISTS gym_halls (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  branchId INTEGER,
+  branchName TEXT,
+  name TEXT NOT NULL,
+  type TEXT DEFAULT 'fitness',
+  capacity INTEGER DEFAULT 30,
+  status TEXT DEFAULT 'نشط',
+  notes TEXT
+)
+''');
+
+    // Seed default main branch if none exists
+    final branchRes = await db.rawQuery('SELECT COUNT(*) as cnt FROM gym_branches');
+    final branchCount = (branchRes.first['cnt'] as num?)?.toInt() ?? 0;
+    int mainBranchId = 1;
+    if (branchCount == 0) {
+      final gymProfileRes = await db.query('gym_profile', where: 'id = 1');
+      final gymName = gymProfileRes.isNotEmpty ? (gymProfileRes.first['gymName'] as String? ?? 'الفرع الرئيسي') : 'الفرع الرئيسي';
+      final phone = gymProfileRes.isNotEmpty ? (gymProfileRes.first['phone'] as String? ?? '01000000000') : '01000000000';
+      final address = gymProfileRes.isNotEmpty ? (gymProfileRes.first['address'] as String? ?? 'الفرع الرئيسي') : 'الفرع الرئيسي';
+
+      mainBranchId = await db.insert('gym_branches', {
+        'name': 'الفرع الرئيسي ($gymName)',
+        'phone': phone,
+        'address': address,
+        'isMain': 1,
+        'status': 'نشط',
+      });
+    } else {
+      final firstBranch = await db.query('gym_branches', limit: 1);
+      mainBranchId = (firstBranch.first['id'] as num).toInt();
+    }
+
+    // Seed default halls if none exists
+    final hallRes = await db.rawQuery('SELECT COUNT(*) as cnt FROM gym_halls');
+    final hallCount = (hallRes.first['cnt'] as num?)?.toInt() ?? 0;
+    if (hallCount == 0) {
+      final defaultHalls = [
+        {'name': 'صالة اللياقة والكارديو 1', 'type': 'cardio', 'capacity': 25},
+        {'name': 'صالة الحديد والأجهزة الرئيسية', 'type': 'fitness', 'capacity': 50},
+        {'name': 'قاعة التمارين الجماعية (Studio A)', 'type': 'studio', 'capacity': 20},
+        {'name': 'صالة الملاكمة وCrossFit', 'type': 'boxing', 'capacity': 20},
+        {'name': 'صالة دواليب الرجال', 'type': 'lockers', 'capacity': 100},
+        {'name': 'صالة دواليب السيدات', 'type': 'lockers', 'capacity': 50},
+      ];
+      for (final h in defaultHalls) {
+        await db.insert('gym_halls', {
+          'branchId': mainBranchId,
+          'branchName': 'الفرع الرئيسي',
+          'name': h['name'],
+          'type': h['type'],
+          'capacity': h['capacity'],
+          'status': 'نشط',
+        });
+      }
+    }
   }
 }

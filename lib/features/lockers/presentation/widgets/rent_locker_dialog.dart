@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:sqflite/sqflite.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/services/gym_profile_service.dart';
 import '../../../../core/services/locker_service.dart';
@@ -31,6 +32,32 @@ class _RentLockerDialogState extends State<RentLockerDialog> {
   int _selectedDurationMonths = 1;
   bool _isLoading = false;
 
+  // Member selection
+  List<Map<String, dynamic>> _members = [];
+  int? _selectedMemberId;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadMembers();
+  }
+
+  Future<void> _loadMembers() async {
+    try {
+      final db = sl<Database>();
+      final rows = await db.query(
+        'members',
+        columns: ['id', 'name', 'phone', 'code', 'status'],
+        orderBy: 'name ASC',
+      );
+      if (mounted) {
+        setState(() {
+          _members = rows;
+        });
+      }
+    } catch (_) {}
+  }
+
   @override
   void dispose() {
     _nameController.dispose();
@@ -51,6 +78,14 @@ class _RentLockerDialogState extends State<RentLockerDialog> {
     });
   }
 
+  void _selectMember(Map<String, dynamic> member) {
+    setState(() {
+      _selectedMemberId = member['id'] as int?;
+      _nameController.text = (member['name'] as String? ?? '').trim();
+      _phoneController.text = (member['phone'] as String? ?? '').trim();
+    });
+  }
+
   Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) return;
     setState(() => _isLoading = true);
@@ -64,6 +99,7 @@ class _RentLockerDialogState extends State<RentLockerDialog> {
       await sl<LockerService>().rentLocker(
         lockerId: widget.locker.id!,
         lockerNumber: widget.locker.lockerNumber,
+        memberId: _selectedMemberId,
         memberName: _nameController.text.trim(),
         memberPhone: _phoneController.text.trim(),
         startDate: now,
@@ -101,161 +137,216 @@ class _RentLockerDialogState extends State<RentLockerDialog> {
     return Dialog(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
       child: Container(
-        width: PlatformUtils.dialogWidth(context, 520),
+        width: PlatformUtils.dialogWidth(context, 540),
         padding: const EdgeInsets.all(24),
         child: Form(
           key: _formKey,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: AppTheme.accentColor.withValues(alpha: 0.1),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: const Icon(Icons.vpn_key_rounded, color: AppTheme.accentColor, size: 28),
-                  ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'تأجير دولاب #${widget.locker.lockerNumber}',
-                          style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
-                        ),
-                        Text(
-                          'القسم: ${widget.locker.section} • تسجيل العضو والمفاتيح',
-                          style: const TextStyle(fontSize: 12, color: Colors.grey),
-                        ),
-                      ],
-                    ),
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.close),
-                    onPressed: () => Navigator.pop(context),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 20),
-
-              // Duration selector chips
-              const Text('مدة الحجز:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-              const SizedBox(height: 8),
-              Row(
-                children: [
-                  _buildDurationChip('شهر (30 يوم)', 1),
-                  const SizedBox(width: 8),
-                  _buildDurationChip('3 شهور', 3),
-                  const SizedBox(width: 8),
-                  _buildDurationChip('6 شهور', 6),
-                  const SizedBox(width: 8),
-                  _buildDurationChip('سنة كاملة', 12),
-                ],
-              ),
-              const SizedBox(height: 18),
-
-              TextFormField(
-                controller: _nameController,
-                decoration: const InputDecoration(
-                  labelText: 'اسم المشترك *',
-                  prefixIcon: Icon(Icons.person),
-                  border: OutlineInputBorder(),
-                ),
-                validator: (v) => (v == null || v.trim().isEmpty) ? 'يرجى إدخال اسم المشترك' : null,
-              ),
-              const SizedBox(height: 14),
-
-              TextFormField(
-                controller: _phoneController,
-                keyboardType: TextInputType.phone,
-                decoration: const InputDecoration(
-                  labelText: 'رقم هاتف المشترك *',
-                  prefixIcon: Icon(Icons.phone),
-                  border: OutlineInputBorder(),
-                ),
-                validator: (v) => (v == null || v.trim().isEmpty) ? 'يرجى إدخال رقم الهاتف' : null,
-              ),
-              const SizedBox(height: 14),
-
-              Row(
-                children: [
-                  Expanded(
-                    child: TextFormField(
-                      controller: _feeController,
-                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                      decoration: InputDecoration(
-                        labelText: 'رسوم الإيجار *',
-                        suffixText: currency,
-                        prefixIcon: const Icon(Icons.attach_money),
-                        border: const OutlineInputBorder(),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: AppTheme.accentColor.withValues(alpha: 0.1),
+                        borderRadius: BorderRadius.circular(12),
                       ),
-                      validator: (v) => (v == null || v.trim().isEmpty) ? 'مطلوب' : null,
+                      child: const Icon(Icons.vpn_key_rounded, color: AppTheme.accentColor, size: 28),
                     ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: TextFormField(
-                      controller: _depositController,
-                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                      decoration: InputDecoration(
-                        labelText: 'تأمين المفتاح المسترد',
-                        suffixText: currency,
-                        prefixIcon: const Icon(Icons.security),
-                        border: const OutlineInputBorder(),
-                        helperText: 'يسترد عند تسليم المفتاح',
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'تأجير دولاب #${widget.locker.lockerNumber}',
+                            style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+                          ),
+                          Text(
+                            'القسم: ${widget.locker.section} • اختيار العضو وحفظ السجل بالخزينة',
+                            style: const TextStyle(fontSize: 12, color: Colors.grey),
+                          ),
+                        ],
                       ),
                     ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 14),
-
-              TextFormField(
-                controller: _notesController,
-                decoration: const InputDecoration(
-                  labelText: 'ملاحظات إضافية (اختياري)',
-                  prefixIcon: Icon(Icons.note_alt_outlined),
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: 24),
-
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton(
+                    IconButton(
+                      icon: const Icon(Icons.close),
                       onPressed: () => Navigator.pop(context),
-                      style: OutlinedButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(vertical: 14),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                      ),
-                      child: const Text('إلغاء'),
                     ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: ElevatedButton.icon(
-                      onPressed: _isLoading ? null : _submit,
-                      icon: _isLoading
-                          ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                          : const Icon(Icons.check_circle),
-                      label: const Text('تأكيد الحجز والخزينة'),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: AppTheme.accentColor,
-                        foregroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(vertical: 14),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                      ),
+                  ],
+                ),
+                const SizedBox(height: 20),
+
+                // Duration selector chips
+                const Text('مدة الحجز:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    _buildDurationChip('شهر (30 يوم)', 1),
+                    const SizedBox(width: 8),
+                    _buildDurationChip('3 شهور', 3),
+                    const SizedBox(width: 8),
+                    _buildDurationChip('6 شهور', 6),
+                    const SizedBox(width: 8),
+                    _buildDurationChip('سنة كاملة', 12),
+                  ],
+                ),
+                const SizedBox(height: 18),
+
+                // Member Search / Select Dropdown
+                if (_members.isNotEmpty) ...[
+                  DropdownButtonFormField<int>(
+                    initialValue: _selectedMemberId,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      labelText: 'اختر المشترك بالبحث أو الكود (اختياري وسريع) 🔍',
+                      prefixIcon: Icon(Icons.person_search_rounded),
+                      border: OutlineInputBorder(),
+                      isDense: true,
                     ),
+                    items: [
+                      const DropdownMenuItem<int>(
+                        value: null,
+                        child: Text('-- كتابة يدوية (زائر أو عضو غير مسجل) --', style: TextStyle(color: Colors.grey)),
+                      ),
+                      ..._members.map((m) {
+                        final id = m['id'] as int;
+                        final name = m['name'] as String? ?? '';
+                        final code = m['code'] as String? ?? '';
+                        final phone = m['phone'] as String? ?? '';
+                        return DropdownMenuItem<int>(
+                          value: id,
+                          child: Text(
+                            code.isNotEmpty ? '$name [كود: $code] - $phone' : '$name - $phone',
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        );
+                      }),
+                    ],
+                    onChanged: (val) {
+                      if (val != null) {
+                        final m = _members.firstWhere((e) => e['id'] == val, orElse: () => {});
+                        if (m.isNotEmpty) _selectMember(m);
+                      } else {
+                        setState(() => _selectedMemberId = null);
+                      }
+                    },
                   ),
+                  const SizedBox(height: 14),
                 ],
-              ),
-            ],
+
+                TextFormField(
+                  controller: _nameController,
+                  decoration: InputDecoration(
+                    labelText: 'اسم المشترك *',
+                    prefixIcon: const Icon(Icons.person),
+                    suffixIcon: _selectedMemberId != null
+                        ? Container(
+                            margin: const EdgeInsets.all(8),
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                            decoration: BoxDecoration(
+                              color: Colors.green.shade50,
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: const Text('عضو مسجل ✅', style: TextStyle(color: Colors.green, fontSize: 11, fontWeight: FontWeight.bold)),
+                          )
+                        : null,
+                    border: const OutlineInputBorder(),
+                  ),
+                  validator: (v) => (v == null || v.trim().isEmpty) ? 'يرجى إدخال اسم المشترك' : null,
+                ),
+                const SizedBox(height: 14),
+
+                TextFormField(
+                  controller: _phoneController,
+                  keyboardType: TextInputType.phone,
+                  decoration: const InputDecoration(
+                    labelText: 'رقم هاتف المشترك *',
+                    prefixIcon: Icon(Icons.phone),
+                    border: OutlineInputBorder(),
+                  ),
+                  validator: (v) => (v == null || v.trim().isEmpty) ? 'يرجى إدخال رقم الهاتف' : null,
+                ),
+                const SizedBox(height: 14),
+
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextFormField(
+                        controller: _feeController,
+                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                        decoration: InputDecoration(
+                          labelText: 'رسوم الإيجار *',
+                          suffixText: currency,
+                          prefixIcon: const Icon(Icons.attach_money),
+                          border: const OutlineInputBorder(),
+                        ),
+                        validator: (v) => (v == null || v.trim().isEmpty) ? 'مطلوب' : null,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: TextFormField(
+                        controller: _depositController,
+                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                        decoration: InputDecoration(
+                          labelText: 'تأمين المفتاح المسترد',
+                          suffixText: currency,
+                          prefixIcon: const Icon(Icons.security),
+                          border: const OutlineInputBorder(),
+                          helperText: 'يسترد عند تسليم المفتاح',
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+
+                TextFormField(
+                  controller: _notesController,
+                  decoration: const InputDecoration(
+                    labelText: 'ملاحظات إضافية (اختياري)',
+                    prefixIcon: Icon(Icons.note_alt_outlined),
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 24),
+
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton(
+                        onPressed: () => Navigator.pop(context),
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(vertical: 14),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                        ),
+                        child: const Text('إلغاء'),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: ElevatedButton.icon(
+                        onPressed: _isLoading ? null : _submit,
+                        icon: _isLoading
+                            ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                            : const Icon(Icons.check_circle),
+                        label: const Text('تأكيد الحجز والخزينة'),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: AppTheme.accentColor,
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(vertical: 14),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
           ),
         ),
       ),

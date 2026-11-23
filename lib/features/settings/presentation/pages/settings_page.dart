@@ -16,6 +16,7 @@ import '../../../../core/database/database_helper.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../license/presentation/widgets/license_activation_dialog.dart';
 import '../widgets/user_management_card.dart';
+import '../widgets/branches_and_halls_card.dart';
 import '../../../../injection_container.dart' as di;
 import 'package:gym/core/utils/platform_utils.dart';
 
@@ -909,6 +910,11 @@ class _SettingsPageState extends State<SettingsPage> {
                   ],
                 ),
               ),
+
+              const SizedBox(height: 24),
+
+              // Gym Branches & Halls Management Card
+              const BranchesAndHallsCard(),
 
               const SizedBox(height: 24),
 

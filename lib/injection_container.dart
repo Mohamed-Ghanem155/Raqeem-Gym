@@ -102,6 +102,7 @@ import 'core/services/audit_log_service.dart';
 import 'core/services/clock_integrity_service.dart';
 import 'core/services/whatsapp_cloud_api_service.dart';
 import 'core/services/gym_profile_service.dart';
+import 'core/services/gym_branches_service.dart';
 import 'core/services/licensing_service.dart';
 import 'core/services/auth_service.dart';
 import 'core/services/body_measurements_service.dart';
@@ -154,6 +155,11 @@ Future<void> init() async {
   // Register GymProfileService
   sl.registerLazySingleton<GymProfileService>(
     () => GymProfileService(database: sl()),
+  );
+
+  // Register GymBranchesService
+  sl.registerLazySingleton<GymBranchesService>(
+    () => GymBranchesService(database: sl()),
   );
 
   // Register LicensingService

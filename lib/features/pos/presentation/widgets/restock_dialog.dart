@@ -92,57 +92,64 @@ class _RestockDialogState extends State<RestockDialog> {
         padding: const EdgeInsets.all(24),
         child: Form(
           key: _formKey,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Header
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  const Row(
-                    children: [
-                      Icon(Icons.inventory_rounded, color: AppTheme.primaryColor, size: 26),
-                      SizedBox(width: 8),
-                      Text(
-                        'توريد بضاعة للمخزن 📦',
-                        style: TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.bold,
-                          color: AppTheme.primaryColor,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // Header
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const Row(
+                      children: [
+                        Icon(Icons.inventory_rounded, color: AppTheme.primaryColor, size: 26),
+                        SizedBox(width: 8),
+                        Text(
+                          'توريد بضاعة للمخزن 📦',
+                          style: TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.bold,
+                            color: AppTheme.primaryColor,
+                          ),
                         ),
-                      ),
-                    ],
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.close),
-                    onPressed: () => Navigator.pop(context),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 16),
-
-              // Product Selector
-              DropdownButtonFormField<Product>(
-                initialValue: _selectedProduct,
-                decoration: const InputDecoration(
-                  labelText: 'اختر الصنف المراد توريده *',
-                  prefixIcon: Icon(Icons.category_rounded),
+                      ],
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.close),
+                      onPressed: () => Navigator.pop(context),
+                    ),
+                  ],
                 ),
-                items: widget.products
-                    .map((p) => DropdownMenuItem(
-                          value: p,
-                          child: Text('${p.name} (رصيد حالي: ${p.stockQuantity} ${p.unit})'),
-                        ))
-                    .toList(),
-                onChanged: (p) {
-                  setState(() {
-                    _selectedProduct = p;
-                    _recalcCost();
-                  });
-                },
-                validator: (val) => val == null ? 'يرجى اختيار صنف' : null,
-              ),
+                const SizedBox(height: 16),
+
+                // Product Selector
+                DropdownButtonFormField<Product>(
+                  initialValue: _selectedProduct,
+                  isExpanded: true,
+                  decoration: const InputDecoration(
+                    labelText: 'اختر الصنف المراد توريده *',
+                    prefixIcon: Icon(Icons.category_rounded),
+                    isDense: true,
+                  ),
+                  items: widget.products
+                      .map((p) => DropdownMenuItem(
+                            value: p,
+                            child: Text(
+                              '${p.name} (رصيد حالي: ${p.stockQuantity} ${p.unit})',
+                              overflow: TextOverflow.ellipsis,
+                              maxLines: 1,
+                            ),
+                          ))
+                      .toList(),
+                  onChanged: (p) {
+                    setState(() {
+                      _selectedProduct = p;
+                      _recalcCost();
+                    });
+                  },
+                  validator: (val) => val == null ? 'يرجى اختيار صنف' : null,
+                ),
               const SizedBox(height: 12),
 
               // Quantity added
@@ -238,8 +245,9 @@ class _RestockDialogState extends State<RestockDialog> {
           ),
         ),
       ),
-    );
-  }
+    ),
+  );
+}
 
   void _submit() {
     if (!_formKey.currentState!.validate() || _selectedProduct == null) return;
