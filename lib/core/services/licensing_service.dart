@@ -45,12 +45,12 @@ class LicenseInfo {
 
   /// عرض سعر الاشتراك الشهري
   String get monthlyPrice {
-    if (isTrialMode) return 'مجاني (7 أيام trial)';
+    if (isTrialMode) return 'مجاني (15 يوماً trial)';
     return tier == LicenseTier.premium ? '300 ج.م/شهر 💎' : '200 ج.م/شهر 📊';
   }
 
   String get tierArabic {
-    if (isTrialMode) return 'النسخة التجريبية (7 أيام) ⏳';
+    if (isTrialMode) return 'النسخة التجريبية (15 يوماً) ⏳';
     return tier == LicenseTier.premium ? 'الباقة الاحترافية (PRO 👑)' : 'الباقة الأساسية (Standard 🛡️)';
   }
 
@@ -82,19 +82,33 @@ class LicenseInfo {
   }
 }
 
+class _MachineTrialState {
+  final DateTime startedAt;
+  final bool isConsumed;
+  final String machineId;
+
+  _MachineTrialState({
+    required this.startedAt,
+    required this.isConsumed,
+    required this.machineId,
+  });
+}
+
 class LicensingService {
   final Database database;
   String? _cachedMachineId;
 
   late final ValueNotifier<LicenseInfo> licenseNotifier;
 
-  /// مدة النسخة التجريبية المجانية بالأdays.
-  static const int trialDays = 7;
+  /// مدة النسخة التجريبية المجانية بالأيام (نصف شهر = 15 يوماً).
+  static const int trialDays = 15;
   
   /// أسعار الاشتراكات الشهرية (بالجنيه المصري)
   static const int standardMonthlyPrice = 200;
   static const int premiumMonthlyPrice = 300;
   static const String trialSettingKey = 'license_trial_started_at';
+  static const String trialConsumedKey = 'license_trial_consumed';
+  static const String registryTrialKey = r'HKCU\Software\RaqeemGym';
 
   static const String publicKeyPem = '''-----BEGIN PUBLIC KEY-----
 MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAwyQwvPobCFP9202tP2yH
@@ -235,27 +249,208 @@ mwIDAQAB
     }
   }
 
-  /// يفعّل النسخة التجريبية المجانية (7 أيام) مرة واحدة لكل جهاز
+  /// مسار ملف القفل العتادي الدائم للنسخة التجريبية على مستوى نظام التشغيل
+  File _getHardwareTrialFile() {
+    String dirPath;
+    if (Platform.isWindows) {
+      final localAppData = Platform.environment['LOCALAPPDATA'] ??
+          Platform.environment['APPDATA'] ??
+          r'C:\ProgramData';
+      dirPath = '$localAppData\\RaqeemGym';
+    } else {
+      final home = Platform.environment['HOME'] ?? '.';
+      dirPath = '$home/.raqeem_gym';
+    }
+    final dir = Directory(dirPath);
+    if (!dir.existsSync()) {
+      dir.createSync(recursive: true);
+    }
+    return File('${dir.path}${Platform.pathSeparator}.hw_trial_lock');
+  }
+
+  /// قراءة سجل التجربة العتادي من جميع المصادر (قاعدة البيانات + Registry + ملف النظام المخفي)
+  Future<_MachineTrialState?> _readMachineTrialRecord(String machineId) async {
+    DateTime? earliestStartedAt;
+    bool isConsumed = false;
+
+    // 1. فحص قاعدة البيانات SQLite
+    try {
+      final rows = await database.query('app_settings',
+          where: 'key IN (?, ?)',
+          whereArgs: [trialSettingKey, trialConsumedKey]);
+      for (final r in rows) {
+        final k = r['key'] as String?;
+        final v = (r['value'] as String? ?? '').trim();
+        if (k == trialSettingKey && v.isNotEmpty) {
+          final d = DateTime.tryParse(v);
+          if (d != null) {
+            earliestStartedAt = (earliestStartedAt == null || d.isBefore(earliestStartedAt)) ? d : earliestStartedAt;
+          }
+        } else if (k == trialConsumedKey && v == '1') {
+          isConsumed = true;
+        }
+      }
+    } catch (e) {
+      debugPrint('[LicensingService] DB read trial error: $e');
+    }
+
+    // 2. فحص Windows Registry
+    if (Platform.isWindows) {
+      try {
+        final res = await Process.run('reg', ['query', registryTrialKey]);
+        if (res.exitCode == 0) {
+          final out = res.stdout.toString();
+          final mStarted = RegExp(r'TrialStartedAt\s+REG_SZ\s+([^\r\n]+)').firstMatch(out);
+          if (mStarted != null && mStarted.group(1) != null) {
+            final d = DateTime.tryParse(mStarted.group(1)!.trim());
+            if (d != null) {
+              earliestStartedAt = (earliestStartedAt == null || d.isBefore(earliestStartedAt)) ? d : earliestStartedAt;
+            }
+          }
+          final mConsumed = RegExp(r'TrialConsumed\s+REG_SZ\s+([^\r\n]+)').firstMatch(out);
+          if (mConsumed != null && mConsumed.group(1)?.trim() == '1') {
+            isConsumed = true;
+          }
+        }
+      } catch (e) {
+        debugPrint('[LicensingService] Registry read trial error: $e');
+      }
+    }
+
+    // 3. فحص ملف القفل العتادي المخفي
+    try {
+      final file = _getHardwareTrialFile();
+      if (file.existsSync()) {
+        final content = file.readAsStringSync().trim();
+        final parts = content.split('|');
+        if (parts.isNotEmpty) {
+          final d = DateTime.tryParse(parts[0].trim());
+          if (d != null) {
+            earliestStartedAt = (earliestStartedAt == null || d.isBefore(earliestStartedAt)) ? d : earliestStartedAt;
+          }
+        }
+        if (parts.length > 1 && parts[1].trim() == 'CONSUMED') {
+          isConsumed = true;
+        }
+      }
+    } catch (e) {
+      debugPrint('[LicensingService] File read trial error: $e');
+    }
+
+    if (earliestStartedAt == null) {
+      return null;
+    }
+
+    // فحص التلاعب بساعة وتاريخ النظام إلى الخلف (Anti Clock-Rollback)
+    final now = DateTime.now();
+    if (now.isBefore(earliestStartedAt)) {
+      isConsumed = true;
+    }
+
+    // إذا مر 15 يوماً تعتبر مستهلكة نهائياً وقطعية
+    if (now.difference(earliestStartedAt).inDays >= trialDays) {
+      isConsumed = true;
+    }
+
+    final state = _MachineTrialState(
+      startedAt: earliestStartedAt,
+      isConsumed: isConsumed,
+      machineId: machineId,
+    );
+
+    // مزامنة فورية للقفل العتادي عبر جميع الطبقات لضمان عدم إمكانية الالتفاف عليه
+    await _syncTrialRecordAcrossStores(state);
+
+    return state;
+  }
+
+  /// مزامنة وتأمين حفظ سجل التجربة على جميع المستويات
+  Future<void> _syncTrialRecordAcrossStores(_MachineTrialState state) async {
+    final iso = state.startedAt.toIso8601String();
+
+    // 1. حفظ في قاعدة بيانات SQLite
+    try {
+      await database.insert(
+        'app_settings',
+        {'key': trialSettingKey, 'value': iso},
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+      if (state.isConsumed) {
+        await database.insert(
+          'app_settings',
+          {'key': trialConsumedKey, 'value': '1'},
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
+      }
+    } catch (_) {}
+
+    // 2. تثبيت في Windows Registry (مستقل عن ملفات التطبيق وقاعدة البيانات)
+    if (Platform.isWindows) {
+      try {
+        await Process.run('reg', ['add', registryTrialKey, '/v', 'TrialStartedAt', '/d', iso, '/f']);
+        await Process.run('reg', ['add', registryTrialKey, '/v', 'TrialMachineId', '/d', state.machineId, '/f']);
+        await Process.run('reg', ['add', registryTrialKey, '/v', 'TrialDays', '/d', '$trialDays', '/f']);
+        if (state.isConsumed) {
+          await Process.run('reg', ['add', registryTrialKey, '/v', 'TrialConsumed', '/d', '1', '/f']);
+        }
+      } catch (_) {}
+    }
+
+    // 3. تثبيت في ملف القفل العتادي المخفي لنظام التشغيل
+    try {
+      final file = _getHardwareTrialFile();
+      final content = '$iso|${state.isConsumed ? 'CONSUMED' : 'ACTIVE'}|${state.machineId}';
+      file.writeAsStringSync(content);
+    } catch (_) {}
+  }
+
+  /// هل الفترة التجريبية متاحة حالياً للتشغيل على هذا الجهاز؟
+  Future<bool> isTrialAvailable() async {
+    final machineId = await getMachineId();
+    final trial = await _readMachineTrialRecord(machineId);
+    if (trial == null) return true;
+    if (trial.isConsumed) return false;
+    final elapsed = DateTime.now().difference(trial.startedAt);
+    return elapsed.inDays < trialDays;
+  }
+
+  /// يفعّل النسخة التجريبية المجانية (15 يوماً) مرة واحدة فقط وقطعية لكل جهاز
   Future<LicenseInfo> startTrial() async {
     final machineId = await getMachineId();
     
-    // منع تكرار trial على نفس الجهاز
-    final alreadyUsed = await _isTrialUsed(machineId);
-    if (alreadyUsed) {
-      // لو التجريب استخدم من قبل، ارفع erreur خليه يسجل دخول باش شغال trial قديم لو لسه ساري
-      final trialInfo = await _getTrialInfo(machineId);
-      if (trialInfo != null && trialInfo.isTrialMode) {
-        licenseNotifier.value = trialInfo;
-        return trialInfo;
+    // منع تكرار أو إعادة بدء التجربة على نفس الجهاز
+    final existing = await _readMachineTrialRecord(machineId);
+    if (existing != null) {
+      final elapsed = DateTime.now().difference(existing.startedAt);
+      if (existing.isConsumed || elapsed.inDays >= trialDays) {
+        const errorMsg = 'لقد تم استهلاك الفترة التجريبية المجانية (15 يوماً) بالكامل على هذا الجهاز سابقاً. لا يمكن بدء فترة تجريبية جديدة، يلزم تفعيل كود الاشتراك الرسمي للاستمرار.';
+        final unlicensed = LicenseInfo(
+          status: LicenseStatus.unlicensed,
+          machineId: machineId,
+          errorMessage: errorMsg,
+          isTrialMode: false,
+        );
+        licenseNotifier.value = unlicensed;
+        throw Exception(errorMsg);
+      }
+
+      // إذا كانت التجربة ما زالت سارية ضمن مدة الـ 15 يوماً
+      final currentTrial = await _getTrialInfo(machineId);
+      if (currentTrial != null && currentTrial.isTrialMode) {
+        licenseNotifier.value = currentTrial;
+        return currentTrial;
       }
     }
     
+    // تشغيل التجربة لأول مرة قطعية على هذا الجهاز
     final now = DateTime.now();
-    await database.insert(
-      'app_settings',
-      {'key': trialSettingKey, 'value': now.toIso8601String()},
-      conflictAlgorithm: ConflictAlgorithm.replace,
+    final newState = _MachineTrialState(
+      startedAt: now,
+      isConsumed: false,
+      machineId: machineId,
     );
+    await _syncTrialRecordAcrossStores(newState);
+
     final info = LicenseInfo(
       status: LicenseStatus.unlicensed,
       tier: LicenseTier.premium,
@@ -263,57 +458,30 @@ mwIDAQAB
       expiryDate: now.add(const Duration(days: trialDays)),
       daysRemaining: trialDays,
       isTrialMode: true,
-      errorMessage: 'أنت الآن في النسخة التجريبية المجانية لمدة $trialDays أيام.',
+      errorMessage: 'أنت الآن في النسخة التجريبية المجانية لمدة $trialDays يوماً.',
     );
     licenseNotifier.value = info;
     return info;
   }
 
-  /// التحقق مما إذا جرت تجربة الاشتراك سابقاً على هذا الجهاز
-  Future<bool> _isTrialUsed(String machineId) async {
-    final rows = await database.query('app_settings',
-        where: 'key = ?', whereArgs: [trialSettingKey]);
-    if (rows.isEmpty) return false;
-    final startedAt = DateTime.tryParse(rows.first['value'] as String? ?? '');
-    if (startedAt == null) return false;
-    // Allow trial only once per machine (not per install)
-    final elapsed = DateTime.now().difference(startedAt);
-    return elapsed.inDays >= 1; // trial already used if more than a day ago
-  }
-
   /// معلومات النسخة التجريبية إن كانت ما زالت سارية، وإلا null.
   Future<LicenseInfo?> _getTrialInfo(String machineId) async {
     try {
-      final rows = await database.query(
-        'app_settings',
-        where: 'key = ?',
-        whereArgs: [trialSettingKey],
-        limit: 1,
-      );
-      if (rows.isEmpty) return null;
-      final startedAt = DateTime.tryParse(rows.first['value'] as String? ?? '');
-      if (startedAt == null) return null;
+      final state = await _readMachineTrialRecord(machineId);
+      if (state == null) return null;
+      if (state.isConsumed) return null;
 
-      final elapsed = DateTime.now().difference(startedAt);
-      if (elapsed.inMinutes < 1) {
-        // تفادي تكرار البدء في نفس اللحظة
-        return LicenseInfo(
-          status: LicenseStatus.unlicensed,
-          tier: LicenseTier.premium,
-          machineId: machineId,
-          expiryDate: startedAt.add(const Duration(days: trialDays)),
-          daysRemaining: trialDays,
-          isTrialMode: true,
-        );
+      final elapsed = DateTime.now().difference(state.startedAt);
+      if (elapsed.inDays >= trialDays) {
+        return null;
       }
-      if (elapsed.inDays >= trialDays) return null;
 
-      final remaining = trialDays - elapsed.inDays;
+      final remaining = (trialDays - elapsed.inDays).clamp(1, trialDays);
       return LicenseInfo(
         status: LicenseStatus.unlicensed,
         tier: LicenseTier.premium,
         machineId: machineId,
-        expiryDate: startedAt.add(const Duration(days: trialDays)),
+        expiryDate: state.startedAt.add(const Duration(days: trialDays)),
         daysRemaining: remaining,
         isTrialMode: true,
       );

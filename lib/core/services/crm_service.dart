@@ -76,11 +76,11 @@ class CrmService {
       if (rows.isNotEmpty) {
         var s = CrmSettings.fromMap(rows.first);
 
-        // Check if trial has expired (7 days)
+        // Check if trial has expired (15 days)
         if (s.isTrialActive && s.trialStartedAt != null && s.crmLicenseKey.isEmpty) {
           final start = DateTime.tryParse(s.trialStartedAt!) ?? DateTime.now();
           final diff = DateTime.now().difference(start).inDays;
-          if (diff >= 7) {
+          if (diff >= LicensingService.trialDays) {
             s = s.copyWith(isTrialActive: false);
             await _db.update('crm_settings', {'isTrialActive': 0}, where: 'id = 1');
           }

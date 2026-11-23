@@ -81,14 +81,14 @@ void main() {
     expect(crmService.isCrmUnlocked, isTrue);
   });
 
-  test('موديول CRM يتفعل أيضاً خلال فترة التجربة المجانية للبرنامج (7 أيام trial mode)', () {
+  test('موديول CRM يتفعل أيضاً خلال فترة التجربة المجانية للبرنامج (15 يوماً trial mode)', () {
     // تفعيل وضع Trial
     licensingService.licenseNotifier.value = LicenseInfo(
       status: LicenseStatus.unlicensed,
       tier: LicenseTier.premium,
       machineId: 'TEST-PC',
-      expiryDate: DateTime.now().add(const Duration(days: 7)),
-      daysRemaining: 7,
+      expiryDate: DateTime.now().add(const Duration(days: 15)),
+      daysRemaining: 15,
       isTrialMode: true,
     );
 

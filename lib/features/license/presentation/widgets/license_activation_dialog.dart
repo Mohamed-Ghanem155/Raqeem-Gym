@@ -36,6 +36,7 @@ class _LicenseActivationDialogState extends State<LicenseActivationDialog> {
   bool _isLoading = false;
   String? _errorMessage;
   bool _isSuccess = false;
+  bool _isTrialAvailable = true;
   String _activatedTierText = '🎉 تم تفعيل رخصة البرنامج بنجاح! جاري الدخول...';
 
   @override
@@ -53,9 +54,11 @@ class _LicenseActivationDialogState extends State<LicenseActivationDialog> {
   Future<void> _loadMachineId() async {
     try {
       final mid = await _licensingService.getMachineId();
+      final available = await _licensingService.isTrialAvailable();
       if (mounted) {
         setState(() {
           _machineId = mid;
+          _isTrialAvailable = available;
         });
       }
     } catch (e) {
@@ -116,7 +119,7 @@ class _LicenseActivationDialogState extends State<LicenseActivationDialog> {
     }
   }
 
-  /// تشغيل النسخة التجريبية المجانية (7 أيام) مرة واحدة لكل تثبيت.
+  /// تشغيل النسخة التجريبية المجانية (15 يوماً) مرة واحدة قطعية لكل جهاز.
   Future<void> _startTrial() async {
     setState(() {
       _isLoading = true;
@@ -126,6 +129,14 @@ class _LicenseActivationDialogState extends State<LicenseActivationDialog> {
     try {
       final info = await _licensingService.startTrial();
       if (!mounted) return;
+      if (!info.isTrialMode) {
+        setState(() {
+          _isLoading = false;
+          _isTrialAvailable = false;
+          _errorMessage = info.errorMessage ?? 'تم استهلاك النسخة التجريبية على هذا الجهاز سابقاً.';
+        });
+        return;
+      }
       AudioFeedbackService.playSuccess();
       setState(() {
         _isLoading = false;
@@ -142,7 +153,8 @@ class _LicenseActivationDialogState extends State<LicenseActivationDialog> {
       if (!mounted) return;
       setState(() {
         _isLoading = false;
-        _errorMessage = 'تعذّر تشغيل النسخة التجريبية: $e';
+        _isTrialAvailable = false;
+        _errorMessage = e.toString().replaceFirst('Exception: ', '');
       });
     }
   }
@@ -390,13 +402,13 @@ class _LicenseActivationDialogState extends State<LicenseActivationDialog> {
                           ),
                         OutlinedButton.icon(
                           style: OutlinedButton.styleFrom(
-                            foregroundColor: Colors.amber.shade900,
-                            side: BorderSide(color: Colors.amber.shade700),
+                            foregroundColor: _isTrialAvailable ? Colors.amber.shade900 : Colors.grey,
+                            side: BorderSide(color: _isTrialAvailable ? Colors.amber.shade700 : Colors.grey.shade400),
                             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                           ),
-                          icon: const Icon(Icons.timer_outlined, size: 18),
-                          label: const Text('نسخة تجريبية 7 أيام'),
-                          onPressed: _isLoading || _isSuccess ? null : _startTrial,
+                          icon: Icon(_isTrialAvailable ? Icons.timer_outlined : Icons.lock_outline, size: 18),
+                          label: Text(_isTrialAvailable ? 'نسخة تجريبية 15 يوماً' : 'التجربة استُهلكت سابقاً 🔒'),
+                          onPressed: (_isLoading || _isSuccess || !_isTrialAvailable) ? null : _startTrial,
                         ),
                         const SizedBox(width: 10),
                         ElevatedButton.icon(
