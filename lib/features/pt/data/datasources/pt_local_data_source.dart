@@ -522,8 +522,8 @@ class PtLocalDataSourceImpl implements PtLocalDataSource {
           OR t.name LIKE ?
           ${numeric != null ? 'OR m.id = ? OR ps.id = ?' : ''}
         )
-        AND ps.status = 'نشط' 
-        AND ps.completedSessions < ps.totalSessions
+        AND TRIM(COALESCE(ps.status, 'نشط')) = 'نشط' 
+        AND COALESCE(ps.completedSessions, 0) < ps.totalSessions
         ORDER BY ps.id DESC
         LIMIT 1
       ''', [

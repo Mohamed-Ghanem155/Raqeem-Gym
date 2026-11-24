@@ -7,6 +7,7 @@ class Payment extends Equatable {
   final double amount;
   final String date;
   final String type; // 'إيراد' (Income) or 'مصروف' (Expense)
+  final String paymentMethod; // نقدي / فيزا / انستاباي / محفظة
 
   const Payment({
     this.id,
@@ -15,8 +16,9 @@ class Payment extends Equatable {
     required this.amount,
     required this.date,
     required this.type,
+    this.paymentMethod = 'نقدي',
   });
 
   @override
-  List<Object?> get props => [id, memberId, description, amount, date, type];
+  List<Object?> get props => [id, memberId, description, amount, date, type, paymentMethod];
 }

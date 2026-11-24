@@ -58,6 +58,8 @@ dependencies:
   crypto: ^3.0.3
   pdf: ^3.12.0
   printing: ^5.14.3
+  win32: ^5.15.0          # ESC/POS خام لفتح درج الكاشير/قص الورق عبر Spooler ويندوز
+  ffi: ^2.2.0             # تجهيز مؤشرات FFI لأوامر ESC/POS
   fl_chart: ^1.3.1
   url_launcher: ^6.3.2
   flutter_screenutil: ^5.9.3

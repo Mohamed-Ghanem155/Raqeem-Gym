@@ -1,0 +1,219 @@
+import 'package:flutter/material.dart';
+import 'package:printing/printing.dart';
+
+import '../../../../core/services/thermal_printer_service.dart';
+import '../../../../core/theme/app_theme.dart';
+import '../../../../core/widgets/custom_card_widget.dart';
+import '../../../../injection_container.dart';
+
+/// بطاقة إعداد طابعة الإيصالات والدرج: الكشف تلقائي، اختبار طباعة،
+/// منفذ فتح الدرج، قص الورق، وعرض الورق (58/80mm).
+class ThermalPrinterCard extends StatefulWidget {
+  const ThermalPrinterCard({super.key});
+
+  @override
+  State<ThermalPrinterCard> createState() => _ThermalPrinterCardState();
+}
+
+class _ThermalPrinterCardState extends State<ThermalPrinterCard> {
+  final _service = sl<ThermalPrinterService>();
+
+  List<Printer> _printers = [];
+  String? _selected;
+  int _drawerPort = 1;
+  int _paperWidth = 80;
+  bool _autoCut = true;
+  bool _loading = true;
+  bool _testing = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load({bool refresh = false}) async {
+    setState(() => _loading = true);
+    final printers = await _service.availablePrinters();
+    final detected = await _service.detectPrinter(refresh: refresh);
+    final port = await _service.drawerPort();
+    final paper = await _service.paperWidth();
+    final cut = await _service.autoCutEnabled();
+    if (!mounted) return;
+    setState(() {
+      _printers = printers;
+      _selected = detected?.name;
+      _drawerPort = port;
+      _paperWidth = paper;
+      _autoCut = cut;
+      _loading = false;
+    });
+  }
+
+  void _snack(String message, {bool error = false}) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(message), backgroundColor: error ? Colors.orange : Colors.green),
+    );
+  }
+
+  Future<void> _testPrint() async {
+    setState(() => _testing = true);
+    var ok = false;
+    late final String message;
+    try {
+      ok = await _service.printReceipt(
+        jobName: 'اختبار طابعة الإيصالات',
+        lines: const [
+          '================================',
+          'MG-Raqeem — اختبار الطابعة',
+          '================================',
+          'طابعة الإيصالات تعمل بنجاح ✅',
+          'سيتم فتح درج الكاشير الآن',
+          '================================',
+        ],
+      );
+      message = ok
+          ? 'تمت الطباعة وفتح الدرج (إن كان موصولاً بالطابعة)'
+          : 'تعذرت الطباعة — راجع درايفر الطابعة';
+    } on NoPrinterConnectedException catch (_) {
+      message = 'لا توجد طابعة متصلة — ثبّت درايفر الطابعة ثم اضغط إعادة كشف';
+    } catch (e) {
+      message = 'تعذرت الطباعة: $e';
+    }
+    if (!mounted) return;
+    setState(() => _testing = false);
+    _snack(message, error: !ok);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return CustomCardWidget(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: const [
+              Icon(Icons.print_rounded, color: AppTheme.primaryColor, size: 22),
+              SizedBox(width: 8),
+              Text(
+                'طابعة الإيصالات والدرج',
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          const Text(
+            'تُكتشف طابعة Xprinter تلقائياً من طابعات ويندوز (حتى يختلف الاسم)، '
+            'ويُطبَع الإيصال عليها مباشرة. الدرج موصول بالطابعة ويُفتح بأمر ESC/POS بعد الطباعة.',
+            style: TextStyle(fontSize: 12.5, color: Colors.grey),
+          ),
+          const SizedBox(height: 14),
+          if (_loading)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 12),
+              child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
+            )
+          else ...[
+            Row(
+              children: [
+                const Icon(Icons.check_circle_rounded, color: Colors.green, size: 18),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    _selected == null
+                        ? 'لم يتم العثور على طابعة — ثبّت درايفر الطابعة ثم أعد الكشف'
+                        : 'الطابعة المكتشفة: $_selected',
+                    style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                  ),
+                ),
+                TextButton.icon(
+                  onPressed: () => _load(refresh: true),
+                  icon: const Icon(Icons.search_rounded, size: 16),
+                  label: const Text('إعادة كشف'),
+                ),
+              ],
+            ),
+            if (_printers.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              DropdownButtonFormField<String>(
+                initialValue: _selected,
+                isExpanded: true,
+                decoration: const InputDecoration(
+                  labelText: 'أو اختر الطابعة يدوياً',
+                  prefixIcon: Icon(Icons.list_alt_rounded),
+                ),
+                items: _printers
+                    .map((p) => DropdownMenuItem<String>(value: p.name, child: Text(p.name)))
+                    .toList(),
+                onChanged: (value) async {
+                  if (value == null) return;
+                  await _service.setPrinterName(value);
+                  if (!mounted) return;
+                  setState(() => _selected = value);
+                },
+              ),
+            ],
+            const SizedBox(height: 14),
+            Wrap(
+              spacing: 20,
+              runSpacing: 12,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                DropdownButton<int>(
+                  value: _drawerPort,
+                  onChanged: (value) async {
+                    if (value == null) return;
+                    await _service.setDrawerPort(value);
+                    if (!mounted) return;
+                    setState(() => _drawerPort = value);
+                  },
+                  items: const [
+                    DropdownMenuItem(value: 1, child: Text('منفذ الدرج 1')),
+                    DropdownMenuItem(value: 2, child: Text('منفذ الدرج 2')),
+                  ],
+                ),
+                DropdownButton<int>(
+                  value: _paperWidth,
+                  onChanged: (value) async {
+                    if (value == null) return;
+                    await _service.setPaperWidth(value);
+                    if (!mounted) return;
+                    setState(() => _paperWidth = value);
+                  },
+                  items: const [
+                    DropdownMenuItem(value: 80, child: Text('ورق 80mm')),
+                    DropdownMenuItem(value: 58, child: Text('ورق 58mm')),
+                  ],
+                ),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Text('قص تلقائي', style: TextStyle(fontSize: 12.5)),
+                    Switch(
+                      value: _autoCut,
+                      onChanged: (value) async {
+                        await _service.setAutoCut(value);
+                        if (!mounted) return;
+                        setState(() => _autoCut = value);
+                      },
+                    ),
+                  ],
+                ),
+                ElevatedButton.icon(
+                  onPressed: _testing ? null : _testPrint,
+                  icon: const Icon(Icons.print_rounded, size: 16),
+                  label: Text(_testing ? 'جارٍ الطباعة...' : 'اختبار الطباعة والدرج'),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppTheme.primaryColor,
+                    foregroundColor: Colors.white,
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}

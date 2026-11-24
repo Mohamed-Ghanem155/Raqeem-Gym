@@ -1,6 +1,7 @@
 import 'package:sqflite/sqflite.dart';
 import 'package:flutter/foundation.dart';
 import '../../../../core/error/exceptions.dart' as core;
+import '../../../../core/services/branch_scope_service.dart';
 import '../models/attendance_model.dart';
 import 'package:intl/intl.dart';
 
@@ -19,6 +20,8 @@ class AttendanceLocalDataSourceImpl implements AttendanceLocalDataSource {
   Future<List<AttendanceModel>> getTodayAttendance() async {
     try {
       final today = DateFormat('yyyy-MM-dd').format(DateTime.now());
+      final branchId =
+          await BranchScopeService(database: database).activeBranchId();
       // Join attendance with members to get member name and details
       final List<Map<String, dynamic>> maps = await database.rawQuery('''
         SELECT 
@@ -33,8 +36,9 @@ class AttendanceLocalDataSourceImpl implements AttendanceLocalDataSource {
         FROM attendance a
         INNER JOIN members m ON a.memberId = m.id
         WHERE a.date = ?
+          AND (? IS NULL OR COALESCE(a.branchId, m.branchId) = ?)
         ORDER BY a.id DESC
-      ''', [today]);
+      ''', [today, branchId, branchId]);
 
       return maps.map((map) => AttendanceModel.fromJson(map)).toList();
     } catch (e) {
@@ -115,11 +119,14 @@ class AttendanceLocalDataSourceImpl implements AttendanceLocalDataSource {
         );
       }
 
+      final branchId =
+          await BranchScopeService(database: database).activeBranchId();
       await database.insert('attendance', {
         'memberId': memberId,
         'date': date,
         'time': time,
         if (openShiftId != null) 'shiftId': openShiftId,
+        if (branchId != null) 'branchId': branchId,
       });
 
       if (memberStatus == 'مجمد') {

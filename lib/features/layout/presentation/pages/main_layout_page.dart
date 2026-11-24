@@ -10,6 +10,8 @@ import '../widgets/live_clock_widget.dart';
 import '../widgets/notification_bell_widget.dart';
 import '../widgets/quick_member_search_dialog.dart';
 import '../../../../core/services/dialog_bus.dart';
+import '../../../../core/services/branch_scope_service.dart';
+import '../../../../core/services/permission_service.dart';
 import '../../../members/presentation/pages/members_page.dart';
 import '../../../dashboard/presentation/pages/dashboard_page.dart';
 import '../../../attendance/presentation/pages/attendance_page.dart';
@@ -22,6 +24,9 @@ import '../../../pos/presentation/pages/pos_page.dart';
 import '../../../reports/presentation/pages/reports_page.dart';
 import '../../../bi/presentation/pages/bi_page.dart';
 import '../../../crm/presentation/pages/crm_page.dart';
+import '../../../branches/presentation/pages/branches_page.dart';
+import '../../../erp/presentation/pages/erp_page.dart';
+import '../../../shifts/presentation/pages/shifts_page.dart';
 import '../../../settings/presentation/pages/settings_page.dart';
 import '../../../../core/services/licensing_service.dart';
 import '../../../../core/services/clock_integrity_service.dart';
@@ -215,12 +220,50 @@ class _MainLayoutPageState extends State<MainLayoutPage> with WindowListener {
     }
   }
 
-  void _handleNavigation(int index) {
+  String? _permissionForIndex(int index) {
+    switch (index) {
+      case 1:
+      case 2:
+      case 3:
+        return 'members';
+      case 5:
+        return 'payments';
+      case 6:
+        return 'pos';
+      case 9:
+      case 10:
+        return 'reports';
+      case 12:
+        return 'branches';
+      case 13:
+        return 'settings';
+      case 14:
+        return 'erp';
+      default:
+        return null;
+    }
+  }
+
+  Future<void> _handleNavigation(int index) async {
     final isPremium = di.sl<LicensingService>().current.isPremium;
     const proFeatures = [4, 6, 7, 8, 10, 11];
     if (!isPremium && proFeatures.contains(index)) {
       PremiumUpsellDialog.show(context, featureIndex: index);
       return;
+    }
+
+    final permission = _permissionForIndex(index);
+    if (permission != null) {
+      final allowed = await di.sl<PermissionService>().has(permission);
+      if (!allowed && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('لا تملك صلاحية الدخول لهذه الشاشة'),
+            backgroundColor: Colors.red,
+          ),
+        );
+        return;
+      }
     }
     setState(() => _selectedIndex = index);
   }
@@ -238,7 +281,10 @@ class _MainLayoutPageState extends State<MainLayoutPage> with WindowListener {
     const ReportsPage(), // 9: Reports
     BiPage(onNavigate: _handleNavigation), // 10: Business Intelligence (BI) 👑
     const CrmPage(), // 11: Smart CRM & WhatsApp Auto-Bot 🤖 👑
-    const SettingsPage(), // 12: Settings
+    const BranchesPage(), // 12: Branches & Halls 🏢
+    const SettingsPage(), // 13: Settings
+    const ErpPage(), // 14: ERP 💼
+    const ShiftsPage(), // 15: Shifts 🕒
   ];
 
   @override
@@ -665,10 +711,60 @@ class _MainLayoutPageState extends State<MainLayoutPage> with WindowListener {
       case 11:
         return 'الأتمتة والـ CRM 🤖';
       case 12:
+        return 'الفروع والصالات 🏢';
+      case 13:
         return 'الإعدادات';
+      case 14:
+        return 'الإدارة المالية والتشغيلية 💼';
+      case 15:
+        return 'الورديات والخزينة 🕒';
       default:
         return 'لوحة التحكم';
     }
+  }
+
+  Future<Map<String, dynamic>> _loadBranchInfo() async {
+    final scope = di.sl<BranchScopeService>();
+    final branches = await scope.branches();
+    final active = await scope.activeBranchId();
+    return {'branches': branches, 'active': active};
+  }
+
+  Widget _buildBranchSelector() {
+    return FutureBuilder<Map<String, dynamic>>(
+      future: _loadBranchInfo(),
+      builder: (context, snapshot) {
+        if (!snapshot.hasData) return const SizedBox(width: 8);
+        final branches = snapshot.data!['branches'] as List<Map<String, dynamic>>;
+        if (branches.isEmpty) return const SizedBox.shrink();
+        final active = snapshot.data!['active'] as int?;
+        final value = active ?? (branches.first['id'] as num).toInt();
+        return ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 190),
+          child: DropdownButton<int>(
+            value: value,
+            isExpanded: true,
+            underline: const SizedBox.shrink(),
+            icon: const Icon(Icons.expand_more_rounded, size: 16),
+            items: branches.map((b) {
+              return DropdownMenuItem<int>(
+                value: (b['id'] as num).toInt(),
+                child: Text(
+                  (b['name'] as String?) ?? 'فرع',
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                ),
+              );
+            }).toList(),
+            onChanged: (next) async {
+              if (next == null) return;
+              await di.sl<BranchScopeService>().setActiveBranch(next);
+              if (mounted) setState(() => _refreshTick++);
+            },
+          ),
+        );
+      },
+    );
   }
 
   Widget _buildTopBar() {
@@ -731,6 +827,8 @@ class _MainLayoutPageState extends State<MainLayoutPage> with WindowListener {
                     ),
                   ),
                 ),
+                const SizedBox(width: 12),
+                _buildBranchSelector(),
                 const SizedBox(width: 12),
                 ValueListenableBuilder<LicenseInfo>(
                   valueListenable: licenseService.licenseNotifier,

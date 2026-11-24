@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../../../core/services/gym_profile_service.dart';
-import '../../../../core/services/receipt_pdf_service.dart';
+import '../../../../core/services/thermal_printer_service.dart';
 import '../../../../core/services/shift_service.dart';
 import '../../../../injection_container.dart';
 import '../../domain/entities/shift.dart';
@@ -57,15 +57,24 @@ class _ShiftReportDialogState extends State<ShiftReportDialog> {
     // مسافة توقيع على القصاصة الورقية
     lines.insertAll(0, ['تقرير تسليم الوردية']);
     lines.addAll(['', 'توقيع المستلم: ....................', 'توقيع المسلّم:   ....................']);
-    final ok = await ReceiptPdfService.instance.printLines(
-      jobName: 'Z-Report ${widget.shift.id ?? ''}',
-      lines: lines,
-      fontSize: 8.5,
-    );
+    var ok = false;
+    late final String message;
+    try {
+      ok = await sl<ThermalPrinterService>().printReceipt(
+        jobName: 'Z-Report ${widget.shift.id ?? ''}',
+        lines: lines,
+        fontSize: 8.5,
+      );
+      message = ok ? 'تم طباعة تقرير الوردية على الطابعة المكتشفة 🖨️' : 'تعذرت الطباعة';
+    } on NoPrinterConnectedException catch (_) {
+      message = 'لا توجد طابعة متصلة — ثبّت درايفر الطابعة ثم أعد الكشف من الإعدادات';
+    } catch (e) {
+      message = 'تعذرت الطباعة: $e';
+    }
     if (!context.mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text(ok ? 'تم فتح نافذة الطباعة — اختر الطابعة الحرارية (80mm)' : 'تعذر فتح نافذة الطباعة'),
+        content: Text(message),
         backgroundColor: ok ? Colors.green : Colors.orange,
       ),
     );

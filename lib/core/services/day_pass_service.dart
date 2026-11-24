@@ -17,6 +17,8 @@ class DayPassService {
     required double price,
     String? locker,
     String? notes,
+    String? paymentMethod,
+    int? branchId,
   }) async {
     final now = DateTime.now();
     final today = DateFormat('yyyy-MM-dd').format(now);
@@ -99,7 +101,8 @@ class DayPassService {
           'amount': price,
           'date': today,
           'createdAt': DateTime.now().toIso8601String(),
-          'paymentMethod': 'نقدي',
+          'paymentMethod': paymentMethod ?? 'نقدي',
+          'branchId': branchId,
           'type': 'إيراد',
         });
       }
@@ -109,11 +112,28 @@ class DayPassService {
         'memberId': memberId,
         'date': today,
         'time': time,
+        'branchId': branchId,
       });
+
+      // 5. سجل مستقل لتذاكر اليوم (للتقارير) — لا يُفشل العملية إن كان الجدول غير موجود
+      int? dayPassId;
+      try {
+        dayPassId = await txn.insert('day_passes', {
+          'memberId': memberId,
+          'memberName': cleanName,
+          'passDate': today,
+          'price': price,
+          'paymentMethod': paymentMethod ?? 'نقدي',
+          'notes': fullNotes,
+          'branchId': branchId,
+          'createdAt': DateTime.now().toIso8601String(),
+        });
+      } catch (_) {}
 
       return {
         'memberId': memberId,
         'passCode': passCode,
+        'dayPassId': dayPassId,
         'attendanceId': attendanceId,
         'createdNewMember': createdNewMember,
       };
@@ -129,6 +149,7 @@ class DayPassService {
       'date': today,
       'time': time,
       'attendanceId': result['attendanceId'],
+      'dayPassId': result['dayPassId'],
       'isExistingMember': result['createdNewMember'] == false,
     };
   }

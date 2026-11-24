@@ -3,7 +3,7 @@ import 'package:flutter/services.dart';
 import '../../domain/entities/pos_order.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/services/gym_profile_service.dart';
-import '../../../../core/services/receipt_pdf_service.dart';
+import '../../../../core/services/thermal_printer_service.dart';
 import '../../../../core/services/pdf_export_service.dart';
 import '../../../../core/services/media_share_service.dart';
 import '../../../../core/widgets/media_share_dialog.dart';
@@ -465,7 +465,7 @@ class PosReceiptDialog extends StatelessWidget {
           .map((l) => l.trimRight())
           .where((l) => l.trim().isNotEmpty)
           .toList();
-      final ok = await ReceiptPdfService.instance.printLines(
+      final ok = await sl<ThermalPrinterService>().printReceipt(
         jobName: 'إيصال ${order.orderNumber}',
         lines: lines,
         fontSize: 9,
@@ -475,8 +475,8 @@ class PosReceiptDialog extends StatelessWidget {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(ok
-                ? 'تم فتح نافذة الطباعة — اختر الطابعة الحرارية (80mm)'
-                : 'تعذر فتح نافذة الطباعة — تم نسخ النص للحافظة بديلاً'),
+                ? 'تمت الطباعة على طابعة الإيصالات المكتشفة 🖨️'
+                : 'تعذرت الطباعة — تم نسخ النص للحافظة بديلاً'),
             backgroundColor: ok ? Colors.green : Colors.orange,
           ),
         );
@@ -484,9 +484,22 @@ class PosReceiptDialog extends StatelessWidget {
           _copyReceiptText(context, gymName, currency);
         }
       }
+    } on NoPrinterConnectedException catch (_) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('لا توجد طابعة متصلة — ثبّت درايفر الطابعة ثم أعد الكشف من الإعدادات'),
+            backgroundColor: Colors.orange,
+          ),
+        );
+        _copyReceiptText(context, gymName, currency);
+      }
     } catch (e) {
       debugPrint('[POS] thermal print failed: $e');
       if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('تعذرت الطباعة: $e'), backgroundColor: Colors.orange),
+        );
         _copyReceiptText(context, gymName, currency);
       }
     }

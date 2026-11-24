@@ -4,6 +4,7 @@ import '../../domain/entities/member.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/services/gym_profile_service.dart';
 import '../../../../core/services/crm_service.dart';
+import '../../../../core/services/gym_erp_service.dart';
 import '../../../../injection_container.dart';
 import '../../../subscriptions/domain/entities/subscription.dart';
 import '../../../subscriptions/data/datasources/subscriptions_local_data_source.dart';
@@ -277,6 +278,69 @@ class MemberProfileDialog extends StatelessWidget {
                         },
                       ),
                     );
+                  },
+                ),
+                const SizedBox(width: 8),
+                OutlinedButton.icon(
+                  icon: const Icon(Icons.stars_rounded, size: 15, color: Colors.amber),
+                  label: const Text('النقاط', style: TextStyle(fontSize: 12, color: Colors.amber)),
+                  style: OutlinedButton.styleFrom(
+                    side: BorderSide(color: Colors.amber.shade400),
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                  ),
+                  onPressed: () async {
+                    final ctrl = TextEditingController(text: '10');
+                    final reasonCtrl = TextEditingController();
+                    final ok = await showDialog<bool>(
+                      context: context,
+                      builder: (ctx) => AlertDialog(
+                        title: const Text('تعديل نقاط الولاء'),
+                        content: SizedBox(
+                          width: PlatformUtils.dialogWidth(context, 400),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              TextFormField(
+                                controller: ctrl,
+                                keyboardType: TextInputType.number,
+                                decoration: const InputDecoration(
+                                  labelText: 'النقاط (سالب للخصم)',
+                                  helperText: 'مثال: 10 إضافة، -5 خصم',
+                                ),
+                              ),
+                              const SizedBox(height: 12),
+                              TextFormField(
+                                controller: reasonCtrl,
+                                decoration: const InputDecoration(labelText: 'السبب'),
+                              ),
+                            ],
+                          ),
+                        ),
+                        actions: [
+                          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
+                          ElevatedButton(
+                            style: ElevatedButton.styleFrom(backgroundColor: Colors.amber.shade700, foregroundColor: Colors.white),
+                            onPressed: () => Navigator.pop(ctx, true),
+                            child: const Text('حفظ'),
+                          ),
+                        ],
+                      ),
+                    );
+                    if (ok == true && member.id != null) {
+                      final points = int.tryParse(ctrl.text) ?? 0;
+                      await sl<GymErpService>().adjustLoyaltyPoints(
+                        memberId: member.id!,
+                        points: points,
+                        reason: reasonCtrl.text.trim().isEmpty ? 'تعديل يدوي' : reasonCtrl.text.trim(),
+                      );
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(content: Text('تم تعديل النقاط بـ $points'), backgroundColor: Colors.green),
+                        );
+                      }
+                    }
+                    ctrl.dispose();
+                    reasonCtrl.dispose();
                   },
                 ),
                 const SizedBox(width: 8),

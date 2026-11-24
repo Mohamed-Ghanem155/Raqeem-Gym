@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:sqflite/sqflite.dart';
+import 'package:intl/intl.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/services/fitness_class_service.dart';
 import '../../../../injection_container.dart';
 import '../../domain/entities/fitness_class.dart';
+import '../../../payments/domain/entities/payment.dart';
+import '../../../payments/domain/repositories/payments_repository.dart';
 import 'package:gym/core/utils/platform_utils.dart';
 
 class BookClassDialog extends StatefulWidget {
@@ -101,6 +104,26 @@ class _BookClassDialogState extends State<BookClassDialog> {
         memberPhone: (memberPhone == null || memberPhone.trim().isEmpty) ? null : memberPhone.trim(),
         bookingDate: widget.bookingDate,
       );
+
+      // تحصيل سعر الحصة تلقائياً إن كان محدداً للفئة.
+      // فشل التحصيل لا يُلغي الحجز الذي تم بالفعل — يُسجّل تحذيراً فقط.
+      final sessionPrice = widget.fitnessClass.pricePerSession;
+      if (sessionPrice > 0) {
+        try {
+          await sl<PaymentsRepository>().addPayment(
+            Payment(
+              memberId: memberId,
+              description: 'حصة جماعية: ${widget.fitnessClass.title}',
+              amount: sessionPrice,
+              type: 'إيراد',
+              date: DateFormat('yyyy-MM-dd').format(DateTime.now()),
+              paymentMethod: 'نقدي',
+            ),
+          );
+        } catch (e) {
+          debugPrint('[BookClass] automatic payment failed: $e');
+        }
+      }
 
       if (mounted) {
         Navigator.pop(context);

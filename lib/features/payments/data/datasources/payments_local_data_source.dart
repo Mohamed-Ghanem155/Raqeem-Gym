@@ -1,6 +1,7 @@
 import 'package:sqflite/sqflite.dart';
 import '../../../../core/error/exceptions.dart' as core;
 import '../../../../core/services/audit_log_service.dart';
+import '../../../../core/services/branch_scope_service.dart';
 import '../models/payment_model.dart';
 
 abstract class PaymentsLocalDataSource {
@@ -17,8 +18,12 @@ class PaymentsLocalDataSourceImpl implements PaymentsLocalDataSource {
   @override
   Future<List<PaymentModel>> getPayments() async {
     try {
+      final branchId =
+          await BranchScopeService(database: database).activeBranchId();
       final List<Map<String, dynamic>> maps = await database.query(
         'payments',
+        where: branchId == null ? null : 'branchId = ?',
+        whereArgs: branchId == null ? null : [branchId],
         orderBy: 'id DESC', // Latest first
       );
 
@@ -31,9 +36,12 @@ class PaymentsLocalDataSourceImpl implements PaymentsLocalDataSource {
   @override
   Future<void> addPayment(PaymentModel payment) async {
     try {
+      final data = payment.toJson()..remove('id');
+      data['branchId'] ??=
+          await BranchScopeService(database: database).activeBranchId();
       await database.insert(
         'payments',
-        payment.toJson()..remove('id'),
+        data,
         conflictAlgorithm: ConflictAlgorithm.replace,
       );
     } catch (e) {

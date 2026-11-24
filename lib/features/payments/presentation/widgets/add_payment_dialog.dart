@@ -21,6 +21,8 @@ class _AddPaymentDialogState extends State<AddPaymentDialog> {
   final _amountController = TextEditingController();
   
   String _type = 'إيراد';
+  String _paymentMethod = 'نقدي';
+  static const _paymentMethods = ['نقدي', 'فيزا', 'انستاباي', 'محفظة'];
 
   @override
   void dispose() {
@@ -38,6 +40,7 @@ class _AddPaymentDialogState extends State<AddPaymentDialog> {
         amount: amount,
         type: _type,
         date: DateFormat('yyyy-MM-dd').format(DateTime.now()),
+        paymentMethod: _paymentMethod,
       );
       
       widget.onAdd(newPayment);
@@ -64,6 +67,17 @@ class _AddPaymentDialogState extends State<AddPaymentDialog> {
                 }).toList(),
                 onChanged: (val) {
                   if (val != null) setState(() => _type = val);
+                },
+              ),
+              const SizedBox(height: 16),
+              DropdownButtonFormField<String>(
+                initialValue: _paymentMethod,
+                decoration: const InputDecoration(labelText: 'طريقة الدفع', border: OutlineInputBorder()),
+                items: _paymentMethods.map((m) {
+                  return DropdownMenuItem(value: m, child: Text(m));
+                }).toList(),
+                onChanged: (val) {
+                  if (val != null) setState(() => _paymentMethod = val);
                 },
               ),
               const SizedBox(height: 16),

@@ -220,6 +220,27 @@ class SidebarWidget extends StatelessWidget {
                 ),
                 _buildMenuItem(
                   12,
+                  Icons.apartment_rounded,
+                  'الفروع والصالات 🏢',
+                  delay: Duration(milliseconds: 60 + entranceIndex++ * 35),
+                ),
+                const SizedBox(height: 3),
+                _buildMenuItem(
+                  15,
+                  Icons.schedule_rounded,
+                  'الورديات والخزينة 🕒',
+                  delay: Duration(milliseconds: 60 + entranceIndex++ * 35),
+                ),
+                const SizedBox(height: 3),
+                _buildMenuItem(
+                  14,
+                  Icons.account_balance_wallet_rounded,
+                  'الإدارة المالية والتشغيلية 💼',
+                  delay: Duration(milliseconds: 60 + entranceIndex++ * 35),
+                ),
+                const SizedBox(height: 3),
+                _buildMenuItem(
+                  13,
                   Icons.settings_rounded,
                   'الإعدادات',
                   delay: Duration(milliseconds: 60 + entranceIndex++ * 35),

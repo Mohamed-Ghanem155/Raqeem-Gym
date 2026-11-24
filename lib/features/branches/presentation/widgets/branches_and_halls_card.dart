@@ -2,8 +2,19 @@ import 'package:flutter/material.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/custom_card_widget.dart';
 import '../../../../core/services/gym_branches_service.dart';
+import '../../../../core/services/audit_log_service.dart';
 import '../../../../injection_container.dart';
 import 'package:gym/core/utils/platform_utils.dart';
+
+/// مصدر واحد لأسماء أنواع الصالات — يُستخدم في القائمة وفي العرض.
+const Map<String, String> kHallTypeLabels = {
+  'fitness': 'حديد وأجهزة كمال أجسام',
+  'cardio': 'كارديو ولياقة بدنية',
+  'studio': 'قاعة تمارين جماعية (Studio)',
+  'boxing': 'ملاكمة وفنون قتالية (CrossFit)',
+  'lockers': 'غرفة دواليب وخزائن المشتركين',
+  'spa': 'ساونا وسبا وجاكوزي',
+};
 
 class BranchesAndHallsCard extends StatefulWidget {
   const BranchesAndHallsCard({super.key});
@@ -36,8 +47,13 @@ class _BranchesAndHallsCardState extends State<BranchesAndHallsCard> {
           _isLoading = false;
         });
       }
-    } catch (_) {
-      if (mounted) setState(() => _isLoading = false);
+    } catch (e) {
+      if (mounted) {
+        setState(() => _isLoading = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('تعذّر تحميل الفروع والصالات: $e'), backgroundColor: Colors.red),
+        );
+      }
     }
   }
 
@@ -59,23 +75,7 @@ class _BranchesAndHallsCardState extends State<BranchesAndHallsCard> {
     }
   }
 
-  String _getHallTypeName(String type) {
-    switch (type) {
-      case 'cardio':
-        return 'كارديو ولياقة';
-      case 'studio':
-        return 'تمارين جماعية واستوديو';
-      case 'boxing':
-        return 'ملاكمة وCrossFit';
-      case 'lockers':
-        return 'غرف دواليب وخزائن';
-      case 'spa':
-        return 'ساونا وسبا';
-      case 'fitness':
-      default:
-        return 'حديد وأجهزة';
-    }
-  }
+  String _getHallTypeName(String type) => kHallTypeLabels[type] ?? kHallTypeLabels['fitness']!;
 
   MaterialColor _getHallColor(String type) {
     switch (type) {
@@ -103,7 +103,7 @@ class _BranchesAndHallsCardState extends State<BranchesAndHallsCard> {
     final notesCtrl = TextEditingController(text: branchToEdit?.notes ?? '');
     bool isMain = branchToEdit?.isMain ?? (_branches.isEmpty);
 
-    showDialog(
+    showDialog<void>(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (dialogCtx, setDialogState) => AlertDialog(
@@ -179,6 +179,25 @@ class _BranchesAndHallsCardState extends State<BranchesAndHallsCard> {
                   );
                   return;
                 }
+                final duplicate = _branches.any(
+                  (b) => b.id != branchToEdit?.id && b.name.trim().toLowerCase() == name.toLowerCase(),
+                );
+                if (duplicate) {
+                  ScaffoldMessenger.of(dialogCtx).showSnackBar(
+                    const SnackBar(content: Text('يوجد فرع بنفس الاسم بالفعل'), backgroundColor: Colors.orange),
+                  );
+                  return;
+                }
+                final mainCount = _branches.where((b) => b.isMain).length;
+                if (isEditing && branchToEdit.isMain && !isMain && mainCount <= 1) {
+                  ScaffoldMessenger.of(dialogCtx).showSnackBar(
+                    const SnackBar(
+                      content: Text('لا يمكن إلغاء الفرع الرئيسي الوحيد — عيّن فرعاً آخر رئيسياً أولاً'),
+                      backgroundColor: Colors.orange,
+                    ),
+                  );
+                  return;
+                }
 
                 if (isEditing) {
                   await _service.updateBranch(
@@ -201,6 +220,12 @@ class _BranchesAndHallsCardState extends State<BranchesAndHallsCard> {
                   );
                 }
 
+                await sl<AuditLogService>().log(
+                  action: isEditing ? 'branch_update' : 'branch_create',
+                  entityType: 'branch',
+                  entityId: isEditing ? branchToEdit.id?.toString() : null,
+                  details: 'الفرع: $name${isMain ? ' (رئيسي)' : ''}',
+                );
                 if (ctx.mounted) Navigator.pop(ctx);
                 _loadData();
               },
@@ -209,26 +234,26 @@ class _BranchesAndHallsCardState extends State<BranchesAndHallsCard> {
           ],
         ),
       ),
-    );
+    ).whenComplete(() {
+      nameCtrl.dispose();
+      phoneCtrl.dispose();
+      addressCtrl.dispose();
+      notesCtrl.dispose();
+    });
   }
 
   void _showHallDialog({required int branchId, required String branchName, GymHall? hallToEdit}) {
     final isEditing = hallToEdit != null;
     final nameCtrl = TextEditingController(text: hallToEdit?.name ?? '');
-    final capCtrl = TextEditingController(text: (hallToEdit?.capacity ?? 25).toString());
+    final capCtrl = TextEditingController(text: (hallToEdit?.capacity ?? 30).toString());
     final notesCtrl = TextEditingController(text: hallToEdit?.notes ?? '');
     String selectedType = hallToEdit?.type ?? 'fitness';
 
-    final types = [
-      {'key': 'fitness', 'label': 'حديد وأجهزة كمال أجسام'},
-      {'key': 'cardio', 'label': 'كارديو ولياقة بدنية'},
-      {'key': 'studio', 'label': 'قاعة تمارين جماعية (Studio)'},
-      {'key': 'boxing', 'label': 'ملاكمة وفنون قتالية (CrossFit)'},
-      {'key': 'lockers', 'label': 'غرفة دواليب وخزائن المشتركين'},
-      {'key': 'spa', 'label': 'ساونا وسبا وجاكوزي'},
-    ];
+    final types = kHallTypeLabels.entries
+        .map((e) => <String, String>{'key': e.key, 'label': e.value})
+        .toList();
 
-    showDialog(
+    showDialog<void>(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (dialogCtx, setDialogState) => AlertDialog(
@@ -314,10 +339,25 @@ class _BranchesAndHallsCardState extends State<BranchesAndHallsCard> {
               style: ElevatedButton.styleFrom(backgroundColor: Colors.teal, foregroundColor: Colors.white),
               onPressed: () async {
                 final name = nameCtrl.text.trim();
-                final capacity = int.tryParse(capCtrl.text.trim()) ?? 25;
+                final capacity = int.tryParse(capCtrl.text.trim()) ?? 30;
                 if (name.isEmpty) {
                   ScaffoldMessenger.of(dialogCtx).showSnackBar(
                     const SnackBar(content: Text('يرجى إدخال اسم الصالة'), backgroundColor: Colors.red),
+                  );
+                  return;
+                }
+                if (capacity <= 0) {
+                  ScaffoldMessenger.of(dialogCtx).showSnackBar(
+                    const SnackBar(content: Text('الطاقة الاستيعابية يجب أن تكون أكبر من صفر'), backgroundColor: Colors.orange),
+                  );
+                  return;
+                }
+                final duplicate = _halls.any(
+                  (h) => h.id != hallToEdit?.id && h.branchId == branchId && h.name.trim().toLowerCase() == name.toLowerCase(),
+                );
+                if (duplicate) {
+                  ScaffoldMessenger.of(dialogCtx).showSnackBar(
+                    const SnackBar(content: Text('يوجد صالة بنفس الاسم في هذا الفرع بالفعل'), backgroundColor: Colors.orange),
                   );
                   return;
                 }
@@ -345,6 +385,12 @@ class _BranchesAndHallsCardState extends State<BranchesAndHallsCard> {
                   );
                 }
 
+                await sl<AuditLogService>().log(
+                  action: isEditing ? 'hall_update' : 'hall_create',
+                  entityType: 'hall',
+                  entityId: isEditing ? hallToEdit.id?.toString() : null,
+                  details: '$branchName / $name — ${kHallTypeLabels[selectedType] ?? selectedType}',
+                );
                 if (ctx.mounted) Navigator.pop(ctx);
                 _loadData();
               },
@@ -353,13 +399,27 @@ class _BranchesAndHallsCardState extends State<BranchesAndHallsCard> {
           ],
         ),
       ),
-    );
+    ).whenComplete(() {
+      nameCtrl.dispose();
+      capCtrl.dispose();
+      notesCtrl.dispose();
+    });
   }
 
   Future<void> _deleteBranch(GymBranch branch) async {
     if (_branches.length <= 1) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('لا يمكن حذف الفرع الوحيد بالجيم!'), backgroundColor: Colors.orange),
+      );
+      return;
+    }
+
+    if (branch.isMain && !_branches.any((b) => b.id != branch.id && b.isMain)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('عيّن فرعاً آخر رئيسياً قبل حذف الفرع الرئيسي'),
+          backgroundColor: Colors.orange,
+        ),
       );
       return;
     }
@@ -382,6 +442,12 @@ class _BranchesAndHallsCardState extends State<BranchesAndHallsCard> {
 
     if (confirmed == true && branch.id != null) {
       await _service.deleteBranch(branch.id!);
+      await sl<AuditLogService>().log(
+        action: 'branch_delete',
+        entityType: 'branch',
+        entityId: branch.id.toString(),
+        details: 'حذف الفرع "${branch.name}" وكل صالاته',
+      );
       _loadData();
     }
   }
@@ -405,6 +471,12 @@ class _BranchesAndHallsCardState extends State<BranchesAndHallsCard> {
 
     if (confirmed == true && hall.id != null) {
       await _service.deleteHall(hall.id!);
+      await sl<AuditLogService>().log(
+        action: 'hall_delete',
+        entityType: 'hall',
+        entityId: hall.id.toString(),
+        details: 'حذف الصالة "${hall.name}"',
+      );
       _loadData();
     }
   }

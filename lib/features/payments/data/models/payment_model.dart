@@ -55,6 +55,7 @@ class PaymentModel {
       amount: amount,
       date: date,
       type: type,
+      paymentMethod: paymentMethod ?? 'نقدي',
     );
   }
 
@@ -66,6 +67,7 @@ class PaymentModel {
       amount: entity.amount,
       date: entity.date,
       type: entity.type,
+      paymentMethod: entity.paymentMethod,
     );
   }
 }

@@ -7,7 +7,7 @@ import '../../../../core/utils/app_format.dart';
 import '../../../../injection_container.dart';
 import 'payment_receipt_dialog.dart';
 
-class PaymentsTableWidget extends StatelessWidget {
+class PaymentsTableWidget extends StatefulWidget {
   final List<Payment> payments;
   final Function(int)? onDelete;
 
@@ -22,8 +22,23 @@ class PaymentsTableWidget extends StatelessWidget {
   });
 
   @override
+  State<PaymentsTableWidget> createState() => _PaymentsTableWidgetState();
+}
+
+class _PaymentsTableWidgetState extends State<PaymentsTableWidget> {
+  final ScrollController _verticalController = ScrollController();
+  final ScrollController _horizontalController = ScrollController();
+
+  @override
+  void dispose() {
+    _verticalController.dispose();
+    _horizontalController.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    if (payments.isEmpty) {
+    if (widget.payments.isEmpty) {
       return CustomCardWidget(
         child: Center(
           child: Padding(
@@ -32,16 +47,16 @@ class PaymentsTableWidget extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Icon(
-                  hasActiveFilter ? Icons.search_off_rounded : Icons.receipt_long_rounded,
+                  widget.hasActiveFilter ? Icons.search_off_rounded : Icons.receipt_long_rounded,
                   size: 48,
                   color: Colors.grey.shade300,
                 ),
                 const SizedBox(height: 12),
                 Text(
-                  hasActiveFilter ? 'لا توجد نتائج مطابقة للبحث' : 'لا توجد عمليات مالية مسجلة',
+                  widget.hasActiveFilter ? 'لا توجد نتائج مطابقة للبحث' : 'لا توجد عمليات مالية مسجلة',
                   style: const TextStyle(fontSize: 14, color: Colors.grey),
                 ),
-                if (hasActiveFilter) ...[
+                if (widget.hasActiveFilter) ...[
                   const SizedBox(height: 6),
                   const Text(
                     'جرّب تعديل البحث أو إلغاء الفلتر لعرض جميع العمليات',
@@ -59,25 +74,38 @@ class PaymentsTableWidget extends StatelessWidget {
       padding: EdgeInsets.zero,
       child: LayoutBuilder(
         builder: (context, constraints) {
-          return SingleChildScrollView(
-            scrollDirection: Axis.vertical,
-            physics: const AlwaysScrollableScrollPhysics(),
+          return Scrollbar(
+            controller: _verticalController,
+            thumbVisibility: true,
+            trackVisibility: true,
             child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: ConstrainedBox(
-                constraints: BoxConstraints(minWidth: constraints.maxWidth),
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: DataTable(
-                    headingRowColor: WidgetStateProperty.resolveWith((states) => Colors.grey[50]),
-                    columns: const [
-                      DataColumn(label: Text('التاريخ', style: TextStyle(fontWeight: FontWeight.bold))),
-                      DataColumn(label: Text('الوصف', style: TextStyle(fontWeight: FontWeight.bold))),
-                      DataColumn(label: Text('النوع', style: TextStyle(fontWeight: FontWeight.bold))),
-                      DataColumn(label: Text('المبلغ', style: TextStyle(fontWeight: FontWeight.bold))),
-                      DataColumn(label: Text('إجراءات', style: TextStyle(fontWeight: FontWeight.bold))),
-                    ],
-                    rows: payments.map((payment) => _buildDataRow(context, payment)).toList(),
+              controller: _verticalController,
+              scrollDirection: Axis.vertical,
+              physics: const AlwaysScrollableScrollPhysics(),
+              child: Scrollbar(
+                controller: _horizontalController,
+                thumbVisibility: true,
+                trackVisibility: true,
+                child: SingleChildScrollView(
+                  controller: _horizontalController,
+                  scrollDirection: Axis.horizontal,
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(minWidth: constraints.maxWidth),
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: DataTable(
+                        headingRowColor: WidgetStateProperty.resolveWith((states) => Colors.grey[50]),
+                        columns: const [
+                          DataColumn(label: Text('التاريخ', style: TextStyle(fontWeight: FontWeight.bold))),
+                          DataColumn(label: Text('الوصف', style: TextStyle(fontWeight: FontWeight.bold))),
+                          DataColumn(label: Text('النوع', style: TextStyle(fontWeight: FontWeight.bold))),
+                          DataColumn(label: Text('المبلغ', style: TextStyle(fontWeight: FontWeight.bold))),
+                          DataColumn(label: Text('إجراءات', style: TextStyle(fontWeight: FontWeight.bold))),
+                        ],
+                        rows: widget.payments.map((payment) => _buildDataRow(context, payment)).toList(),
+                      ),
+                    ),
                   ),
                 ),
               ),
@@ -136,7 +164,7 @@ class PaymentsTableWidget extends StatelessWidget {
                   icon: const Icon(Icons.delete_outline, color: Colors.red, size: 20),
                   tooltip: 'حذف المعاملة',
                   onPressed: () {
-                    if (onDelete != null && payment.id != null) {
+                    if (widget.onDelete != null && payment.id != null) {
                       showDialog(
                         context: context,
                         builder: (dialogContext) => AlertDialog(
@@ -150,7 +178,7 @@ class PaymentsTableWidget extends StatelessWidget {
                             ElevatedButton(
                               onPressed: () {
                                 Navigator.pop(dialogContext);
-                                onDelete!(payment.id!);
+                                widget.onDelete!(payment.id!);
                               },
                               style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
                               child: const Text('حذف', style: TextStyle(color: Colors.white)),

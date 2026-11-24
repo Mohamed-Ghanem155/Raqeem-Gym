@@ -1,5 +1,6 @@
 import 'package:sqflite/sqflite.dart';
 import '../../../../core/services/audit_log_service.dart';
+import '../../../../core/services/branch_scope_service.dart';
 import '../../domain/entities/pos_metrics.dart';
 import '../../domain/entities/pos_order.dart';
 import '../models/product_model.dart';
@@ -146,6 +147,9 @@ class PosLocalDataSourceImpl implements PosLocalDataSource {
 
   @override
   Future<PosOrderModel> createOrder(PosOrderModel order) async {
+    // يُحلّ الفرع قبل فتح المعاملة — أي استعلام على database أثناء transaction يُقفل الاتصال.
+    final activeBranchId =
+        await BranchScopeService(database: database).activeBranchId();
     return await database.transaction((txn) async {
       // 1. Deduct stock for each item
       for (final item in order.items) {
@@ -171,8 +175,9 @@ class PosLocalDataSourceImpl implements PosLocalDataSource {
         );
       }
 
-      // 2. Insert order
+      // 2. Insert order (مرتبط بالفرع النشط)
       final orderMap = order.toMap()..['status'] = 'completed';
+      orderMap['branchId'] ??= activeBranchId;
       final orderId = await txn.insert('pos_orders', orderMap);
 
       // 3. Insert order items
@@ -459,16 +464,19 @@ class PosLocalDataSourceImpl implements PosLocalDataSource {
   @override
   Future<PosMetrics> getPosMetrics() async {
     final today = DateTime.now().toIso8601String().substring(0, 10);
+    final branchId =
+        await BranchScopeService(database: database).activeBranchId();
 
     // Sales metrics (voided orders are excluded)
     final salesRes = await database.rawQuery('''
-      SELECT 
+      SELECT
         COALESCE(SUM(paidAmount), 0.0) as totalRevenue,
         COALESCE(SUM(totalCost), 0.0) as totalCost,
         COUNT(id) as totalOrders
       FROM pos_orders
       WHERE (status IS NULL OR status != 'voided')
-    ''');
+        AND (? IS NULL OR branchId = ?)
+    ''', [branchId, branchId]);
 
     final double totalRevenue = (salesRes.first['totalRevenue'] as num?)?.toDouble() ?? 0.0;
     final double totalCost = (salesRes.first['totalCost'] as num?)?.toDouble() ?? 0.0;
@@ -482,7 +490,8 @@ class PosLocalDataSourceImpl implements PosLocalDataSource {
         COUNT(id) as todayOrders
       FROM pos_orders
       WHERE date = ? AND (status IS NULL OR status != 'voided')
-    ''', [today]);
+        AND (? IS NULL OR branchId = ?)
+    ''', [today, branchId, branchId]);
     final double todayRevenue = (todayRes.first['todayRevenue'] as num?)?.toDouble() ?? 0.0;
     final int todayOrders = (todayRes.first['todayOrders'] as num?)?.toInt() ?? 0;
 

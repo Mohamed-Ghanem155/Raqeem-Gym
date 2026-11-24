@@ -46,7 +46,10 @@ class _PtPageState extends State<PtPage> with SingleTickerProviderStateMixin {
   }
 
   Future<void> _handleQuickPtCheckIn(String input) async {
-    final query = input.trim();
+    String query = input.trim();
+    if (query.isEmpty && _searchQuery.isNotEmpty) {
+      query = _searchQuery;
+    }
 
     // إذا ضغط المستخدم على الزر وحقل البحث فارغ، نفتح له نافذة سريعة لاختيار المشترك والخصم بضغطة زر
     if (query.isEmpty) {
@@ -67,6 +70,12 @@ class _PtPageState extends State<PtPage> with SingleTickerProviderStateMixin {
           return;
         }
 
+        // لو كان هناك مشترك نشط واحد فقط، نفتح له نافذة الخصم فوراً
+        if (activeSubs.length == 1) {
+          _showDeductSessionConfirmDialog(context, activeSubs.first.toEntity());
+          return;
+        }
+
         showDialog(
           context: context,
           builder: (ctx) => AlertDialog(
@@ -80,8 +89,8 @@ class _PtPageState extends State<PtPage> with SingleTickerProviderStateMixin {
             ),
             content: SizedBox(
               width: 440,
+              height: 360,
               child: ListView.separated(
-                shrinkWrap: true,
                 itemCount: activeSubs.length,
                 separatorBuilder: (_, __) => const Divider(height: 12),
                 itemBuilder: (dialogCtx, i) {
@@ -115,7 +124,9 @@ class _PtPageState extends State<PtPage> with SingleTickerProviderStateMixin {
             ],
           ),
         );
-      } catch (_) {}
+      } catch (e) {
+        debugPrint('[QuickPtCheckIn] error: $e');
+      }
       return;
     }
 
@@ -133,7 +144,9 @@ class _PtPageState extends State<PtPage> with SingleTickerProviderStateMixin {
           ),
         );
       }
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('[QuickPtCheckIn] find error: $e');
+    }
   }
 
   void _showEditTrainerDialog(BuildContext context, Trainer trainer) {

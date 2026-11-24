@@ -91,6 +91,7 @@ class DatabaseHelper {
     await _ensureClassesTables(db);
     await _ensureCrmTables(db);
     await _ensureGymBranchesAndHalls(db);
+    await _ensureErpTables(db);
   }
 
   /// يطبّق نسخة استعادة معلّقة (إن وُجدت) على ملف قاعدة البيانات قبل فتحه.
@@ -459,6 +460,65 @@ CREATE TABLE IF NOT EXISTS login_attempts (
 
     // --- الورديات: رقم هاتف الكاشير (يُضاف للقواعد القديمة بدون أي خسارة بيانات) ---
     await _addColumnIfMissing(db, 'shifts', 'cashierPhone', 'TEXT');
+
+    // --- توسعة ERP: ربط السجلات بالفروع ونقاط الولاء وحدود الدين ---
+    await _addColumnIfMissing(db, 'members', 'branchId', 'INTEGER');
+    await _addColumnIfMissing(
+      db,
+      'members',
+      'loyaltyPoints',
+      'INTEGER DEFAULT 0',
+    );
+    await _addColumnIfMissing(
+      db,
+      'members',
+      'creditLimit',
+      'REAL DEFAULT 0',
+    );
+    await _addColumnIfMissing(db, 'payments', 'branchId', 'INTEGER');
+    await _addColumnIfMissing(db, 'attendance', 'branchId', 'INTEGER');
+    await _addColumnIfMissing(db, 'pos_orders', 'branchId', 'INTEGER');
+    await _addColumnIfMissing(db, 'shifts', 'branchId', 'INTEGER');
+    await _addColumnIfMissing(db, 'fitness_classes', 'hallId', 'INTEGER');
+
+    // --- backfill: كل سجل قديم ينتمي للفرع الرئيسي (حتى يعمل العزل فوراً) ---
+    for (final table in [
+      'members',
+      'payments',
+      'attendance',
+      'pos_orders',
+      'shifts',
+    ]) {
+      try {
+        await db.execute(
+          'UPDATE $table SET branchId = (SELECT id FROM gym_branches WHERE isMain = 1 LIMIT 1) '
+          'WHERE branchId IS NULL',
+        );
+      } catch (_) {
+        // جدول أو عمود غير متاح في نسخة قديمة — يُتجاهل بأمان.
+      }
+    }
+
+    // --- فهارس الجداول الجديدة (أداء الاستعلامات مع نمو البيانات) ---
+    for (final sql in [
+      'CREATE INDEX IF NOT EXISTS idx_expenses_branch ON expenses(branchId)',
+      'CREATE INDEX IF NOT EXISTS idx_expenses_date ON expenses(expenseDate)',
+      'CREATE INDEX IF NOT EXISTS idx_purchases_supplier ON purchases(supplierId)',
+      'CREATE INDEX IF NOT EXISTS idx_purchase_items_purchase ON purchase_items(purchaseId)',
+      'CREATE INDEX IF NOT EXISTS idx_stock_movements_product ON stock_movements(productId)',
+      'CREATE INDEX IF NOT EXISTS idx_stock_movements_branch ON stock_movements(branchId)',
+      'CREATE INDEX IF NOT EXISTS idx_treasury_tx_treasury ON treasury_transactions(treasuryId)',
+      'CREATE INDEX IF NOT EXISTS idx_payments_branch ON payments(branchId)',
+      'CREATE INDEX IF NOT EXISTS idx_members_branch ON members(branchId)',
+      'CREATE INDEX IF NOT EXISTS idx_attendance_branch ON attendance(branchId)',
+      'CREATE INDEX IF NOT EXISTS idx_pos_orders_branch ON pos_orders(branchId)',
+      'CREATE INDEX IF NOT EXISTS idx_salary_payments_employee ON salary_payments(employeeId)',
+      'CREATE INDEX IF NOT EXISTS idx_advances_employee ON employee_advances(employeeId)',
+    ]) {
+      try {
+        await db.execute(sql);
+      } catch (_) {}
+    }
   }
 
   Future<void> _ensurePtTables(Database db) async {
@@ -1099,6 +1159,162 @@ CREATE TABLE IF NOT EXISTS gym_halls (
           'capacity': h['capacity'],
           'status': 'نشط',
         });
+      }
+    }
+  }
+
+  /// جداول توسعة ERP (الموردون، المصروفات، الخزائن، المشتريات، المخزون، ...).
+  /// تُنشأ بصيغة IF NOT EXISTS مع بذار افتراضي، فتبقى idempotent.
+  Future<void> _ensureErpTables(Database db) async {
+    await db.execute('''
+CREATE TABLE IF NOT EXISTS suppliers (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL, company TEXT, phone TEXT, email TEXT, address TEXT,
+  balance REAL DEFAULT 0, openingBalance REAL DEFAULT 0,
+  isActive INTEGER DEFAULT 1, notes TEXT, createdAt TEXT
+)
+''');
+    await db.execute('''
+CREATE TABLE IF NOT EXISTS expense_categories (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL, isActive INTEGER DEFAULT 1
+)
+''');
+    await db.execute('''
+CREATE TABLE IF NOT EXISTS expenses (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  categoryId INTEGER, treasuryId INTEGER, amount REAL NOT NULL,
+  expenseDate TEXT, description TEXT, paymentMethod TEXT DEFAULT 'نقدي',
+  reference TEXT, branchId INTEGER, createdAt TEXT
+)
+''');
+    await db.execute('''
+CREATE TABLE IF NOT EXISTS treasuries (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL, type TEXT DEFAULT 'cash', balance REAL DEFAULT 0,
+  isMain INTEGER DEFAULT 0, isActive INTEGER DEFAULT 1, branchId INTEGER
+)
+''');
+    await db.execute('''
+CREATE TABLE IF NOT EXISTS treasury_transactions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  treasuryId INTEGER NOT NULL, reference TEXT, amount REAL NOT NULL,
+  type TEXT NOT NULL, description TEXT, paymentMethod TEXT DEFAULT 'نقدي',
+  createdAt TEXT
+)
+''');
+    await db.execute('''
+CREATE TABLE IF NOT EXISTS purchases (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  reference TEXT, supplierId INTEGER NOT NULL, purchaseDate TEXT,
+  subtotal REAL DEFAULT 0, discount REAL DEFAULT 0, total REAL DEFAULT 0,
+  paid REAL DEFAULT 0, paymentMethod TEXT DEFAULT 'نقدي',
+  notes TEXT, branchId INTEGER, createdAt TEXT
+)
+''');
+    await db.execute('''
+CREATE TABLE IF NOT EXISTS purchase_items (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  purchaseId INTEGER NOT NULL, productId INTEGER, productName TEXT,
+  quantity REAL DEFAULT 0, unitCost REAL DEFAULT 0, total REAL DEFAULT 0
+)
+''');
+    await db.execute('''
+CREATE TABLE IF NOT EXISTS stock_lots (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  productId INTEGER NOT NULL, quantity REAL DEFAULT 0, unitCost REAL DEFAULT 0,
+  expiryDate TEXT, purchaseId INTEGER, createdAt TEXT
+)
+''');
+    await db.execute('''
+CREATE TABLE IF NOT EXISTS stock_movements (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  productId INTEGER NOT NULL, type TEXT NOT NULL, reference TEXT,
+  quantityIn REAL DEFAULT 0, quantityOut REAL DEFAULT 0,
+  balanceAfter REAL DEFAULT 0, note TEXT, branchId INTEGER, createdAt TEXT
+)
+''');
+    await db.execute('''
+CREATE TABLE IF NOT EXISTS day_passes (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  memberId INTEGER, memberName TEXT, passDate TEXT, price REAL DEFAULT 0,
+  paymentMethod TEXT DEFAULT 'نقدي', notes TEXT, branchId INTEGER, createdAt TEXT
+)
+''');
+    await db.execute('''
+CREATE TABLE IF NOT EXISTS role_permissions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  role TEXT NOT NULL, permission TEXT NOT NULL,
+  allowed INTEGER DEFAULT 1
+)
+''');
+    await db.execute('''
+CREATE TABLE IF NOT EXISTS loyalty_transactions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  memberId INTEGER NOT NULL, points INTEGER NOT NULL,
+  reason TEXT, createdAt TEXT
+)
+''');
+    await db.execute('''
+CREATE TABLE IF NOT EXISTS hold_sales (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  reference TEXT, payload TEXT NOT NULL, total REAL DEFAULT 0,
+  branchId INTEGER, createdAt TEXT
+)
+''');
+    await db.execute('''
+CREATE TABLE IF NOT EXISTS employees (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL, phone TEXT, position TEXT, salary REAL DEFAULT 0,
+  branchId INTEGER, isActive INTEGER DEFAULT 1, notes TEXT, createdAt TEXT
+)
+''');
+    await db.execute('''
+CREATE TABLE IF NOT EXISTS salary_payments (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  employeeId INTEGER NOT NULL, amount REAL NOT NULL, period TEXT,
+  paymentDate TEXT, notes TEXT, createdAt TEXT
+)
+''');
+    await db.execute('''
+CREATE TABLE IF NOT EXISTS employee_advances (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  employeeId INTEGER NOT NULL, amount REAL NOT NULL, months INTEGER DEFAULT 1,
+  monthlyAmount REAL DEFAULT 0, paidAmount REAL DEFAULT 0,
+  status TEXT DEFAULT 'نشط', note TEXT, createdAt TEXT
+)
+''');
+
+    // بذار الخزنة الرئيسية إذا كان الجدول فارغاً
+    final treasuryRes = await db.rawQuery(
+      'SELECT COUNT(*) as count FROM treasuries',
+    );
+    final treasuryCount = (treasuryRes.first['count'] as num?)?.toInt() ?? 0;
+    if (treasuryCount == 0) {
+      await db.insert('treasuries', {
+        'name': 'الخزنة الرئيسية',
+        'type': 'cash',
+        'balance': 0.0,
+        'isMain': 1,
+        'isActive': 1,
+      });
+    }
+
+    // بذار بنود المصروفات الافتراضية إذا كان الجدول فارغاً
+    final categoryRes = await db.rawQuery(
+      'SELECT COUNT(*) as count FROM expense_categories',
+    );
+    final categoryCount = (categoryRes.first['count'] as num?)?.toInt() ?? 0;
+    if (categoryCount == 0) {
+      for (final name in [
+        'إيجار',
+        'كهرباء/مياه',
+        'نظافة',
+        'تسويق',
+        'صيانة',
+        'متنوع',
+      ]) {
+        await db.insert('expense_categories', {'name': name, 'isActive': 1});
       }
     }
   }

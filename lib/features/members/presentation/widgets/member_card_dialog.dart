@@ -6,7 +6,7 @@ import '../../domain/entities/member.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/services/gym_profile_service.dart';
 import '../../../../core/services/pdf_export_service.dart';
-import '../../../../core/services/receipt_pdf_service.dart';
+import '../../../../core/services/thermal_printer_service.dart';
 import '../../../../injection_container.dart';
 import 'package:gym/core/utils/platform_utils.dart';
 import '../../../../core/widgets/media_share_dialog.dart';
@@ -131,16 +131,25 @@ class MemberCardDialog extends StatelessWidget {
       return;
     }
     final profile = sl<GymProfileService>().current;
-    final ok = await ReceiptPdfService.instance.printBarcodeSticker(
-      memberName: member.name,
-      memberCode: code,
-      gymName: profile.gymName,
-      jobName: 'ستيكر $code',
-    );
+    var ok = false;
+    late final String message;
+    try {
+      ok = await sl<ThermalPrinterService>().printBarcodeSticker(
+        memberName: member.name,
+        memberCode: code,
+        gymName: profile.gymName,
+        jobName: 'ستيكر $code',
+      );
+      message = ok ? 'تمت طباعة الستيكر على الطابعة المكتشفة 🖨️' : 'تعذرت طباعة الستيكر';
+    } on NoPrinterConnectedException catch (_) {
+      message = 'لا توجد طابعة متصلة — ثبّت درايفر الطابعة ثم أعد الكشف من الإعدادات';
+    } catch (e) {
+      message = 'تعذرت طباعة الستيكر: $e';
+    }
     if (!context.mounted) return;
     messenger.showSnackBar(
       SnackBar(
-        content: Text(ok ? 'تم فتح نافذة الطباعة — اختر طابعة الملصقات (50×30mm)' : 'تعذر فتح نافذة الطباعة'),
+        content: Text(message),
         backgroundColor: ok ? Colors.green : Colors.orange,
       ),
     );

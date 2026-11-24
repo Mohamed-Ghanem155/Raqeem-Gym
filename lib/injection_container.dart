@@ -2,6 +2,8 @@ import 'package:get_it/get_it.dart';
 import 'package:sqflite/sqflite.dart';
 import 'core/database/database_helper.dart';
 import 'core/network/dio_client.dart';
+import 'core/services/branch_scope_service.dart';
+import 'core/services/permission_service.dart';
 
 // Members Imports
 import 'features/members/data/datasources/members_local_data_source.dart';
@@ -110,6 +112,8 @@ import 'core/services/shift_service.dart';
 import 'core/services/locker_service.dart';
 import 'core/services/fitness_class_service.dart';
 import 'core/services/crm_service.dart';
+import 'core/services/gym_erp_service.dart';
+import 'core/services/thermal_printer_service.dart';
 
 final sl = GetIt.instance;
 
@@ -144,6 +148,14 @@ Future<void> init() async {
   // Register AuditLogService
   sl.registerLazySingleton<AuditLogService>(() => AuditLogService(database: sl()));
 
+  // Register GymErpService
+  sl.registerLazySingleton<GymErpService>(() => GymErpService(database: sl()));
+
+  // Register ThermalPrinterService (طابعة Xprinter USB + Kick درج الكاشير)
+  sl.registerLazySingleton<ThermalPrinterService>(
+    () => ThermalPrinterService(database: sl()),
+  );
+
   // Register WhatsApp Cloud API (Meta)
   sl.registerLazySingleton<WhatsAppCloudApiService>(() => WhatsAppCloudApiService());
 
@@ -160,6 +172,16 @@ Future<void> init() async {
   // Register GymBranchesService
   sl.registerLazySingleton<GymBranchesService>(
     () => GymBranchesService(database: sl()),
+  );
+
+  // Register BranchScopeService (العزل حسب الفرع النشط)
+  sl.registerLazySingleton<BranchScopeService>(
+    () => BranchScopeService(database: sl()),
+  );
+
+  // Register PermissionService (إنفاذ الصلاحيات فعلياً)
+  sl.registerLazySingleton<PermissionService>(
+    () => PermissionService(database: sl()),
   );
 
   // Register LicensingService

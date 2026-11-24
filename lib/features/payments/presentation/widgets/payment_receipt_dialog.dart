@@ -4,7 +4,7 @@ import 'package:sqflite/sqflite.dart';
 import '../../domain/entities/payment.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/services/gym_profile_service.dart';
-import '../../../../core/services/receipt_pdf_service.dart';
+import '../../../../core/services/thermal_printer_service.dart';
 import '../../../../core/services/pdf_export_service.dart';
 import '../../../../core/services/media_share_service.dart';
 import '../../../../core/widgets/media_share_dialog.dart';
@@ -152,16 +152,25 @@ class _PaymentReceiptDialogState extends State<PaymentReceiptDialog> {
     if (_isPrinting) return;
     setState(() => _isPrinting = true);
     final receiptNum = 'REC-${(widget.payment.id ?? 1000).toString().padLeft(5, '0')}';
-    final ok = await ReceiptPdfService.instance.printLines(
-      jobName: 'إيصال $receiptNum',
-      lines: _buildPrintLines(),
-      fontSize: 9,
-    );
+    var ok = false;
+    late final String message;
+    try {
+      ok = await sl<ThermalPrinterService>().printReceipt(
+        jobName: 'إيصال $receiptNum',
+        lines: _buildPrintLines(),
+        fontSize: 9,
+      );
+      message = ok ? 'تمت الطباعة على طابعة الإيصالات المكتشفة 🖨️' : 'تعذرت الطباعة';
+    } on NoPrinterConnectedException catch (_) {
+      message = 'لا توجد طابعة متصلة — ثبّت درايفر الطابعة ثم أعد الكشف من الإعدادات';
+    } catch (e) {
+      message = 'تعذرت الطباعة: $e';
+    }
     if (!mounted) return;
     setState(() => _isPrinting = false);
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text(ok ? 'تم فتح نافذة الطباعة — اختر الطابعة الحرارية (80mm)' : 'تعذر فتح نافذة الطباعة'),
+        content: Text(message),
         backgroundColor: ok ? Colors.green : Colors.orange,
       ),
     );

@@ -1,6 +1,7 @@
 import 'package:sqflite/sqflite.dart';
 import '../../../../core/error/exceptions.dart' as core;
 import '../../../../core/services/audit_log_service.dart';
+import '../../../../core/services/branch_scope_service.dart';
 import '../models/member_model.dart';
 
 abstract class MembersLocalDataSource {
@@ -20,7 +21,13 @@ class MembersLocalDataSourceImpl implements MembersLocalDataSource {
   @override
   Future<List<MemberModel>> getMembers() async {
     try {
-      final List<Map<String, dynamic>> maps = await database.query('members');
+      final branchId =
+          await BranchScopeService(database: database).activeBranchId();
+      final List<Map<String, dynamic>> maps = await database.query(
+        'members',
+        where: branchId == null ? null : 'branchId = ?',
+        whereArgs: branchId == null ? null : [branchId],
+      );
       return maps.map((map) => MemberModel.fromJson(map)).toList();
     } catch (e) {
       throw core.DatabaseException();
@@ -61,6 +68,8 @@ class MembersLocalDataSourceImpl implements MembersLocalDataSource {
       final data = member.toJson();
       data.remove('id');
       data['code'] = memberCode;
+      data['branchId'] ??=
+          await BranchScopeService(database: database).activeBranchId();
 
       final price = member.initialPrice ?? 0.0;
       final createdAt = DateTime.now().toIso8601String();
@@ -214,6 +223,13 @@ class MembersLocalDataSourceImpl implements MembersLocalDataSource {
         whereArgs.add(filter);
       }
 
+      final branchId =
+          await BranchScopeService(database: database).activeBranchId();
+      if (branchId != null) {
+        if (whereClause.isNotEmpty) whereClause += ' AND ';
+        whereClause += 'branchId = ?';
+        whereArgs.add(branchId);
+      }
       final List<Map<String, dynamic>> maps = await database.query(
         'members',
         where: whereClause.isNotEmpty ? whereClause : null,

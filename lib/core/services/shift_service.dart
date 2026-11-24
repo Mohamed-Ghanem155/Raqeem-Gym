@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:sqflite/sqflite.dart';
 import '../../features/shifts/domain/entities/shift.dart';
 import 'gym_profile_service.dart';
+import 'branch_scope_service.dart';
 
 class ShiftService {
   final Database _db;
@@ -19,10 +20,13 @@ class ShiftService {
 
   Future<Shift?> getActiveShift() async {
     try {
+      final branchId = await BranchScopeService(database: _db).activeBranchId();
       final results = await _db.query(
         'shifts',
-        where: 'status = ?',
-        whereArgs: ['open'],
+        where: branchId == null
+            ? 'status = ?'
+            : 'status = ? AND branchId = ?',
+        whereArgs: branchId == null ? ['open'] : ['open', branchId],
         orderBy: 'id DESC',
         limit: 1,
       );
@@ -53,6 +57,7 @@ class ShiftService {
       'totalWallet': 0.0,
       'totalRevenue': 0.0,
       'totalExpenses': 0.0,
+      'branchId': await BranchScopeService(database: _db).activeBranchId(),
     });
 
     final newShift = Shift(
@@ -209,8 +214,11 @@ class ShiftService {
 
   Future<List<Shift>> getRecentShifts({int limit = 50}) async {
     try {
+      final branchId = await BranchScopeService(database: _db).activeBranchId();
       final results = await _db.query(
         'shifts',
+        where: branchId == null ? null : 'branchId = ?',
+        whereArgs: branchId == null ? null : [branchId],
         orderBy: 'id DESC',
         limit: limit,
       );

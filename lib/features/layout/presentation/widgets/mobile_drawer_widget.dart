@@ -307,7 +307,10 @@ class MobileDrawerWidget extends StatelessWidget {
                           'الأتمتة ورسائل واتساب CRM 🤖',
                           isPro: isPro,
                         ),
-                        _buildDrawerItem(12, Icons.settings_rounded, 'إعدادات النظام والمستخدمين'),
+                        _buildDrawerItem(12, Icons.apartment_rounded, 'الفروع والصالات 🏢'),
+                        _buildDrawerItem(15, Icons.schedule_rounded, 'الورديات والخزينة 🕒'),
+                        _buildDrawerItem(14, Icons.account_balance_wallet_rounded, 'الإدارة المالية والتشغيلية 💼'),
+                        _buildDrawerItem(13, Icons.settings_rounded, 'إعدادات النظام والمستخدمين'),
                       ],
                     ],
                   );
