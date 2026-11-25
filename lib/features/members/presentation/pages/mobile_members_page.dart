@@ -242,23 +242,21 @@ class _MobileMembersPageState extends State<MobileMembersPage> {
                                     direction: DismissDirection.horizontal,
                                     background: _swipeBackground(
                                       Colors.green.shade700,
-                                      Icons.edit_rounded,
-                                      'تعديل',
+                                      Icons.more_horiz_rounded,
+                                      'إجراءات',
                                       Alignment.centerLeft,
                                     ),
                                     secondaryBackground: _swipeBackground(
                                       Colors.red.shade700,
-                                      Icons.delete_rounded,
-                                      'حذف',
+                                      Icons.more_horiz_rounded,
+                                      'إجراءات',
                                       Alignment.centerRight,
                                     ),
-                                    confirmDismiss: (direction) async {
-                                      if (direction == DismissDirection.startToEnd) {
-                                        _openEdit(member);
-                                      } else {
-                                        _confirmDelete(member);
-                                      }
-                                      return false; // الإجراء يتم عبر النافذة
+                                    confirmDismiss: (_) async {
+                                      // السحب (أو الضغط المطوّل) يفتح قائمة فيها:
+                                      // تجديد الاشتراك + تعديل + حذف.
+                                      _showQuickActions(member);
+                                      return false; // الإجراء يتم عبر القائمة
                                     },
                                     child: GestureDetector(
                                       onLongPress: () => _showQuickActions(member),

@@ -153,24 +153,41 @@ class _MobileAttendancePageState extends State<MobileAttendancePage> {
                         ),
                       ),
                       SizedBox(height: 10.h),
-                      TextField(
-                        controller: _controller,
-                        focusNode: _focus,
-                        onSubmitted: (_) => _register(),
-                        textInputAction: TextInputAction.go,
-                        decoration: InputDecoration(
-                          hintText: 'كود العضو أو رقم الهاتف...',
-                          prefixIcon: const Icon(Icons.fingerprint_rounded),
-                          filled: true,
-                          fillColor: Colors.white,
-                          suffixIcon: IconButton(
-                            icon: const Icon(Icons.check_circle_rounded),
-                            color: AppTheme.accentColor,
-                            onPressed: _register,
-                          ),
-                          border: OutlineInputBorder(
+                      // سحب الحقل لأعلى = تسجيل حضور (بالإضافة للزر والـ Enter).
+                      Dismissible(
+                        key: const ValueKey('att_swipe_register'),
+                        direction: DismissDirection.up,
+                        background: Container(
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            color: Colors.green.shade700,
                             borderRadius: BorderRadius.circular(14.r),
-                            borderSide: BorderSide.none,
+                          ),
+                          child: const Icon(Icons.login_rounded, color: Colors.white),
+                        ),
+                        confirmDismiss: (_) async {
+                          _register();
+                          return false; // الحقل يفضله ظاهرًا
+                        },
+                        child: TextField(
+                          controller: _controller,
+                          focusNode: _focus,
+                          onSubmitted: (_) => _register(),
+                          textInputAction: TextInputAction.go,
+                          decoration: InputDecoration(
+                            hintText: 'كود العضو أو رقم الهاتف...',
+                            prefixIcon: const Icon(Icons.fingerprint_rounded),
+                            filled: true,
+                            fillColor: Colors.white,
+                            suffixIcon: IconButton(
+                              icon: const Icon(Icons.check_circle_rounded),
+                              color: AppTheme.accentColor,
+                              onPressed: _register,
+                            ),
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(14.r),
+                              borderSide: BorderSide.none,
+                            ),
                           ),
                         ),
                       ),

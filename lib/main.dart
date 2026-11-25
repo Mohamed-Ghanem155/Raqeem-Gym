@@ -63,12 +63,25 @@ Future<void> initializeApp() async {
   await di.sl<SubscriptionStatusService>().updateExpiredSubscriptions();
   di.sl<SubscriptionStatusService>().startPeriodicStatusCheck();
 
-  // Auto-backup database on launch with 14-day retention rotation
-  final backupPath = await di.sl<BackupService>().performAutoBackup();
-  if (backupPath == null) {
-    debugPrint(
-      '[Main] Automatic backup was not created (check folder permissions).',
-    );
+  // Auto-backup database on launch with 14-day retention rotation.
+  // الموبايل: نؤجّلها بعد أول frame عشان الواجهة تظهر بسرعة.
+  // الديسكتوب: نفس السلوك القديم بالضبط.
+  if (PlatformUtils.isMobile) {
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      final backupPath = await di.sl<BackupService>().performAutoBackup();
+      if (backupPath == null) {
+        debugPrint(
+          '[Main] Automatic backup was not created (check folder permissions).',
+        );
+      }
+    });
+  } else {
+    final backupPath = await di.sl<BackupService>().performAutoBackup();
+    if (backupPath == null) {
+      debugPrint(
+        '[Main] Automatic backup was not created (check folder permissions).',
+      );
+    }
   }
 
   // Initialize default users if empty

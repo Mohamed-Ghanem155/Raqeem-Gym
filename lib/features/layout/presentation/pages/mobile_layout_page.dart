@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
-import '../../../../core/theme/app_theme.dart';
+import '../../../../core/theme/mobile_theme.dart';
 import '../../../../core/services/licensing_service.dart';
 import '../../../../core/services/permission_service.dart';
 import '../../../../injection_container.dart' as di;
@@ -134,7 +134,7 @@ class _MobileLayoutPageState extends State<MobileLayoutPage> {
 
   @override
   Widget build(BuildContext context) {
-    return PopScope(
+    final shell = PopScope(
       canPop: _selectedIndex == 0,
       onPopInvokedWithResult: (didPop, result) {
         if (!didPop && _selectedIndex != 0) {
@@ -142,9 +142,9 @@ class _MobileLayoutPageState extends State<MobileLayoutPage> {
         }
       },
       child: Scaffold(
-        backgroundColor: AppTheme.backgroundColor,
+        backgroundColor: MobileTheme.background,
         appBar: AppBar(
-          backgroundColor: Colors.white,
+          backgroundColor: MobileTheme.surface,
           surfaceTintColor: Colors.transparent,
           elevation: 0.5,
           titleSpacing: 12.w,
@@ -154,7 +154,7 @@ class _MobileLayoutPageState extends State<MobileLayoutPage> {
                 width: 4.w,
                 height: 20.h,
                 decoration: BoxDecoration(
-                  gradient: AppTheme.accentGradient,
+                  gradient: MobileTheme.gradient,
                   borderRadius: BorderRadius.circular(4.r),
                 ),
               ),
@@ -167,7 +167,7 @@ class _MobileLayoutPageState extends State<MobileLayoutPage> {
                   style: TextStyle(
                     fontSize: 16.sp,
                     fontWeight: FontWeight.bold,
-                    color: AppTheme.primaryColor,
+                    color: MobileTheme.text,
                   ),
                 ),
               ),
@@ -180,7 +180,7 @@ class _MobileLayoutPageState extends State<MobileLayoutPage> {
               icon: Icon(
                 Icons.person_outline_rounded,
                 size: 21.r,
-                color: AppTheme.primaryColor,
+                color: MobileTheme.primary,
               ),
               onPressed: () {
                 ScaffoldMessenger.of(context).showSnackBar(
@@ -210,5 +210,6 @@ class _MobileLayoutPageState extends State<MobileLayoutPage> {
         ),
       ),
     );
+    return Theme(data: MobileTheme.theme, child: shell);
   }
 }

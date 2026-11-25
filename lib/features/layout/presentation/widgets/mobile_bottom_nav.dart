@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
-import '../../../../core/theme/app_theme.dart';
+import '../../../../core/theme/mobile_theme.dart';
 
 /// شريط تنقل سفلي خاص بالموبايل فقط — لا يُستخدم في نسخة الديسكتوب.
 class MobileBottomNav extends StatelessWidget {
@@ -18,25 +18,25 @@ class MobileBottomNav extends StatelessWidget {
     return NavigationBarTheme(
       data: NavigationBarThemeData(
         height: 64.h,
-        indicatorColor: AppTheme.accentColor.withValues(alpha: 0.14),
+        indicatorColor: MobileTheme.primary.withValues(alpha: 0.14),
         labelTextStyle: WidgetStateProperty.resolveWith((states) {
           final selected = states.contains(WidgetState.selected);
           return TextStyle(
             fontSize: 11.sp,
             fontWeight: selected ? FontWeight.bold : FontWeight.w500,
-            color: selected ? AppTheme.accentColor : Colors.grey.shade700,
+            color: selected ? MobileTheme.primary : MobileTheme.textMuted,
           );
         }),
         iconTheme: WidgetStateProperty.resolveWith((states) {
           final selected = states.contains(WidgetState.selected);
           return IconThemeData(
             size: 21.r,
-            color: selected ? AppTheme.accentColor : Colors.grey.shade600,
+            color: selected ? MobileTheme.primary : MobileTheme.textMuted,
           );
         }),
       ),
       child: NavigationBar(
-        backgroundColor: Colors.white,
+        backgroundColor: MobileTheme.surface,
         surfaceTintColor: Colors.transparent,
         selectedIndex: selectedIndex,
         onDestinationSelected: onDestinationSelected,

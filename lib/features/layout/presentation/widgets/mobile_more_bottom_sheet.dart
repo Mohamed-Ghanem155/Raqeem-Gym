@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
-import '../../../../core/theme/app_theme.dart';
+import '../../../../core/theme/mobile_theme.dart';
 
 class _MorePage {
   final int index;
@@ -41,7 +41,7 @@ class MobileMoreBottomSheet extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: MobileTheme.surface,
         borderRadius: BorderRadius.vertical(top: Radius.circular(26.r)),
       ),
       padding: EdgeInsets.fromLTRB(16.w, 10.h, 16.w, 24.h),
@@ -66,7 +66,7 @@ class MobileMoreBottomSheet extends StatelessWidget {
                 width: 4.w,
                 height: 20.h,
                 decoration: BoxDecoration(
-                  gradient: AppTheme.accentGradient,
+                  gradient: MobileTheme.gradient,
                   borderRadius: BorderRadius.circular(4.r),
                 ),
               ),
@@ -76,7 +76,7 @@ class MobileMoreBottomSheet extends StatelessWidget {
                 style: TextStyle(
                   fontSize: 17.sp,
                   fontWeight: FontWeight.bold,
-                  color: AppTheme.primaryColor,
+                  color: MobileTheme.text,
                 ),
               ),
             ],
@@ -104,7 +104,7 @@ class MobileMoreBottomSheet extends StatelessWidget {
                 child: Container(
                   padding: EdgeInsets.symmetric(vertical: 10.h, horizontal: 6.w),
                   decoration: BoxDecoration(
-                    color: AppTheme.backgroundColor,
+                    color: MobileTheme.background,
                     borderRadius: BorderRadius.circular(16.r),
                     border: Border.all(color: Colors.black.withValues(alpha: 0.04)),
                   ),
@@ -114,7 +114,7 @@ class MobileMoreBottomSheet extends StatelessWidget {
                       Icon(
                         page.icon,
                         size: 23.r,
-                        color: locked ? Colors.grey.shade500 : AppTheme.accentColor,
+                        color: locked ? MobileTheme.textMuted : MobileTheme.primary,
                       ),
                       SizedBox(height: 7.h),
                       Text(
@@ -125,7 +125,7 @@ class MobileMoreBottomSheet extends StatelessWidget {
                         style: TextStyle(
                           fontSize: 10.5.sp,
                           fontWeight: FontWeight.w600,
-                          color: locked ? Colors.grey.shade600 : AppTheme.textColor,
+                          color: locked ? MobileTheme.textMuted : MobileTheme.text,
                         ),
                       ),
                       if (locked)
