@@ -1,6 +1,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <!-- الاتصال بالإنترنت: WhatsApp Cloud API وتقارير CRM -->
     <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- موبايل فقط: مسح باركود الحضور بالكاميرا -->
+    <uses-permission android:name="android.permission.CAMERA"/>
     <application
         android:label="Raqeem Gym"
         android:name="${applicationName}"

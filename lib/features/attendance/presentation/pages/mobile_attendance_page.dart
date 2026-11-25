@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:mobile_scanner/mobile_scanner.dart';
 
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/utils/platform_utils.dart';
 import '../../../../injection_container.dart';
 import '../../domain/entities/attendance_record.dart';
 import '../bloc/attendance_bloc.dart';
@@ -11,8 +13,8 @@ import '../bloc/attendance_state.dart';
 import '../widgets/mobile_attendance_card_widget.dart';
 
 /// صفحة الحضور للموبايل فقط.
-/// زر المسح يوجّه التركيز لحقل الإدخال: القراءة الفعلية تتم عبر قارئ الباركود
-/// المتصل بالجهاز أو بالإدخال اليدوي (لا توجد حزمة كاميرا في المشروع).
+/// زر المسح يفتح كاميرا الباركود، مع إدخال يدوي كبديل.
+/// الكاميرا محجوبة تمامًا على الديسكتوب عبر PlatformUtils.isMobile.
 class MobileAttendancePage extends StatefulWidget {
   const MobileAttendancePage({super.key});
 
@@ -23,6 +25,7 @@ class MobileAttendancePage extends StatefulWidget {
 class _MobileAttendancePageState extends State<MobileAttendancePage> {
   final _controller = TextEditingController();
   final _focus = FocusNode();
+  int _lastScan = 0;
 
   @override
   void dispose() {
@@ -39,6 +42,50 @@ class _MobileAttendancePageState extends State<MobileAttendancePage> {
     }
     context.read<AttendanceBloc>().add(RegisterAttendanceEvent(identifier: value));
     _controller.clear();
+  }
+
+  /// شاشة مسح بالكاميرا — تُفتح على الموبايل فقط.
+  void _openScanner() {
+    if (!PlatformUtils.isMobile) return;
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => Scaffold(
+          backgroundColor: Colors.black,
+          appBar: AppBar(
+            backgroundColor: Colors.black,
+            title: const Text('مسح باركود الحضور'),
+          ),
+          body: Stack(
+            children: [
+              MobileScanner(
+                onDetect: (capture) {
+                  final code = capture.barcodes.firstOrNull?.rawValue?.trim();
+                  if (code == null || code.isEmpty) return;
+                  final now = DateTime.now().millisecondsSinceEpoch;
+                  if (now - _lastScan < 2000) return; // منع التكرار
+                  _lastScan = now;
+                  Navigator.of(context).pop();
+                  if (!mounted) return;
+                  context.read<AttendanceBloc>().add(
+                        RegisterAttendanceEvent(identifier: code),
+                      );
+                },
+              ),
+              const Align(
+                alignment: Alignment.bottomCenter,
+                child: Padding(
+                  padding: EdgeInsets.only(bottom: 28),
+                  child: Text(
+                    'وجّه الكاميرا نحو باركود العضو',
+                    style: TextStyle(color: Colors.white, fontSize: 14),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   @override
@@ -71,7 +118,7 @@ class _MobileAttendancePageState extends State<MobileAttendancePage> {
                   child: Column(
                     children: [
                       InkWell(
-                        onTap: () => _focus.requestFocus(),
+                        onTap: _openScanner,
                         borderRadius: BorderRadius.circular(22.r),
                         child: Container(
                           width: double.infinity,
@@ -94,7 +141,7 @@ class _MobileAttendancePageState extends State<MobileAttendancePage> {
                               ),
                               SizedBox(height: 3.h),
                               Text(
-                                'اضغط هنا لتفعيل الحقل ثم استخدم القارئ أو اكتب الكود',
+                                'اضغط لفتح الكاميرا، أو اكتب الكود في الحقل للإدخال اليدوي',
                                 textAlign: TextAlign.center,
                                 style: TextStyle(
                                   fontSize: 10.5.sp,

@@ -6,6 +6,8 @@
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
 	<string>Raqeem Gym</string>
+	<key>NSCameraUsageDescription</key>
+	<string>نستخدم الكاميرا لمسح باركود حضور الأعضاء.</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
