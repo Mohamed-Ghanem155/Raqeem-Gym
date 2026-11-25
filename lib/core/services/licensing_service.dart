@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'dart:math';
 import 'package:flutter/foundation.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:sqflite/sqflite.dart';
 import 'package:dart_jsonwebtoken/dart_jsonwebtoken.dart';
 
@@ -250,20 +251,37 @@ mwIDAQAB
   }
 
   /// مسار ملف القفل العتادي الدائم للنسخة التجريبية على مستوى نظام التشغيل
-  File _getHardwareTrialFile() {
-    String dirPath;
+  Future<File> _getHardwareTrialFile() async {
+    late String dirPath;
     if (Platform.isWindows) {
+      // احتفظ بمسار الويندوز الحالي عشان ملفات التجربة القديمة تفضل مقروءة.
       final localAppData = Platform.environment['LOCALAPPDATA'] ??
           Platform.environment['APPDATA'] ??
           r'C:\ProgramData';
       dirPath = '$localAppData\\RaqeemGym';
     } else {
-      final home = Platform.environment['HOME'] ?? '.';
-      dirPath = '$home/.raqeem_gym';
+      // macOS/Linux: احتفظ بالمسار القديم ~/.raqeem_gym عشان ملفات التجربة
+      // القديمة تفضل مقروءة. أندرويد/iOS: HOME غالبًا مش متاح أو للقراءة فقط،
+      // فنرجع لمجلد التطبيق المضمون.
+      final home = Platform.environment['HOME'];
+      final legacy =
+          home != null && home.isNotEmpty ? Directory('$home/.raqeem_gym') : null;
+      var usableLegacy = false;
+      if (legacy != null) {
+        try {
+          if (!legacy.existsSync()) await legacy.create(recursive: true);
+          usableLegacy = true;
+        } catch (_) {
+          usableLegacy = false;
+        }
+      }
+      dirPath = usableLegacy
+          ? legacy!.path
+          : (await getApplicationSupportDirectory()).path;
     }
     final dir = Directory(dirPath);
     if (!dir.existsSync()) {
-      dir.createSync(recursive: true);
+      await dir.create(recursive: true);
     }
     return File('${dir.path}${Platform.pathSeparator}.hw_trial_lock');
   }
@@ -319,7 +337,7 @@ mwIDAQAB
 
     // 3. فحص ملف القفل العتادي المخفي
     try {
-      final file = _getHardwareTrialFile();
+      final file = await _getHardwareTrialFile();
       if (file.existsSync()) {
         final content = file.readAsStringSync().trim();
         final parts = content.split('|');
@@ -398,7 +416,7 @@ mwIDAQAB
 
     // 3. تثبيت في ملف القفل العتادي المخفي لنظام التشغيل
     try {
-      final file = _getHardwareTrialFile();
+      final file = await _getHardwareTrialFile();
       final content = '$iso|${state.isConsumed ? 'CONSUMED' : 'ACTIVE'}|${state.machineId}';
       file.writeAsStringSync(content);
     } catch (_) {}

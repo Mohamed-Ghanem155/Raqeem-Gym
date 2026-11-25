@@ -6,6 +6,7 @@ import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/platform_utils.dart';
 import '../widgets/sidebar_widget.dart';
 import '../widgets/mobile_drawer_widget.dart';
+import 'mobile_layout_page.dart';
 import '../widgets/live_clock_widget.dart';
 import '../widgets/notification_bell_widget.dart';
 import '../widgets/quick_member_search_dialog.dart';
@@ -189,7 +190,12 @@ class _MainLayoutPageState extends State<MainLayoutPage> with WindowListener {
                 size: 26,
               ),
               const SizedBox(width: 8),
-              const Text('تنبيه: تغيّر في ساعة النظام'),
+              Expanded(
+                child: Text(
+                  'تنبيه: تغيّر في ساعة النظام',
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
             ],
           ),
           content: Text(
@@ -289,6 +295,9 @@ class _MainLayoutPageState extends State<MainLayoutPage> with WindowListener {
 
   @override
   Widget build(BuildContext context) {
+    if (PlatformUtils.isMobile) {
+      return const MobileLayoutPage();
+    }
     if (!PlatformUtils.isDesktop) {
       return _buildMobileScaffold(context);
     }
