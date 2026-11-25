@@ -6,8 +6,8 @@ import '../../../../core/services/licensing_service.dart';
 import '../../../../core/services/permission_service.dart';
 import '../../../../injection_container.dart' as di;
 import '../../../license/presentation/widgets/premium_upsell_dialog.dart';
-import '../../../members/presentation/pages/members_page.dart';
-import '../../../attendance/presentation/pages/attendance_page.dart';
+import '../../../members/presentation/pages/mobile_members_page.dart';
+import '../../../attendance/presentation/pages/mobile_attendance_page.dart';
 import '../../../subscriptions/presentation/pages/subscriptions_page.dart';
 import '../../../pt/presentation/pages/pt_page.dart';
 import '../../../payments/presentation/pages/payments_page.dart';
@@ -47,8 +47,8 @@ class _MobileLayoutPageState extends State<MobileLayoutPage> {
 
   List<Widget> get _screens => [
         MobileDashboardWidget(onNavigate: _handleNavigation),
-        const MembersPage(),
-        const AttendancePage(),
+        const MobileMembersPage(),
+        const MobileAttendancePage(),
         const SubscriptionsPage(),
         const PtPage(),
         const PaymentsPage(),
