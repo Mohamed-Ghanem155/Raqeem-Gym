@@ -1,30 +1,54 @@
 import 'package:flutter/material.dart';
 import '../utils/app_fonts.dart';
+import 'mobile_theme.dart';
 
 class AppTheme {
-  // الألوان العصرية الفاخرة (Elite SaaS Palette)
-  static const Color primaryColor = Color(0xFF0F172A); // كحلي عميق جداً (Slate 900) - للسايدبار والعناوين
-  static const Color accentColor = Color(0xFF2563EB); // أزرق ساطع للأزرار والأكشن (Blue 600)
-  static const Color secondaryColor = Color(0xFF10B981); // أخضر زمردي للنجاح والنمو
-  static const Color backgroundColor = Color(0xFFF1F5F9); // رمادي بارد فاتح جداً لخلفية النظام
-  static const Color surfaceColor = Colors.white; // كروت بيضاء نقية
-  static const Color textColor = Color(0xFF1E293B); // نصوص داكنة
-  static const Color textLightColor = Color(0xFF64748B); // نصوص ثانوية
+  // يُضبط بـ --dart-define=MOBILE_THEME=true في بناء الموبايل فقط.
+  // الديسكتوب يستخدم القيم الأصلية حرفيًا (الافتراضي false) — ما اتغيرش.
+  static const bool _mobile = bool.fromEnvironment('MOBILE_THEME');
 
-  // تدرجات مشتقة من نفس الباليت: أزرق أساسي + نيلي داكن + أخضر للنجاح.
-  static const Color accentDark = Color(0xFF1E40AF);
-  static const Color accentSoft = Color(0xFFDBEAFE);
-  static const Color sidebarBottom = Color(0xFF1E3A8A);
-  static const LinearGradient sidebarGradient = LinearGradient(
-    begin: Alignment.topRight,
-    end: Alignment.bottomLeft,
-    colors: [primaryColor, sidebarBottom],
-  );
-  static const LinearGradient accentGradient = LinearGradient(
-    begin: Alignment.centerLeft,
-    end: Alignment.centerRight,
-    colors: [accentColor, Color(0xFF4F46E5)],
-  );
+  // الألوان العصرية الفاخرة (Elite SaaS Palette)
+  static const Color primaryColor =
+      _mobile ? MobileTheme.primary : Color(0xFF0F172A);
+  static const Color accentColor =
+      _mobile ? MobileTheme.primary : Color(0xFF2563EB);
+  static const Color secondaryColor = Color(0xFF10B981); // أخضر للنجاح
+  static const Color backgroundColor =
+      _mobile ? MobileTheme.background : Color(0xFFF1F5F9);
+  static const Color surfaceColor =
+      _mobile ? MobileTheme.surface : Colors.white;
+  static const Color textColor =
+      _mobile ? MobileTheme.text : Color(0xFF1E293B);
+  static const Color textLightColor =
+      _mobile ? MobileTheme.textMuted : Color(0xFF64748B);
+
+  // تدرجات مشتقة من نفس الباليت.
+  static const Color accentDark =
+      _mobile ? MobileTheme.accent : Color(0xFF1E40AF);
+  static const Color accentSoft =
+      _mobile ? Color(0xFFFED7AA) : Color(0xFFDBEAFE);
+  static const Color sidebarBottom =
+      _mobile ? MobileTheme.accent : Color(0xFF1E3A8A);
+
+  static const LinearGradient sidebarGradient = _mobile
+      ? LinearGradient(
+          begin: Alignment.topRight,
+          end: Alignment.bottomLeft,
+          colors: [MobileTheme.accent, MobileTheme.background],
+        )
+      : LinearGradient(
+          begin: Alignment.topRight,
+          end: Alignment.bottomLeft,
+          colors: [Color(0xFF0F172A), Color(0xFF1E3A8A)],
+        );
+
+  static const LinearGradient accentGradient = _mobile
+      ? MobileTheme.gradient
+      : LinearGradient(
+          begin: Alignment.centerLeft,
+          end: Alignment.centerRight,
+          colors: [Color(0xFF2563EB), Color(0xFF4F46E5)],
+        );
 
   static ThemeData get lightTheme {
     final baseTextTheme = ThemeData.light(useMaterial3: true).textTheme;
