@@ -6,15 +6,21 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_bluetooth_serial_plus/flutter_bluetooth_serial_plus.dart';
 import 'package:serial_port_win32/serial_port_win32.dart';
 
-/// جسر موحّد لأي ماسح خارجي:
+/// جسر موحّد للأجهزة الخارجية (ماسح + ميزان):
 ///  - ويندوز: منفذ COM (Serial / USB-to-Serial).
 ///  - أندرويد: Bluetooth SPP.
 ///  - iOS: مفيش SPP عام — الماسح بيشتغل ككيبورد (HID) أو بالكاميرا.
-/// كل ماسح بيطلع نفس شكل الكود في [codes]، فالصفحات تتعامل معاه زي
-/// ماسح الكيبورد الموجود بالظبط.
+///
+/// منفذ واحد بس بيُفتح لكل الأجهزة، والسطر الوارد بيُصنَّف تلقائيًا:
+///  - كود باركود → [codes]
+///  - رقم وزن (مثلاً `ST,+00123.45` أو `75.3 kg`) → [weights]
+/// فمفيش تضارب بين الماسح والميزان على نفس الـ COM/Bluetooth.
 class ExternalScannerService {
   final StreamController<String> _codes = StreamController<String>.broadcast();
   Stream<String> get codes => _codes.stream;
+
+  final StreamController<double> _weights = StreamController<double>.broadcast();
+  Stream<double> get weights => _weights.stream;
 
   bool _started = false;
   SerialPort? _serial;
@@ -93,8 +99,35 @@ class ExternalScannerService {
       final code = raw.substring(0, match.start).trim();
       _buffer.clear();
       _buffer.write(raw.substring(match.end));
-      if (code.isNotEmpty && !_codes.isClosed) _codes.add(code);
+      if (code.isEmpty) continue;
+
+      final weight = _parseWeight(code);
+      if (weight != null) {
+        if (!_weights.isClosed) _weights.add(weight);
+      } else if (!_codes.isClosed) {
+        _codes.add(code);
+      }
     }
+  }
+
+  /// صيغ الميزان الشائعة: `ST,+00123.45`، `00075.3 kg`، `73,6` إلخ.
+  /// يرجع null لو السعر barcode مش وزن.
+  double? _parseWeight(String code) {
+    final lower = code.toLowerCase();
+    final hasUnit = RegExp(
+      r'(?:^|\s)(kg|g|كجم|جم)(?:\s|$)',
+      caseSensitive: false,
+    ).hasMatch(code);
+    final hasDecimal = code.contains('.') || code.contains(',');
+    final hasScalePrefix =
+        lower.startsWith('st') || lower.startsWith('wt') || lower.startsWith('net');
+    if (!hasUnit && !hasDecimal && !hasScalePrefix) return null;
+
+    final match = RegExp(r'([+-]?\d+(?:[.,]\d+)?)').firstMatch(code);
+    if (match == null) return null;
+    final value = double.tryParse(match.group(1)!.replaceAll(',', '.'));
+    if (value == null || value < 0 || value > 500) return null;
+    return value;
   }
 
   Future<void> stop() async {

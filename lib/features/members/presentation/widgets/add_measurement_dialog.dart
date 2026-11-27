@@ -1,6 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/services/external_scanner_service.dart';
+import '../../../../injection_container.dart';
 import '../../domain/entities/body_measurement.dart';
 import 'package:gym/core/utils/platform_utils.dart';
 
@@ -37,6 +41,7 @@ class _AddMeasurementDialogState extends State<AddMeasurementDialog> {
   final _notesController = TextEditingController();
 
   double _calculatedBmi = 0.0;
+  StreamSubscription<double>? _scaleSub;
 
   @override
   void initState() {
@@ -45,11 +50,22 @@ class _AddMeasurementDialogState extends State<AddMeasurementDialog> {
     _dateController = TextEditingController(text: today);
     _weightController = TextEditingController(text: widget.initialWeight != null ? widget.initialWeight.toString() : '');
     _heightController = TextEditingController(text: widget.initialHeight != null ? widget.initialHeight.toString() : '');
+
+    // الميزان المتصل (Serial/Bluetooth) بيحدّث الوزن تلقائيًا.
+    _scaleSub = sl<ExternalScannerService>().weights.listen((weight) {
+      if (!mounted) return;
+      setState(() {
+        _weightController.text = weight.toStringAsFixed(1);
+        _updateBmi();
+      });
+    });
+
     _updateBmi();
   }
 
   @override
   void dispose() {
+    _scaleSub?.cancel();
     _dateController.dispose();
     _weightController.dispose();
     _heightController.dispose();
