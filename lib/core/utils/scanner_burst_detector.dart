@@ -19,7 +19,7 @@ import 'package:flutter/services.dart';
 class ScannerBurstDetector {
   ScannerBurstDetector({
     required this.onComplete,
-    this.burstGapMs = 60,
+    this.burstGapMs = 150,
     this.minBurstLength = 3,
   });
 
@@ -48,7 +48,9 @@ class ScannerBurstDetector {
     final now = DateTime.now().millisecondsSinceEpoch;
     final key = event.logicalKey;
 
-    if (key == LogicalKeyboardKey.enter || key == LogicalKeyboardKey.numpadEnter) {
+    if (key == LogicalKeyboardKey.enter ||
+        key == LogicalKeyboardKey.numpadEnter ||
+        key == LogicalKeyboardKey.tab) {
       final code = _buffer.toString().trim();
       final valid = _buffer.length >= minBurstLength && _lastWasFast;
       _reset();
@@ -87,7 +89,8 @@ class ScannerBurstDetector {
     if (label == 'Shift' || label == 'Control' || label == 'Alt' || label == 'Backspace') return null;
     final c = event.character;
     if (c == null || c.isEmpty || c == '\n' || c == '\r') return null;
-    if (RegExp(r'^[A-Za-z0-9\-_]$').hasMatch(c)) return c;
+    // رموز الباركود الشائعة: أحرف، أرقام، -, _, ., /, + والمسافة.
+    if (RegExp(r'^[A-Za-z0-9\-_./+ ]$').hasMatch(c)) return c;
     return null;
   }
 

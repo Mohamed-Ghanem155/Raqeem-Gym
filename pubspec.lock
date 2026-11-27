@@ -310,6 +310,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "9.1.1"
+  flutter_bluetooth_serial_plus:
+    dependency: "direct main"
+    description:
+      name: flutter_bluetooth_serial_plus
+      sha256: b38b8a929602cd378a14cc1ae9181eca81f7c8d7db69e11ac3c5af332dc79673
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.5.7"
   flutter_driver:
     dependency: transitive
     description: flutter
@@ -828,6 +836,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "0.2.2"
+  serial_port_win32:
+    dependency: "direct main"
+    description:
+      name: serial_port_win32
+      sha256: a9ca3b95a15341ae95e6c190591acbdbbf47b9f0e7fb363ecd15e8a937e54a20
+      url: "https://pub.dev"
+    source: hosted
+    version: "2.3.0"
   shelf:
     dependency: transitive
     description:

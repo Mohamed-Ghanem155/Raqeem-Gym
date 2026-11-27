@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import '../../../../injection_container.dart';
+import '../../../../core/services/external_scanner_service.dart';
 import '../../../../core/utils/platform_utils.dart';
 import '../bloc/attendance_bloc.dart';
 import '../bloc/attendance_event.dart';
@@ -27,6 +30,7 @@ class _AttendancePageState extends State<AttendancePage> {
   /// البلوك يُنشأ في الـ State حتى تتشارك المستمرة فيه المستمع (الماسح) والصفحة.
   late final AttendanceBloc _bloc;
   late final ScannerBurstDetector _scanner;
+  StreamSubscription<String>? _externalSub;
   String? _lastIdentifier;
 
   @override
@@ -41,10 +45,17 @@ class _AttendancePageState extends State<AttendancePage> {
       },
     );
     HardwareKeyboard.instance.addHandler(_scanner.handleKeyEvent);
+
+    // ماسح Serial/Bluetooth الخارجي يبعت نفس شكل الكود.
+    _externalSub = sl<ExternalScannerService>().codes.listen((code) {
+      _lastIdentifier = code;
+      if (mounted) _bloc.add(RegisterAttendanceEvent(identifier: code));
+    });
   }
 
   @override
   void dispose() {
+    _externalSub?.cancel();
     HardwareKeyboard.instance.removeHandler(_scanner.handleKeyEvent);
     _scanner.dispose();
     _bloc.close();

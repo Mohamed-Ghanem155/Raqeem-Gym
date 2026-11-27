@@ -11,6 +11,7 @@ import 'injection_container.dart' as di;
 import 'core/services/subscription_status_service.dart';
 import 'core/services/backup_service.dart';
 import 'core/services/auth_service.dart';
+import 'core/services/external_scanner_service.dart';
 import 'core/utils/platform_utils.dart';
 
 Future<void> initializeApp() async {
@@ -58,6 +59,9 @@ Future<void> initializeApp() async {
   }
 
   await di.init();
+
+  // External scanner bridge: Windows COM / Android Bluetooth SPP.
+  await di.sl<ExternalScannerService>().start();
 
   // Auto-update expired subscriptions and start periodic background check
   await di.sl<SubscriptionStatusService>().updateExpiredSubscriptions();

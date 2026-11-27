@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
@@ -6,6 +8,7 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/platform_utils.dart';
 import '../../../../injection_container.dart';
+import '../../../../core/services/external_scanner_service.dart';
 import '../../domain/entities/attendance_record.dart';
 import '../bloc/attendance_bloc.dart';
 import '../bloc/attendance_event.dart';
@@ -26,9 +29,22 @@ class _MobileAttendancePageState extends State<MobileAttendancePage> {
   final _controller = TextEditingController();
   final _focus = FocusNode();
   int _lastScan = 0;
+  StreamSubscription<String>? _externalSub;
+  late final AttendanceBloc _bloc;
+
+  @override
+  void initState() {
+    super.initState();
+    _bloc = sl<AttendanceBloc>()..add(LoadTodayAttendanceEvent());
+    _externalSub = sl<ExternalScannerService>().codes.listen((code) {
+      if (!mounted) return;
+      _bloc.add(RegisterAttendanceEvent(identifier: code));
+    });
+  }
 
   @override
   void dispose() {
+    _externalSub?.cancel();
     _controller.dispose();
     _focus.dispose();
     super.dispose();
@@ -40,7 +56,7 @@ class _MobileAttendancePageState extends State<MobileAttendancePage> {
       _focus.requestFocus();
       return;
     }
-    context.read<AttendanceBloc>().add(RegisterAttendanceEvent(identifier: value));
+    _bloc.add(RegisterAttendanceEvent(identifier: value));
     _controller.clear();
   }
 
@@ -66,9 +82,7 @@ class _MobileAttendancePageState extends State<MobileAttendancePage> {
                   _lastScan = now;
                   Navigator.of(context).pop();
                   if (!mounted) return;
-                  context.read<AttendanceBloc>().add(
-                        RegisterAttendanceEvent(identifier: code),
-                      );
+                  _bloc.add(RegisterAttendanceEvent(identifier: code));
                 },
               ),
               const Align(
@@ -90,8 +104,8 @@ class _MobileAttendancePageState extends State<MobileAttendancePage> {
 
   @override
   Widget build(BuildContext context) {
-    return BlocProvider(
-      create: (_) => sl<AttendanceBloc>()..add(LoadTodayAttendanceEvent()),
+    return BlocProvider.value(
+      value: _bloc,
       child: BlocListener<AttendanceBloc, AttendanceState>(
         listener: (context, state) {
           if (state is AttendanceRegisteredSuccess) {

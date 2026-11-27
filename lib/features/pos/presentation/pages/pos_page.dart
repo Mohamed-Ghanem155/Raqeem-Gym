@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -10,6 +12,7 @@ import '../widgets/pos_inventory_widget.dart';
 import '../widgets/pos_invoices_widget.dart';
 import '../widgets/pos_receipt_dialog.dart';
 import '../../../../injection_container.dart';
+import '../../../../core/services/external_scanner_service.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/scanner_burst_detector.dart';
 
@@ -33,6 +36,7 @@ class _PosPageState extends State<PosPage> with SingleTickerProviderStateMixin {
   /// ويستخدمها مستمع الماسح العام بدون أي context خارجي.
   late final PosBloc _bloc;
   late final ScannerBurstDetector _scanner;
+  StreamSubscription<String>? _externalSub;
 
   final List<String> _categories = [
     'الكل',
@@ -61,10 +65,21 @@ class _PosPageState extends State<PosPage> with SingleTickerProviderStateMixin {
       },
     );
     HardwareKeyboard.instance.addHandler(_scanner.handleKeyEvent);
+
+    // ماسح Serial/Bluetooth الخارجي — نفس مسار الباركود.
+    _externalSub = sl<ExternalScannerService>().codes.listen((code) {
+      if (!mounted) return;
+      _bloc.add(ScanBarcode(code));
+      _searchController.clear();
+      _bloc.add(const SearchProducts(''));
+      setState(() {});
+      _barcodeFocusNode.requestFocus();
+    });
   }
 
   @override
   void dispose() {
+    _externalSub?.cancel();
     HardwareKeyboard.instance.removeHandler(_scanner.handleKeyEvent);
     _scanner.dispose();
     _bloc.close();
