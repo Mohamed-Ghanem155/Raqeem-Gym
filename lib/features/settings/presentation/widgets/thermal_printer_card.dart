@@ -4,6 +4,7 @@ import 'package:printing/printing.dart';
 import '../../../../core/services/thermal_printer_service.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/custom_card_widget.dart';
+import '../../../../core/widgets/hardware_diagnostics_dialog.dart';
 import '../../../../injection_container.dart';
 
 /// بطاقة إعداد طابعة الإيصالات والدرج: الكشف تلقائي، اختبار طباعة،
@@ -208,6 +209,15 @@ class _ThermalPrinterCardState extends State<ThermalPrinterCard> {
                     backgroundColor: AppTheme.primaryColor,
                     foregroundColor: Colors.white,
                   ),
+                ),
+                const SizedBox(width: 8),
+                OutlinedButton.icon(
+                  onPressed: () => showDialog(
+                    context: context,
+                    builder: (_) => const HardwareDiagnosticsDialog(),
+                  ),
+                  icon: const Icon(Icons.monitor_heart_outlined, size: 16),
+                  label: const Text('تشخيص الأجهزة'),
                 ),
               ],
             ),

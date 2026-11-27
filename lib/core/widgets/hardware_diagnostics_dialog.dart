@@ -1,0 +1,186 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+
+import '../../injection_container.dart';
+import '../services/external_scanner_service.dart';
+import '../services/thermal_printer_service.dart';
+
+/// شاشة تشخيص الأجهزة: منافذ متصلة + بيانات خام + الطابعات.
+/// تُستخدم للتحقق على أرض الواقع من الماسح/الميزان/الطابعة/الدرج.
+class HardwareDiagnosticsDialog extends StatefulWidget {
+  const HardwareDiagnosticsDialog({super.key});
+
+  @override
+  State<HardwareDiagnosticsDialog> createState() =>
+      _HardwareDiagnosticsDialogState();
+}
+
+class _HardwareDiagnosticsDialogState extends State<HardwareDiagnosticsDialog> {
+  final List<String> _events = <String>[];
+  List<String> _printerNames = <String>[];
+  StreamSubscription<String>? _codeSub;
+  StreamSubscription<double>? _weightSub;
+  bool _loadingPrinters = false;
+  bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final hardware = sl<ExternalScannerService>();
+    _codeSub = hardware.codes.listen((code) => _log(' barcode: $code'));
+    _weightSub = hardware.weights.listen((w) => _log(' scale: ${w.toStringAsFixed(2)} kg'));
+    _refreshPrinters();
+  }
+
+  @override
+  void dispose() {
+    _codeSub?.cancel();
+    _weightSub?.cancel();
+    super.dispose();
+  }
+
+  void _log(String text) {
+    if (!mounted) return;
+    final time = DateTime.now().toIso8601String().substring(11, 19);
+    setState(() {
+      _events.insert(0, '$time  $text');
+      if (_events.length > 40) _events.removeLast();
+    });
+  }
+
+  Future<void> _refreshPrinters() async {
+    setState(() => _loadingPrinters = true);
+    try {
+      final printers = await sl<ThermalPrinterService>().availablePrinters();
+      if (!mounted) return;
+      setState(() => _printerNames = printers.map((p) => p.name).toList());
+      _log(' printers: ${printers.length} found');
+    } catch (e) {
+      _log(' printers error: $e');
+    } finally {
+      if (mounted) setState(() => _loadingPrinters = false);
+    }
+  }
+
+  Future<void> _testPrint() async {
+    setState(() => _busy = true);
+    try {
+      final ok = await sl<ThermalPrinterService>().printReceipt(
+        jobName: 'Hardware diagnostics',
+        lines: const ['Raqeem Gym', 'اختبار الطابعة', 'تم بنجاح'],
+        kickDrawer: false,
+      );
+      _log(ok ? ' print: OK' : ' print: FAILED');
+    } catch (e) {
+      _log(' print error: $e');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _openDrawer() async {
+    setState(() => _busy = true);
+    try {
+      final ok = await sl<ThermalPrinterService>().openDrawer();
+      _log(ok ? ' drawer: OPENED' : ' drawer: NOT AVAILABLE (mobile?)');
+    } catch (e) {
+      _log(' drawer error: $e');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final devices = sl<ExternalScannerService>().connectedDevices;
+
+    return AlertDialog(
+      title: const Text('تشخيص الأجهزة'),
+      content: SizedBox(
+        width: 540,
+        height: 480,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'المنصة: ${Platform.operatingSystem}  •  منافذ متصلة: ${devices.length}',
+              style: const TextStyle(fontSize: 12, color: Colors.grey),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              devices.isEmpty ? 'لا توجد أجهزة متصلة' : devices.join('  •  '),
+              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
+            ),
+            const Divider(),
+            Row(
+              children: [
+                OutlinedButton.icon(
+                  onPressed: _loadingPrinters ? null : _refreshPrinters,
+                  icon: const Icon(Icons.refresh, size: 16),
+                  label: const Text('تحديث الطابعات'),
+                ),
+                const SizedBox(width: 8),
+                OutlinedButton.icon(
+                  onPressed: _busy ? null : _testPrint,
+                  icon: const Icon(Icons.print, size: 16),
+                  label: const Text('اختبار طباعة'),
+                ),
+                const SizedBox(width: 8),
+                OutlinedButton.icon(
+                  onPressed: _busy ? null : _openDrawer,
+                  icon: const Icon(Icons.lock_open, size: 16),
+                  label: const Text('فتح درج'),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Text(
+              'الطابعات: ${_printerNames.isEmpty ? 'لا يوجد' : _printerNames.take(4).join(' | ')}',
+              style: const TextStyle(fontSize: 11, color: Colors.grey),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
+            const Divider(),
+            const Text('البيانات اللحظية (خام):',
+                style: TextStyle(fontWeight: FontWeight.bold)),
+            const SizedBox(height: 4),
+            Expanded(
+              child: Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: Colors.black,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: _events.isEmpty
+                    ? const Text(
+                        'في انتظار أول مسح/وزن...',
+                        style: TextStyle(color: Colors.greenAccent, fontSize: 11),
+                      )
+                    : ListView.builder(
+                        itemCount: _events.length,
+                        itemBuilder: (context, i) => Text(
+                          _events[i],
+                          style: const TextStyle(
+                            color: Colors.greenAccent,
+                            fontFamily: 'monospace',
+                            fontSize: 11,
+                          ),
+                        ),
+                      ),
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('إغلاق'),
+        ),
+      ],
+    );
+  }
+}
