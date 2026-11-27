@@ -6,15 +6,27 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_bluetooth_serial_plus/flutter_bluetooth_serial_plus.dart';
 import 'package:serial_port_win32/serial_port_win32.dart';
 
+/// كل جهاز (COM أو Bluetooth) ليه buffer مستقل عشان ما يضربوش بعض.
+class _DeviceLink {
+  _DeviceLink({required this.name, this.serial, this.bt});
+
+  final String name;
+  final SerialPort? serial;
+  final BluetoothConnection? bt;
+  StreamSubscription<Uint8List>? btSub;
+  final StringBuffer buffer = StringBuffer();
+  bool closed = false;
+}
+
 /// جسر موحّد للأجهزة الخارجية (ماسح + ميزان):
-///  - ويندوز: منفذ COM (Serial / USB-to-Serial).
-///  - أندرويد: Bluetooth SPP.
-///  - iOS: مفيش SPP عام — الماسح بيشتغل ككيبورد (HID) أو بالكاميرا.
+///  - ويندوز: **كل** منافذ COM المتاحة (Serial / USB-to-Serial).
+///  - أندرويد: **كل** أجهزة Bluetooth المقترنة (SPP).
+///  - iOS: HID keyboard + كاميرا (مفيش SPP عام بدون MFi).
 ///
-/// منفذ واحد بس بيُفتح لكل الأجهزة، والسطر الوارد بيُصنَّف تلقائيًا:
+/// كل سطر وارد بيُصنَّف تلقائيًا:
 ///  - كود باركود → [codes]
-///  - رقم وزن (مثلاً `ST,+00123.45` أو `75.3 kg`) → [weights]
-/// فمفيش تضارب بين الماسح والميزان على نفس الـ COM/Bluetooth.
+///  - رقم وزن (`ST,+00123.45` / `75.3 kg`) → [weights]
+/// فالماسح والميزان يقدروا يتوصلوا في نفس الوقت على منافذ مختلفة.
 class ExternalScannerService {
   final StreamController<String> _codes = StreamController<String>.broadcast();
   Stream<String> get codes => _codes.stream;
@@ -22,11 +34,13 @@ class ExternalScannerService {
   final StreamController<double> _weights = StreamController<double>.broadcast();
   Stream<double> get weights => _weights.stream;
 
+  final List<_DeviceLink> _links = <_DeviceLink>[];
+  List<String> get connectedDevices =>
+      _links.map((l) => l.name).toList(growable: false);
+
   bool _started = false;
-  SerialPort? _serial;
-  BluetoothConnection? _bluetooth;
-  StreamSubscription<Uint8List>? _bluetoothSub;
-  final StringBuffer _buffer = StringBuffer();
+  double? _lastWeight;
+  int _lastWeightMs = 0;
 
   Future<void> start() async {
     if (_started) return;
@@ -37,35 +51,40 @@ class ExternalScannerService {
     } else if (Platform.isAndroid) {
       await _startAndroidBluetooth();
     }
-    // iOS: HID keyboard + camera فقط (مفيش SPP عام بدون MFi).
   }
 
   Future<void> _startWindowsSerial() async {
     try {
-      final ports = SerialPort.getAvailablePorts();
+      final ports = SerialPort.getAvailablePorts().toSet().toList();
       if (ports.isEmpty) {
         debugPrint('[ExternalScanner] No COM ports found.');
         return;
       }
-      _serial = SerialPort(ports.first, openNow: false);
-      await _serial!.open();
-      debugPrint('[ExternalScanner] Listening on ${ports.first}');
-      _readSerialLoop();
+      for (final portName in ports) {
+        try {
+          final port = SerialPort(portName, openNow: false);
+          await port.open();
+          final link = _DeviceLink(name: portName, serial: port);
+          _links.add(link);
+          _readSerialLoop(link); // لا ننتظره — كل منفذ له حلقة مستقلة
+          debugPrint('[ExternalScanner] COM open: $portName');
+        } catch (e) {
+          debugPrint('[ExternalScanner] COM $portName skipped: $e');
+        }
+      }
     } catch (e) {
-      debugPrint('[ExternalScanner] Serial start failed: $e');
+      debugPrint('[ExternalScanner] Serial enumeration failed: $e');
     }
   }
 
-  Future<void> _readSerialLoop() async {
-    while (_started && _serial != null) {
+  Future<void> _readSerialLoop(_DeviceLink link) async {
+    while (_started && !link.closed && link.serial != null) {
       try {
-        final bytes = await _serial!.readBytes(
+        final bytes = await link.serial!.readBytes(
           128,
           timeout: const Duration(milliseconds: 150),
         );
-        if (bytes.isNotEmpty) {
-          _pushBytes(bytes);
-        }
+        if (bytes.isNotEmpty) _pushBytes(link, bytes);
       } catch (_) {
         await Future.delayed(const Duration(milliseconds: 250));
       }
@@ -80,50 +99,67 @@ class ExternalScannerService {
       final bonded = await bt.getBondedDevices();
       if (bonded.isEmpty) return;
 
-      _bluetooth = await BluetoothConnection.toAddress(bonded.first.address);
-      _bluetoothSub = _bluetooth!.input.listen(_pushBytes);
-      debugPrint('[ExternalScanner] BT connected: ${bonded.first.name}');
+      for (final device in bonded) {
+        try {
+          final connection = await BluetoothConnection.toAddress(device.address);
+          final link = _DeviceLink(
+            name: device.name ?? device.address,
+            bt: connection,
+          );
+          link.btSub = connection.input.listen((data) => _pushBytes(link, data));
+          _links.add(link);
+          debugPrint('[ExternalScanner] BT connected: ${link.name}');
+        } catch (e) {
+          debugPrint('[ExternalScanner] BT ${device.name} skipped: $e');
+        }
+      }
     } catch (e) {
-      debugPrint('[ExternalScanner] Bluetooth start failed: $e');
+      debugPrint('[ExternalScanner] Bluetooth enumeration failed: $e');
     }
   }
 
-  void _pushBytes(Uint8List bytes) {
-    _buffer.write(utf8.decode(bytes, allowMalformed: true));
+  void _pushBytes(_DeviceLink link, Uint8List bytes) {
+    link.buffer.write(utf8.decode(bytes, allowMalformed: true));
 
-    // الباركود بينتهي بـ CR أو LF (أو الاتنين).
+    // الباركود/الوزن بينتهي بـ CR أو LF (أو الاتنين).
     while (true) {
-      final match = RegExp(r'[\r\n]').firstMatch(_buffer.toString());
+      final match = RegExp(r'[\r\n]').firstMatch(link.buffer.toString());
       if (match == null) break;
-      final raw = _buffer.toString();
-      final code = raw.substring(0, match.start).trim();
-      _buffer.clear();
-      _buffer.write(raw.substring(match.end));
-      if (code.isEmpty) continue;
+      final raw = link.buffer.toString();
+      final line = raw.substring(0, match.start).trim();
+      link.buffer.clear();
+      link.buffer.write(raw.substring(match.end));
+      if (line.isEmpty) continue;
 
-      final weight = _parseWeight(code);
+      final weight = _parseWeight(line);
       if (weight != null) {
+        // الميزان بيكرّر نفس القراءة كتير — نمنع فيضان الأحداث.
+        final now = DateTime.now().millisecondsSinceEpoch;
+        if (_lastWeight == weight && now - _lastWeightMs < 400) continue;
+        _lastWeight = weight;
+        _lastWeightMs = now;
         if (!_weights.isClosed) _weights.add(weight);
       } else if (!_codes.isClosed) {
-        _codes.add(code);
+        _codes.add(line);
       }
     }
   }
 
   /// صيغ الميزان الشائعة: `ST,+00123.45`، `00075.3 kg`، `73,6` إلخ.
-  /// يرجع null لو السعر barcode مش وزن.
-  double? _parseWeight(String code) {
-    final lower = code.toLowerCase();
+  /// يرجع null لو السطر باركود مش وزن.
+  double? _parseWeight(String line) {
+    final lower = line.toLowerCase();
     final hasUnit = RegExp(
       r'(?:^|\s)(kg|g|كجم|جم)(?:\s|$)',
       caseSensitive: false,
-    ).hasMatch(code);
-    final hasDecimal = code.contains('.') || code.contains(',');
-    final hasScalePrefix =
-        lower.startsWith('st') || lower.startsWith('wt') || lower.startsWith('net');
+    ).hasMatch(line);
+    final hasDecimal = line.contains('.') || line.contains(',');
+    final hasScalePrefix = lower.startsWith('st') ||
+        lower.startsWith('wt') ||
+        lower.startsWith('net');
     if (!hasUnit && !hasDecimal && !hasScalePrefix) return null;
 
-    final match = RegExp(r'([+-]?\d+(?:[.,]\d+)?)').firstMatch(code);
+    final match = RegExp(r'([+-]?\d+(?:[.,]\d+)?)').firstMatch(line);
     if (match == null) return null;
     final value = double.tryParse(match.group(1)!.replaceAll(',', '.'));
     if (value == null || value < 0 || value > 500) return null;
@@ -132,8 +168,16 @@ class ExternalScannerService {
 
   Future<void> stop() async {
     _started = false;
-    await _bluetoothSub?.cancel();
-    await _bluetooth?.close();
-    _serial?.close();
+    for (final link in _links) {
+      link.closed = true;
+      await link.btSub?.cancel();
+      try {
+        await link.bt?.close();
+      } catch (_) {}
+      try {
+        link.serial?.close();
+      } catch (_) {}
+    }
+    _links.clear();
   }
 }
