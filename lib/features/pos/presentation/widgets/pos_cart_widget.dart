@@ -29,10 +29,12 @@ class PosCartWidget extends StatefulWidget {
 class _PosCartWidgetState extends State<PosCartWidget> {
   String _selectedPaymentMethod = 'نقدي';
   final TextEditingController _notesController = TextEditingController();
+  final TextEditingController _paidController = TextEditingController();
 
   @override
   void dispose() {
     _notesController.dispose();
+    _paidController.dispose();
     super.dispose();
   }
 
@@ -361,6 +363,18 @@ class _PosCartWidgetState extends State<PosCartWidget> {
             ],
           ),
 
+          const SizedBox(height: 8),
+          TextField(
+            controller: _paidController,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            decoration: InputDecoration(
+              labelText: 'المبلغ المدفوع فعليًا (فارغ = سداد كامل)',
+              prefixIcon: const Icon(Icons.payments_outlined),
+              suffixText: currency,
+              isDense: true,
+            ),
+          ),
+
           const SizedBox(height: 12),
 
           // Payment Method Selector
@@ -450,9 +464,15 @@ class _PosCartWidgetState extends State<PosCartWidget> {
     if (printReceipt) {
       widget.onPrintCheckout();
     }
-    context.read<PosBloc>().add(CheckoutOrder(
+    final bloc = context.read<PosBloc>();
+    final entered = double.tryParse(_paidController.text.trim());
+    final paid = entered == null
+        ? bloc.state.cartNetTotal
+        : (entered < 0 ? 0.0 : entered);
+    bloc.add(CheckoutOrder(
           paymentMethod: _selectedPaymentMethod,
           notes: _notesController.text.trim().isEmpty ? null : _notesController.text.trim(),
+          paidAmount: paid,
         ));
   }
 

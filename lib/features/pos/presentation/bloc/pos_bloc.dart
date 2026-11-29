@@ -310,7 +310,7 @@ class PosBloc extends Bloc<PosEvent, PosState> {
       totalAmount: state.cartSubtotal,
       totalCost: state.cartTotalCost,
       discount: state.discount,
-      paidAmount: state.cartNetTotal,
+      paidAmount: event.paidAmount ?? state.cartNetTotal,
       paymentMethod: event.paymentMethod,
       date: dateStr,
       time: timeStr,

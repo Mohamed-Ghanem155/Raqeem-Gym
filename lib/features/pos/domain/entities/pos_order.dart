@@ -10,6 +10,7 @@ class PosOrder extends Equatable {
   final double totalCost;
   final double discount;
   final double paidAmount;
+  final double remainingAmount;
   final String paymentMethod; // 'نقدي', 'انستاباي', 'محفظة'
   final String date;
   final String time;
@@ -28,6 +29,7 @@ class PosOrder extends Equatable {
     required this.totalCost,
     this.discount = 0.0,
     required this.paidAmount,
+    this.remainingAmount = 0.0,
     this.paymentMethod = 'نقدي',
     required this.date,
     required this.time,
@@ -51,6 +53,7 @@ class PosOrder extends Equatable {
     double? totalCost,
     double? discount,
     double? paidAmount,
+    double? remainingAmount,
     String? paymentMethod,
     String? date,
     String? time,
@@ -69,6 +72,7 @@ class PosOrder extends Equatable {
       totalCost: totalCost ?? this.totalCost,
       discount: discount ?? this.discount,
       paidAmount: paidAmount ?? this.paidAmount,
+      remainingAmount: remainingAmount ?? this.remainingAmount,
       paymentMethod: paymentMethod ?? this.paymentMethod,
       date: date ?? this.date,
       time: time ?? this.time,
@@ -90,6 +94,7 @@ class PosOrder extends Equatable {
         totalCost,
         discount,
         paidAmount,
+        remainingAmount,
         paymentMethod,
         date,
         time,

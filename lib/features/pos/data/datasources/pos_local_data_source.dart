@@ -3,6 +3,7 @@ import '../../../../core/services/audit_log_service.dart';
 import '../../../../core/services/branch_scope_service.dart';
 import '../../domain/entities/pos_metrics.dart';
 import '../../domain/entities/pos_order.dart';
+import '../../domain/entities/pos_order_item.dart';
 import '../models/product_model.dart';
 import '../models/pos_order_model.dart';
 import '../models/pos_order_item_model.dart';
@@ -151,7 +152,10 @@ class PosLocalDataSourceImpl implements PosLocalDataSource {
     final activeBranchId =
         await BranchScopeService(database: database).activeBranchId();
     return await database.transaction((txn) async {
-      // 1. Deduct stock for each item
+      // 0. إعادة حساب كل المبالغ من أسعار قاعدة البيانات — لا نثق في قيم الواجهة.
+      final checkedItems = <PosOrderItem>[];
+      double recalculatedSubtotal = 0.0;
+      double recalculatedCost = 0.0;
       for (final item in order.items) {
         final res = await txn.query(
           'pos_products',
@@ -162,27 +166,50 @@ class PosLocalDataSourceImpl implements PosLocalDataSource {
         if (res.isEmpty) {
           throw Exception('المنتج "${item.productName}" غير موجود في المخزون');
         }
-        final currentStock = (res.first['stockQuantity'] as num).toInt();
+        final row = res.first;
+        final dbPrice = (row['sellingPrice'] as num).toDouble();
+        final dbCost = (row['costPrice'] as num?)?.toDouble() ?? 0.0;
+        final lineTotal = item.quantity * dbPrice;
+        checkedItems.add(item.copyWith(
+          unitPrice: dbPrice,
+          unitCost: dbCost,
+          subtotal: lineTotal,
+        ));
+        recalculatedSubtotal += lineTotal;
+        recalculatedCost += item.quantity * dbCost;
+
+        final currentStock = (row['stockQuantity'] as num).toInt();
         if (currentStock < item.quantity) {
           throw Exception('الكمية المتاحة من "${item.productName}" هي $currentStock فقط');
         }
-        final updatedStock = currentStock - item.quantity;
         await txn.update(
           'pos_products',
-          {'stockQuantity': updatedStock},
+          {'stockQuantity': currentStock - item.quantity},
           where: 'id = ?',
           whereArgs: [item.productId],
         );
       }
 
+      final discount = order.discount.clamp(0.0, recalculatedSubtotal).toDouble();
+      final netTotal = recalculatedSubtotal - discount;
+      final paidAmount = order.paidAmount.clamp(0.0, netTotal).toDouble();
+      final recalculated = PosOrderModel.fromEntity(order.copyWith(
+        items: checkedItems,
+        totalAmount: recalculatedSubtotal,
+        totalCost: recalculatedCost,
+        discount: discount,
+        paidAmount: paidAmount,
+        remainingAmount: netTotal - paidAmount,
+      ));
+
       // 2. Insert order (مرتبط بالفرع النشط)
-      final orderMap = order.toMap()..['status'] = 'completed';
+      final orderMap = recalculated.toMap()..['status'] = 'completed';
       orderMap['branchId'] ??= activeBranchId;
       final orderId = await txn.insert('pos_orders', orderMap);
 
       // 3. Insert order items
       final savedItems = <PosOrderItemModel>[];
-      for (final item in order.items) {
+      for (final item in recalculated.items) {
         final itemModel = PosOrderItemModel(
           orderId: orderId,
           productId: item.productId,
@@ -201,7 +228,7 @@ class PosLocalDataSourceImpl implements PosLocalDataSource {
       await txn.insert('payments', {
         'memberId': order.memberId,
         'description': 'مبيعات بوفيه - فاتورة #${order.orderNumber} (${order.customerName})',
-        'amount': order.paidAmount,
+        'amount': recalculated.paidAmount,
         'date': order.date,
         'createdAt': now.toIso8601String(),
         'paymentMethod': order.paymentMethod,
@@ -209,7 +236,7 @@ class PosLocalDataSourceImpl implements PosLocalDataSource {
       });
 
       return PosOrderModel.fromEntity(
-        order.copyWith(id: orderId, items: savedItems),
+        recalculated.copyWith(id: orderId, items: savedItems),
       );
     }).then((saved) async {
       await _logSale('عملية بيع بوفيه', saved.orderNumber, saved.paidAmount, saved.paymentMethod);
@@ -265,6 +292,43 @@ class PosLocalDataSourceImpl implements PosLocalDataSource {
         newQty[item.productId] = (newQty[item.productId] ?? 0) + item.quantity;
       }
 
+      // إعادة تسعير الأصناف من قاعدة البيانات — لا نثق في قيم الواجهة.
+      final checkedItems = <PosOrderItem>[];
+      double recalculatedSubtotal = 0.0;
+      double recalculatedCost = 0.0;
+      for (final item in order.items) {
+        final prod = await txn.query(
+          'pos_products',
+          where: 'id = ?',
+          whereArgs: [item.productId],
+          limit: 1,
+        );
+        if (prod.isEmpty) {
+          throw Exception('أحد المنتجات لم يعد موجوداً في المخزون');
+        }
+        final dbPrice = (prod.first['sellingPrice'] as num).toDouble();
+        final dbCost = (prod.first['costPrice'] as num?)?.toDouble() ?? 0.0;
+        final lineTotal = item.quantity * dbPrice;
+        checkedItems.add(item.copyWith(
+          unitPrice: dbPrice,
+          unitCost: dbCost,
+          subtotal: lineTotal,
+        ));
+        recalculatedSubtotal += lineTotal;
+        recalculatedCost += item.quantity * dbCost;
+      }
+      final discount = order.discount.clamp(0.0, recalculatedSubtotal).toDouble();
+      final netTotal = recalculatedSubtotal - discount;
+      final paidAmount = order.paidAmount.clamp(0.0, netTotal).toDouble();
+      final recalculated = PosOrderModel.fromEntity(order.copyWith(
+        items: checkedItems,
+        totalAmount: recalculatedSubtotal,
+        totalCost: recalculatedCost,
+        discount: discount,
+        paidAmount: paidAmount,
+        remainingAmount: netTotal - paidAmount,
+      ));
+
       // تسوية المخزون: الفرق بين القديم والجديد
       final allProductIds = <int>{...oldQty.keys, ...newQty.keys};
       for (final pid in allProductIds) {
@@ -295,7 +359,7 @@ class PosLocalDataSourceImpl implements PosLocalDataSource {
       // استبدال الأصناف
       await txn.delete('pos_order_items', where: 'orderId = ?', whereArgs: [orderId]);
       final savedItems = <PosOrderItemModel>[];
-      for (final item in order.items) {
+      for (final item in recalculated.items) {
         final itemModel = PosOrderItemModel(
           orderId: orderId,
           productId: item.productId,
@@ -310,12 +374,12 @@ class PosLocalDataSourceImpl implements PosLocalDataSource {
       }
 
       // تحديث بيانات الفاتورة
-      final orderMap = order.toMap()..remove('id');
+      final orderMap = recalculated.toMap()..remove('id');
       await txn.update('pos_orders', orderMap, where: 'id = ?', whereArgs: [orderId]);
 
       // تسوية الخزينة بقيمة الفرق
       final oldPaid = (orderRows.first['paidAmount'] as num?)?.toDouble() ?? 0.0;
-      final difference = order.paidAmount - oldPaid;
+      final difference = recalculated.paidAmount - oldPaid;
       if (difference.abs() > 0.001) {
         final now = DateTime.now();
         await txn.insert('payments', {
@@ -331,7 +395,7 @@ class PosLocalDataSourceImpl implements PosLocalDataSource {
       }
 
       return PosOrderModel.fromEntity(
-        order.copyWith(id: orderId, items: savedItems),
+        recalculated.copyWith(id: orderId, items: savedItems),
       );
     }).then((updated) async {
       await _logSale('تعديل فاتورة بوفيه', updated.orderNumber, updated.paidAmount,

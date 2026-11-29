@@ -83,10 +83,16 @@ class SelectCustomer extends PosEvent {
 class CheckoutOrder extends PosEvent {
   final String paymentMethod;
   final String? notes;
-  const CheckoutOrder({required this.paymentMethod, this.notes});
+  final double? paidAmount;
+
+  const CheckoutOrder({
+    required this.paymentMethod,
+    this.notes,
+    this.paidAmount,
+  });
 
   @override
-  List<Object?> get props => [paymentMethod, notes];
+  List<Object?> get props => [paymentMethod, notes, paidAmount];
 }
 
 class SaveProduct extends PosEvent {

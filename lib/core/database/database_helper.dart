@@ -612,6 +612,12 @@ CREATE TABLE IF NOT EXISTS login_attempts (
     await _addColumnIfMissing(db, 'payments', 'branchId', 'INTEGER');
     await _addColumnIfMissing(db, 'attendance', 'branchId', 'INTEGER');
     await _addColumnIfMissing(db, 'pos_orders', 'branchId', 'INTEGER');
+    await _addColumnIfMissing(
+      db,
+      'pos_orders',
+      'remainingAmount',
+      'REAL NOT NULL DEFAULT 0',
+    );
     await _addColumnIfMissing(db, 'shifts', 'branchId', 'INTEGER');
     await _addColumnIfMissing(db, 'fitness_classes', 'hallId', 'INTEGER');
 
