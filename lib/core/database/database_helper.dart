@@ -3,6 +3,7 @@ import 'dart:io' show Platform, File;
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart';
 import 'package:path_provider/path_provider.dart';
+import '../services/secure_crypto_service.dart';
 
 class DatabaseHelper {
   static final DatabaseHelper instance = DatabaseHelper._init();
@@ -43,6 +44,121 @@ class DatabaseHelper {
     return join(dbPath.path, dbFileName);
   }
 
+  /// مفتاح SQLCipher: نفس مفتاح AES المستخدم للنسخ الاحتياطية، مخزّن في مخزن الأسرار.
+  static Future<String> databasePassword() async {
+    final crypto = SecureCryptoService();
+    final key = await crypto.exportKeyBase64();
+    return key.replaceAll("'", "''");
+  }
+
+  OpenDatabaseOptions _options({
+    required String password,
+    OnDatabaseCreateFn? onCreate,
+    OnDatabaseVersionChangeFn? onUpgrade,
+    bool readOnly = false,
+  }) {
+    return OpenDatabaseOptions(
+      version: 5,
+      readOnly: readOnly,
+      onCreate: onCreate,
+      onUpgrade: onUpgrade,
+      onConfigure: (db) async {
+        // أول أمر على الاتصال — إلزامي مع SQLCipher.
+        await db.execute("PRAGMA key = '$password'");
+      },
+    );
+  }
+
+  /// فتح قاعدة للقراءة فقط بنفس المفتاح (يستخدمه فاحص النسخ الاحتياطية).
+  Future<Database> openReadOnlyEncrypted(String path) async {
+    if (Platform.isWindows || Platform.isLinux || Platform.isMacOS) {
+      sqfliteFfiInit();
+      databaseFactory = databaseFactoryFfi;
+    }
+    if (pathOverride != null) {
+      return databaseFactory.openDatabase(
+        path,
+        options: OpenDatabaseOptions(readOnly: true, singleInstance: false),
+      );
+    }
+    return databaseFactory.openDatabase(
+      path,
+      options: _options(
+        password: await databasePassword(),
+        readOnly: true,
+      ),
+    );
+  }
+
+  /// ترحيل قاعدة قديمة غير مشفرة إلى SQLCipher دون فقدان البيانات.
+  Future<bool> _migratePlainDatabaseIfNeeded(
+      String path, String password) async {
+    final file = File(path);
+    if (!await file.exists()) return false;
+
+    Database? probe;
+    try {
+      probe = await databaseFactory.openDatabase(
+        path,
+        options: OpenDatabaseOptions(readOnly: true, singleInstance: false),
+      );
+      final tables = await probe.rawQuery(
+        "SELECT name FROM sqlite_master WHERE type='table' LIMIT 1",
+      );
+      if (tables.isEmpty) return false; // قاعدة فارغة أو مشفرة
+    } catch (_) {
+      return false; // مشفرة بالفعل — لا ترحيل
+    } finally {
+      try {
+        await probe?.close();
+      } catch (_) {}
+    }
+
+    final migratingPath = '$path.migrating';
+    Database? encrypted;
+    try {
+      // نقطة تفتيش قبل نسخ الملف لتجنب WAL غير مكتمل.
+      final plain = await databaseFactory.openDatabase(path);
+      await plain.execute('PRAGMA wal_checkpoint(TRUNCATE)');
+      await plain.close();
+
+      final migratingFile = File(migratingPath);
+      if (await migratingFile.exists()) await migratingFile.delete();
+
+      encrypted = await databaseFactory.openDatabase(
+        migratingPath,
+        options: _options(password: password),
+      );
+      final escapedPath = path.replaceAll("'", "''");
+      await encrypted.execute("ATTACH DATABASE '$escapedPath' AS plain KEY ''");
+      await encrypted.rawQuery("SELECT sqlcipher_export('main','plain')");
+      await encrypted.execute('DETACH DATABASE plain');
+      await encrypted.close();
+      encrypted = null;
+
+      await file.delete();
+      for (final suffix in ['-wal', '-shm']) {
+        final side = File('$path$suffix');
+        if (await side.exists()) await side.delete();
+      }
+      await File(migratingPath).rename(path);
+      debugPrint('[DatabaseHelper] Plain database migrated to SQLCipher.');
+      return true;
+    } catch (e, stack) {
+      debugPrint('[DatabaseHelper] SQLCipher migration failed: $e\n$stack');
+      try {
+        await encrypted?.close();
+      } catch (_) {}
+      final partial = File(migratingPath);
+      if (await partial.exists()) {
+        try {
+          await partial.delete();
+        } catch (_) {}
+      }
+      return false; // نكمل بملف عادي — ما نكسرش النظام
+    }
+  }
+
   Future<Database> _initDB(String filePath) async {
     if (Platform.isWindows || Platform.isLinux || Platform.isMacOS) {
       sqfliteFfiInit();
@@ -61,6 +177,24 @@ class DatabaseHelper {
     // تطبيق أي نسخة استعادة معلّقة قبل فتح القاعدة (يمنع الكتابة فوق ملف مستعاد).
     await _applyPendingRestore(path);
 
+    if (override == null) {
+      final password = await databasePassword();
+      await _migratePlainDatabaseIfNeeded(path, password);
+      final database = await databaseFactory.openDatabase(
+        path,
+        options: _options(
+          password: password,
+          onCreate: _createDB,
+          onUpgrade: _onUpgrade,
+        ),
+      );
+      await database.execute('PRAGMA foreign_keys = ON');
+      await _ensureAllTables(database);
+      await _migrateSchema(database);
+      return database;
+    }
+
+    // وضع الاختبار: قاعدة عادية بدون تشفير حتى ما تنكسرش الاختبارات.
     final database = await databaseFactory.openDatabase(
       path,
       options: OpenDatabaseOptions(

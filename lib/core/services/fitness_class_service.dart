@@ -35,7 +35,7 @@ class FitnessClassService {
         final classId = row['id'] as int;
         // Count bookings for this class on target date
         final bookingCountRes = await _db.rawQuery(
-          'SELECT COUNT(*) as cnt FROM class_bookings WHERE classId = ? AND bookingDate = ? AND status != "cancelled"',
+          'SELECT COUNT(*) as cnt FROM class_bookings WHERE classId = ? AND bookingDate = ? AND status != \'cancelled\'',
           [classId, date],
         );
         final cnt = Sqflite.firstIntValue(bookingCountRes) ?? 0;
@@ -146,7 +146,7 @@ class FitnessClassService {
       }
 
       final bookedRes = await txn.rawQuery(
-        'SELECT COUNT(*) as cnt FROM class_bookings WHERE classId = ? AND bookingDate = ? AND status != "cancelled"',
+        'SELECT COUNT(*) as cnt FROM class_bookings WHERE classId = ? AND bookingDate = ? AND status != \'cancelled\'',
         [classId, bookingDate],
       );
       final booked = Sqflite.firstIntValue(bookedRes) ?? 0;
@@ -156,7 +156,7 @@ class FitnessClassService {
       }
 
       final duplicateRes = await txn.rawQuery(
-        'SELECT COUNT(*) as cnt FROM class_bookings WHERE classId = ? AND memberId = ? AND bookingDate = ? AND status != "cancelled"',
+        'SELECT COUNT(*) as cnt FROM class_bookings WHERE classId = ? AND memberId = ? AND bookingDate = ? AND status != \'cancelled\'',
         [classId, memberId, bookingDate],
       );
       final duplicates = Sqflite.firstIntValue(duplicateRes) ?? 0;

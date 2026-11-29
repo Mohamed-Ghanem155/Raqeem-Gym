@@ -247,10 +247,7 @@ class BackupService {
     final readPath = await _materializeForRead(backupFilePath);
     Database? checkDb;
     try {
-      checkDb = await databaseFactory.openDatabase(
-        readPath,
-        options: OpenDatabaseOptions(readOnly: true, singleInstance: false),
-      );
+      checkDb = await DatabaseHelper.instance.openReadOnlyEncrypted(readPath);
 
       final integrity = await checkDb.rawQuery('PRAGMA integrity_check');
       final result = integrity.isNotEmpty ? (integrity.first.values.first?.toString() ?? '') : '';
