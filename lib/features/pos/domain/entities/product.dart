@@ -11,6 +11,7 @@ class Product extends Equatable {
   final int minStockAlert;
   final String unit;
   final String createdAt;
+  final int? branchId;
 
   const Product({
     this.id,
@@ -23,6 +24,7 @@ class Product extends Equatable {
     this.minStockAlert = 5,
     this.unit = 'قطعة',
     required this.createdAt,
+    this.branchId,
   });
 
   bool get isOutOfStock => stockQuantity <= 0;
@@ -42,6 +44,7 @@ class Product extends Equatable {
     int? minStockAlert,
     String? unit,
     String? createdAt,
+    int? branchId,
   }) {
     return Product(
       id: id ?? this.id,
@@ -54,6 +57,7 @@ class Product extends Equatable {
       minStockAlert: minStockAlert ?? this.minStockAlert,
       unit: unit ?? this.unit,
       createdAt: createdAt ?? this.createdAt,
+      branchId: branchId ?? this.branchId,
     );
   }
 
@@ -69,5 +73,6 @@ class Product extends Equatable {
         minStockAlert,
         unit,
         createdAt,
+        branchId,
       ];
 }

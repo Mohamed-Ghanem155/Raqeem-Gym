@@ -12,6 +12,7 @@ class ProductModel extends Product {
     super.minStockAlert = 5,
     super.unit = 'قطعة',
     required super.createdAt,
+    super.branchId,
   });
 
   factory ProductModel.fromEntity(Product product) {
@@ -26,6 +27,7 @@ class ProductModel extends Product {
       minStockAlert: product.minStockAlert,
       unit: product.unit,
       createdAt: product.createdAt,
+      branchId: product.branchId,
     );
   }
 
@@ -41,6 +43,7 @@ class ProductModel extends Product {
       minStockAlert: (map['minStockAlert'] as num?)?.toInt() ?? 5,
       unit: (map['unit'] as String?) ?? 'قطعة',
       createdAt: map['createdAt'] as String,
+      branchId: map['branchId'] as int?,
     );
   }
 
@@ -55,6 +58,7 @@ class ProductModel extends Product {
       'minStockAlert': minStockAlert,
       'unit': unit,
       'createdAt': createdAt,
+      'branchId': branchId,
     };
     if (id != null) {
       map['id'] = id;

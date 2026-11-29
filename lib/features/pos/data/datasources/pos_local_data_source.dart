@@ -38,6 +38,11 @@ class PosLocalDataSourceImpl implements PosLocalDataSource {
     List<dynamic> whereArgs = [];
 
     final conditions = <String>[];
+    final branchId = await BranchScopeService(database: database).activeBranchId();
+    if (branchId != null) {
+      conditions.add('(branchId IS NULL OR branchId = ?)');
+      whereArgs.add(branchId);
+    }
     if (query != null && query.trim().isNotEmpty) {
       conditions.add('(name LIKE ? OR barcode LIKE ?)');
       whereArgs.add('%${query.trim()}%');
@@ -65,10 +70,11 @@ class PosLocalDataSourceImpl implements PosLocalDataSource {
 
   @override
   Future<ProductModel?> getProductByBarcode(String barcode) async {
+    final branchId = await BranchScopeService(database: database).activeBranchId();
     final List<Map<String, dynamic>> maps = await database.query(
       'pos_products',
-      where: 'barcode = ?',
-      whereArgs: [barcode.trim()],
+      where: branchId == null ? 'barcode = ?' : 'barcode = ? AND (branchId IS NULL OR branchId = ?)',
+      whereArgs: branchId == null ? [barcode.trim()] : [barcode.trim(), branchId],
       limit: 1,
     );
 
@@ -80,15 +86,21 @@ class PosLocalDataSourceImpl implements PosLocalDataSource {
 
   @override
   Future<int> addProduct(ProductModel product) async {
-    return await database.insert('pos_products', product.toMap());
+    final map = product.toMap();
+    if (map['branchId'] == null) {
+      map['branchId'] =
+          await BranchScopeService(database: database).activeBranchId();
+    }
+    return await database.insert('pos_products', map);
   }
 
   @override
   Future<void> updateProduct(ProductModel product) async {
     if (product.id == null) return;
+    final map = product.toMap()..remove('branchId'); // الفرع ثابت بعد الإنشاء
     await database.update(
       'pos_products',
-      product.toMap(),
+      map,
       where: 'id = ?',
       whereArgs: [product.id],
     );
@@ -110,12 +122,13 @@ class PosLocalDataSourceImpl implements PosLocalDataSource {
     required double totalCost,
     required bool deductFromTreasury,
   }) async {
+    final branchId = await BranchScopeService(database: database).activeBranchId();
     await database.transaction((txn) async {
       // 1. Get current product
       final res = await txn.query(
         'pos_products',
-        where: 'id = ?',
-        whereArgs: [productId],
+        where: branchId == null ? 'id = ?' : 'id = ? AND (branchId IS NULL OR branchId = ?)',
+        whereArgs: branchId == null ? [productId] : [productId, branchId],
         limit: 1,
       );
       if (res.isEmpty) return;
@@ -159,8 +172,12 @@ class PosLocalDataSourceImpl implements PosLocalDataSource {
       for (final item in order.items) {
         final res = await txn.query(
           'pos_products',
-          where: 'id = ?',
-          whereArgs: [item.productId],
+          where: activeBranchId == null
+              ? 'id = ?'
+              : 'id = ? AND (branchId IS NULL OR branchId = ?)',
+          whereArgs: activeBranchId == null
+              ? [item.productId]
+              : [item.productId, activeBranchId],
           limit: 1,
         );
         if (res.isEmpty) {
@@ -257,6 +274,7 @@ class PosLocalDataSourceImpl implements PosLocalDataSource {
   @override
   Future<PosOrderModel> updateOrder(PosOrder orderInput) async {
     final order = PosOrderModel.fromEntity(orderInput);
+    final branchId = await BranchScopeService(database: database).activeBranchId();
     return await database.transaction((txn) async {
       final orderId = order.id!;
 
@@ -336,8 +354,8 @@ class PosLocalDataSourceImpl implements PosLocalDataSource {
         if (diff == 0) continue;
         final prodRows = await txn.query(
           'pos_products',
-          where: 'id = ?',
-          whereArgs: [pid],
+          where: branchId == null ? 'id = ?' : 'id = ? AND (branchId IS NULL OR branchId = ?)',
+          whereArgs: branchId == null ? [pid] : [pid, branchId],
           limit: 1,
         );
         if (prodRows.isEmpty) {
