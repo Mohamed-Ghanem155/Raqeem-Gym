@@ -118,13 +118,13 @@ class LicensingService {
   static const String registryTrialKey = r'HKCU\Software\RaqeemGym';
 
   static const String publicKeyPem = '''-----BEGIN PUBLIC KEY-----
-MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAq3dVkN6HXp0vYb7LmqKq
-GdLBw6YXmWOb5K0ZOTJsOaAkJhoReoIVhOwoih/BQzJNEKVsnEumZJ23XBgXqgFT
-6yRp5ncWBx84ARKctXbUxg0iqlBbudCTasRe2vyMRX7Gcufv/HmbH1VPesv8F6Ag
-RMlL/O0PlDm2r8PQBZaFe89n3NnxOSaT6CIknOGIECJm+7sT5AAKHakMgXQ6nG3c
-okct/8QAatUG0ot2OPl9vcmoRUeZXezPzPJACPpkoaLKZHnohH1UNnMI5oXEaIiH
-MOLcDeFgqSl74yTREkTAB5EKzUMGZlu6tqqloFa06iZWx8NV3Fx3cnd+NCcpjJr
-jwIDAQAB
+MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAvGNahTeBEIiQnV7q7tyP
+Onxu8hMjNYR1ZKHQ5XX/8O2xYI3MYz6BVuCCnzyF9Qf/t5cCILTXakDUl9qTGDb7
+vl3JJLbUVndBVAiB7t6dZ90ySTmBT5NrLVH1zqLQO1AuQpMLdNx6+jK+4attmM5x
+YU/2BmpkVjSJ32Ylgjkq0EbYhflXdHQBmSh9Rud1L8fCiSGXMzggvo7kzPjJdvdr
+VKFGUgtnog/fhCPyH6vwtDQm7p5Qe/TYjx6ot6dfoZigzHQMs1hWjeXr8nc3mcIE
+ztPu30P+yRKiR05IRNvKR35tssqCSrZVkfS7ZQMqBa29LlZ1PyfWUEpWW54LFNEV
+XQIDAQAB
 -----END PUBLIC KEY-----''';
 
   LicensingService({required this.database, SecureCryptoService? crypto})
@@ -582,6 +582,14 @@ jwIDAQAB
           status: LicenseStatus.invalidSignature,
           machineId: currentMachineId,
           errorMessage: 'بنية كود الترخيص غير صالحة',
+        );
+      }
+
+      if (payload['app'] != 'gym') {
+        return LicenseInfo(
+          status: LicenseStatus.invalidSignature,
+          machineId: currentMachineId,
+          errorMessage: 'هذا الكود مخصص لتطبيق آخر',
         );
       }
 
