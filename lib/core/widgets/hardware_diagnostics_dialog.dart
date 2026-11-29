@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import '../../injection_container.dart';
 import '../services/external_scanner_service.dart';
+import '../services/device_allowlist_service.dart';
 import '../services/thermal_printer_service.dart';
 
 /// شاشة تشخيص الأجهزة: منافذ متصلة + بيانات خام + الطابعات.
@@ -92,6 +93,77 @@ class _HardwareDiagnosticsDialogState extends State<HardwareDiagnosticsDialog> {
     }
   }
 
+  Future<void> _showAllowlist() async {
+    final service = sl<DeviceAllowlistService>();
+    final ids = sl<ExternalScannerService>().deviceIds;
+    final comIds = Platform.isWindows
+        ? ids.where((id) => id.toUpperCase().startsWith('COM')).toSet()
+        : <String>{};
+    final btIds = comIds.isEmpty ? ids.toSet() : <String>{};
+    final allowedCom = await service.allowedComPorts();
+    final allowedBt = await service.allowedBluetoothAddresses();
+    final selectedCom = comIds.where((id) => allowedCom.isEmpty || allowedCom.contains(id.toUpperCase())).toSet();
+    final selectedBt = btIds.where((id) => allowedBt.isEmpty || allowedBt.contains(id.toUpperCase())).toSet();
+
+    if (!mounted) return;
+    showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: const Text('الأجهزة المسموحة'),
+          content: SizedBox(
+            width: 420,
+            child: ids.isEmpty
+                ? const Text('لا توجد أجهزة متصلة حالياً.')
+                : SingleChildScrollView(
+                    child: Column(
+                      children: [
+                        for (final id in ids)
+                          CheckboxListTile(
+                            title: Text(id),
+                            value: comIds.contains(id)
+                                ? selectedCom.contains(id)
+                                : selectedBt.contains(id),
+                            onChanged: (v) {
+                              setDialogState(() {
+                                final target = comIds.contains(id)
+                                    ? selectedCom
+                                    : selectedBt;
+                                if (v == true) {
+                                  target.add(id);
+                                } else {
+                                  target.remove(id);
+                                }
+                              });
+                            },
+                          ),
+                      ],
+                    ),
+                  ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('إلغاء'),
+            ),
+            ElevatedButton(
+              onPressed: () async {
+                await service.setAllowedComPorts(
+                  selectedCom.map((e) => e.toUpperCase()).toSet(),
+                );
+                await service.setAllowedBluetoothAddresses(
+                  selectedBt.map((e) => e.toUpperCase()).toSet(),
+                );
+                if (context.mounted) Navigator.pop(ctx);
+              },
+              child: const Text('حفظ'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final devices = sl<ExternalScannerService>().connectedDevices;
@@ -132,6 +204,12 @@ class _HardwareDiagnosticsDialogState extends State<HardwareDiagnosticsDialog> {
                   onPressed: _busy ? null : _openDrawer,
                   icon: const Icon(Icons.lock_open, size: 16),
                   label: const Text('فتح درج'),
+                ),
+                const SizedBox(width: 8),
+                OutlinedButton.icon(
+                  onPressed: _showAllowlist,
+                  icon: const Icon(Icons.devices_other, size: 16),
+                  label: const Text('الأجهزة المسموحة'),
                 ),
               ],
             ),

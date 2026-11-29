@@ -5,12 +5,14 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_bluetooth_serial_plus/flutter_bluetooth_serial_plus.dart';
 import 'package:serial_port_win32/serial_port_win32.dart';
+import 'device_allowlist_service.dart';
 
 /// كل جهاز (COM أو Bluetooth) ليه buffer مستقل عشان ما يضربوش بعض.
 class _DeviceLink {
-  _DeviceLink({required this.name, this.serial, this.bt});
+  _DeviceLink({required this.name, required this.id, this.serial, this.bt});
 
   final String name;
+  final String id;
   final SerialPort? serial;
   final BluetoothConnection? bt;
   StreamSubscription<Uint8List>? btSub;
@@ -19,8 +21,8 @@ class _DeviceLink {
 }
 
 /// جسر موحّد للأجهزة الخارجية (ماسح + ميزان):
-///  - ويندوز: **كل** منافذ COM المتاحة (Serial / USB-to-Serial).
-///  - أندرويد: **كل** أجهزة Bluetooth المقترنة (SPP).
+///  - ويندوز: منافذ COM المسموح بها (أو كلها لو القائمة فارغة).
+///  - أندرويد: أجهزة Bluetooth المقترنة المسموح بها (أو كلها لو القائمة فارغة).
 ///  - iOS: HID keyboard + كاميرا (مفيش SPP عام بدون MFi).
 ///
 /// كل سطر وارد بيُصنَّف تلقائيًا:
@@ -37,10 +39,15 @@ class ExternalScannerService {
   final List<_DeviceLink> _links = <_DeviceLink>[];
   List<String> get connectedDevices =>
       _links.map((l) => l.name).toList(growable: false);
+  List<String> get deviceIds => _links.map((l) => l.id).toList(growable: false);
 
   bool _started = false;
   double? _lastWeight;
   int _lastWeightMs = 0;
+  final DeviceAllowlistService _allowlist;
+
+  ExternalScannerService({DeviceAllowlistService? allowlist})
+      : _allowlist = allowlist ?? DeviceAllowlistService();
 
   Future<void> start() async {
     if (_started) return;
@@ -55,7 +62,11 @@ class ExternalScannerService {
 
   Future<void> _startWindowsSerial() async {
     try {
-      final ports = SerialPort.getAvailablePorts().toSet().toList();
+      final allowed = await _allowlist.allowedComPorts();
+      final ports = SerialPort.getAvailablePorts()
+          .toSet()
+          .where((p) => allowed.isEmpty || allowed.contains(p.toUpperCase()))
+          .toList();
       if (ports.isEmpty) {
         debugPrint('[ExternalScanner] No COM ports found.');
         return;
@@ -64,7 +75,7 @@ class ExternalScannerService {
         try {
           final port = SerialPort(portName, openNow: false);
           await port.open();
-          final link = _DeviceLink(name: portName, serial: port);
+          final link = _DeviceLink(name: portName, id: portName, serial: port);
           _links.add(link);
           _readSerialLoop(link); // لا ننتظره — كل منفذ له حلقة مستقلة
           debugPrint('[ExternalScanner] COM open: $portName');
@@ -96,7 +107,11 @@ class ExternalScannerService {
     try {
       final bt = FlutterBluetoothSerial.instance;
       if (!(await bt.isEnabled ?? false)) return;
-      final bonded = await bt.getBondedDevices();
+      final allowed = await _allowlist.allowedBluetoothAddresses();
+      final bonded = (await bt.getBondedDevices())
+          .where((d) =>
+              allowed.isEmpty || allowed.contains(d.address.toUpperCase()))
+          .toList();
       if (bonded.isEmpty) return;
 
       for (final device in bonded) {
@@ -104,6 +119,7 @@ class ExternalScannerService {
           final connection = await BluetoothConnection.toAddress(device.address);
           final link = _DeviceLink(
             name: device.name ?? device.address,
+            id: device.address,
             bt: connection,
           );
           link.btSub = connection.input.listen((data) => _pushBytes(link, data));

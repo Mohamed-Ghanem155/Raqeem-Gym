@@ -3,6 +3,7 @@ import 'package:sqflite/sqflite.dart';
 import 'core/database/database_helper.dart';
 import 'core/services/branch_scope_service.dart';
 import 'core/services/external_scanner_service.dart';
+import 'core/services/device_allowlist_service.dart';
 import 'core/services/permission_service.dart';
 import 'core/services/secure_settings_service.dart';
 import 'core/services/secure_crypto_service.dart';
@@ -165,8 +166,11 @@ Future<void> init() async {
   sl.registerLazySingleton<WhatsAppCloudApiService>(() => WhatsAppCloudApiService());
 
   // ExternalScannerService — ماسح Serial/ Bluetooth موحّد لكل المنصات
+  sl.registerLazySingleton<DeviceAllowlistService>(
+    () => DeviceAllowlistService(),
+  );
   sl.registerLazySingleton<ExternalScannerService>(
-    () => ExternalScannerService(),
+    () => ExternalScannerService(allowlist: sl<DeviceAllowlistService>()),
   );
 
   // Register ClockIntegrityService (مراقبة سلامة ساعة النظام)
