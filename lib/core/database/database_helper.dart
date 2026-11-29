@@ -399,9 +399,13 @@ CREATE TABLE IF NOT EXISTS audit_log (
   action TEXT NOT NULL,
   entityType TEXT,
   entityId TEXT,
-  details TEXT
+  details TEXT,
+  rowHash TEXT,
+  prevHash TEXT
 )
 ''');
+    await _addColumnIfMissing(db, 'audit_log', 'rowHash', 'TEXT');
+    await _addColumnIfMissing(db, 'audit_log', 'prevHash', 'TEXT');
   }
 
   /// محاولات الدخول الفاشلة — تُحفظ بشكل دائم حتى لا يُصفّر العدّاد
