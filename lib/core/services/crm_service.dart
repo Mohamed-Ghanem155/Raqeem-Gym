@@ -4,7 +4,6 @@ import 'package:sqflite/sqflite.dart';
 import '../../features/crm/domain/entities/crm_settings.dart';
 import '../../features/crm/domain/entities/crm_message_log.dart';
 import '../../features/members/domain/entities/member.dart';
-import 'crm_license_key_validator.dart';
 import 'whatsapp_cloud_api_service.dart';
 import '../../injection_container.dart';
 import 'gym_profile_service.dart';
@@ -59,11 +58,10 @@ class CrmService {
   bool get isCrmUnlocked {
     try {
       if (sl.isRegistered<LicensingService>()) {
-        final licensing = sl<LicensingService>();
-        if (licensing.current.isPremium) return true;
+        return sl<LicensingService>().current.isPremium;
       }
     } catch (_) {}
-    return settings?.isCrmUnlocked ?? false;
+    return false;
   }
 
   CrmService({required Database database, SecureSettingsService? secureSettings})
@@ -139,30 +137,9 @@ class CrmService {
     settingsNotifier.value = newSettings;
   }
 
+  /// لا يوجد تفعيل مستقل للـ CRM — الباقة PRO (أو التجربة) هي البوابة الوحيدة.
   Future<bool> activateCrmLicense(String key) async {
-    final cleanKey = key.trim().toUpperCase();
-    if (cleanKey.isEmpty) return false;
-
-    // التحقق من صيغة المفتاح + رقم تحقق (checksum) لتجاوز مفتاح عشوائي.
-    final pattern = RegExp(r'^(CRM|VIP)-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$');
-    if (!pattern.hasMatch(cleanKey)) {
-      debugPrint('[CRM] Invalid license key format: $cleanKey');
-      return false;
-    }
-
-    if (!CrmLicenseKeyValidator.isValid(cleanKey)) {
-      debugPrint('[CRM] Invalid license key checksum: $cleanKey');
-      return false;
-    }
-
-    final updated = settingsNotifier.value?.copyWith(
-      crmLicenseKey: cleanKey,
-      isTrialActive: false,
-    );
-    if (updated != null) {
-      await updateSettings(updated);
-      return true;
-    }
+    debugPrint('[CRM] Separate CRM keys are disabled; PRO license required.');
     return false;
   }
 

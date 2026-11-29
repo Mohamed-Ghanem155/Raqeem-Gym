@@ -70,7 +70,8 @@ class CrmSettings {
     this.waAutoSendDailyLimit = 100,
   });
 
-  bool get isCrmUnlocked => crmLicenseKey.isNotEmpty || isTrialActive;
+  /// CRM مش عنده مفتاح مستقل — التفعيل بـ PRO فقط عبر LicensingService.
+  bool get isCrmUnlocked => false;
 
   Map<String, dynamic> toMap() {
     return {

@@ -3,7 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import 'package:gym/core/database/database_helper.dart';
-import 'package:gym/core/services/crm_license_key_validator.dart';
+import 'package:gym/features/crm/domain/entities/crm_settings.dart';
 import 'package:gym/core/services/fitness_class_service.dart';
 import 'package:gym/core/services/locker_service.dart';
 import 'package:gym/features/classes/domain/entities/fitness_class.dart';
@@ -19,12 +19,17 @@ void main() {
     await DatabaseHelper.instance.close();
   });
 
-  test('مولّد مفاتيح CRM يُنتج مفاتيح صالحة وقواعد غير صالحة تُرفض', () {
-    final valid = CrmLicenseKeyValidator.build('CRM', 'ABCD1234EFGH');
-    expect(CrmLicenseKeyValidator.isValid(valid), isTrue);
-    expect(CrmLicenseKeyValidator.isValid('CRM-AAAA-BBBB-CCCC'), isFalse);
-    expect(CrmLicenseKeyValidator.isValid('ANYTHING'), isFalse);
-    expect(CrmLicenseKeyValidator.isValid('CRM-1234-5678-9012'), isFalse);
+  test('CRM لا يُفعّل بمفتاح منفصل — PRO فقط', () {
+    final settings = CrmSettings(
+      crmLicenseKey: 'CRM-ABCD-1234-EFGH',
+      isTrialActive: true,
+      welcomeMessageTemplate: '',
+      renewalMessageTemplate: '',
+      receiptMessageTemplate: '',
+      inBodyMessageTemplate: '',
+      winBackMessageTemplate: '',
+    );
+    expect(settings.isCrmUnlocked, isFalse);
   });
 
   test('الترحيل على نسخة من قاعدة بيانات المستخدم الحقيقية ينجح', () async {

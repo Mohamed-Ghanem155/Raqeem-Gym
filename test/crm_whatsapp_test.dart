@@ -6,6 +6,7 @@ import 'package:gym/core/database/database_helper.dart';
 import 'package:gym/core/services/crm_service.dart';
 import 'package:gym/core/services/whatsapp_cloud_api_service.dart';
 import 'package:gym/core/services/gym_profile_service.dart';
+import 'package:gym/core/services/licensing_service.dart';
 import 'package:gym/injection_container.dart';
 
 /// اختبارات منطق واتساب/الأتمتة في CRM (بدون أي اتصال شبكي).
@@ -41,6 +42,15 @@ void main() {
     if (!sl.isRegistered<GymProfileService>()) {
       sl.registerLazySingleton<GymProfileService>(() => GymProfileService(database: db));
     }
+    if (!sl.isRegistered<LicensingService>()) {
+      final licensing = LicensingService(database: db);
+      licensing.licenseNotifier.value = const LicenseInfo(
+        status: LicenseStatus.active,
+        tier: LicenseTier.premium,
+        machineId: 'TEST-PRO',
+      );
+      sl.registerSingleton<LicensingService>(licensing);
+    }
     service = CrmService(database: db);
     await service.init();
   });
@@ -69,37 +79,35 @@ void main() {
     });
 
     test('مغلق حتى بعد ربط meta_cloud بدون تفعيل waAutoSendEnabled', () async {
-      await db.update('crm_settings', {
-        'waProvider': 'meta_cloud',
-        'waMetaPhoneNumberId': '123456789',
-        'waMetaAccessToken': 'token',
-        'waAutoSendEnabled': 0,
-      }, where: 'id = 1');
-      await service.loadSettings();
+      await service.updateSettings(service.settings!.copyWith(
+        waProvider: 'meta_cloud',
+        waMetaPhoneNumberId: '123456789',
+        waMetaAccessToken: 'token',
+        waAutoSendEnabled: false,
+      ));
       expect(service.isBatchSendReady, isTrue);
       expect(service.isAutoSendReady, isFalse);
     });
 
     test('جاهز بالكامل عند meta_cloud + waAutoSendEnabled', () async {
-      await db.update('crm_settings', {
-        'waProvider': 'meta_cloud',
-        'waMetaPhoneNumberId': '123456789',
-        'waMetaAccessToken': 'token',
-        'waAutoSendEnabled': 1,
-      }, where: 'id = 1');
-      await service.loadSettings();
+      await service.updateSettings(service.settings!.copyWith(
+        waProvider: 'meta_cloud',
+        waMetaPhoneNumberId: '123456789',
+        waMetaAccessToken: 'token',
+        waAutoSendEnabled: true,
+      ));
       expect(service.isBatchSendReady, isTrue);
       expect(service.isAutoSendReady, isTrue);
     });
 
     test('الحد اليومي يوقف المسح دون أي إرسال فعلي', () async {
-      await db.update('crm_settings', {
-        'waProvider': 'meta_cloud',
-        'waMetaPhoneNumberId': '123456789',
-        'waMetaAccessToken': 'token',
-        'waAutoSendEnabled': 1,
-        'waAutoSendDailyLimit': 2,
-      }, where: 'id = 1');
+      await service.updateSettings(service.settings!.copyWith(
+        waProvider: 'meta_cloud',
+        waMetaPhoneNumberId: '123456789',
+        waMetaAccessToken: 'token',
+        waAutoSendEnabled: true,
+        waAutoSendDailyLimit: 2,
+      ));
       final nowIso = DateTime.now().toIso8601String();
       for (int i = 0; i < 2; i++) {
         await db.insert('crm_message_logs', {
