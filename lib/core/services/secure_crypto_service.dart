@@ -83,4 +83,49 @@ class SecureCryptoService {
     final ciphertext = payload.sublist(_ivLength);
     return _cipher(false, await _loadOrCreateKey(), iv).process(ciphertext);
   }
+
+  static final List<int> _magic = utf8.encode('RQENC1');
+
+  /// تشفير مع رأس يحدد الجهاز المالك — يمنع استعادة نسخة من جهاز آخر.
+  Future<Uint8List> encryptWithOwner(Uint8List plain, String owner) async {
+    final headerBytes = utf8.encode(jsonEncode({'v': 1, 'owner': owner}));
+    final cipher = await encrypt(plain);
+    return Uint8List.fromList([
+      ..._magic,
+      headerBytes.length & 0xFF,
+      (headerBytes.length >> 8) & 0xFF,
+      (headerBytes.length >> 16) & 0xFF,
+      (headerBytes.length >> 24) & 0xFF,
+      ...headerBytes,
+      ...cipher,
+    ]);
+  }
+
+  Future<Uint8List> decryptWithOwner(
+      Uint8List payload, String expectedOwner) async {
+    final hasMagic = payload.length >= _magic.length &&
+        _bytesEqual(payload.sublist(0, _magic.length), _magic);
+    if (!hasMagic) return decrypt(payload); // نسخ قديمة دون رأس
+
+    var offset = _magic.length;
+    final len = payload[offset] |
+        (payload[offset + 1] << 8) |
+        (payload[offset + 2] << 16) |
+        (payload[offset + 3] << 24);
+    offset += 4;
+    final header =
+        jsonDecode(utf8.decode(payload.sublist(offset, offset + len))) as Map;
+    if (header['owner'] != expectedOwner) {
+      throw StateError('هذه النسخة الاحتياطية مخصصة لجهاز آخر — لا يمكن استعادتها هنا.');
+    }
+    return decrypt(payload.sublist(offset + len));
+  }
+
+  static bool _bytesEqual(List<int> a, List<int> b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
 }
