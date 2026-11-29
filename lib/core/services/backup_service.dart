@@ -6,14 +6,20 @@ import 'package:path_provider/path_provider.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import '../database/database_helper.dart';
 import 'audit_log_service.dart';
+import 'secure_crypto_service.dart';
 
 class BackupService {
   static const String backupDirName = 'gym_backups';
   static const int defaultKeepCount = 14;
 
   final Database? database;
+  final SecureCryptoService _crypto;
 
-  BackupService({this.database});
+  BackupService({this.database, SecureCryptoService? crypto})
+      : _crypto = crypto ?? SecureCryptoService();
+
+  /// Numeric suffix used for encrypted backups.
+  static const String encryptedSuffix = '.enc';
 
   /// Gets the dedicated folder where automatic and local backups are stored
   Future<Directory> getBackupsDirectory() async {
@@ -37,6 +43,28 @@ class BackupService {
     if (override != null) return File(override);
     final docsDir = await getApplicationDocumentsDirectory();
     return File(p.join(docsDir.path, DatabaseHelper.dbFileName));
+  }
+
+  /// Creates a snapshot then replaces the plain file with AES-256-GCM ciphertext.
+  Future<String> _encryptSnapshot(String plainPath) async {
+    final plain = File(plainPath);
+    final bytes = await plain.readAsBytes();
+    final encrypted = await _crypto.encrypt(Uint8List.fromList(bytes));
+    final encryptedPath = '$plainPath$encryptedSuffix';
+    await File(encryptedPath).writeAsBytes(encrypted, flush: true);
+    await plain.delete();
+    return encryptedPath;
+  }
+
+  /// Returns a temporary plain file for reading an encrypted backup.
+  /// Caller must delete it when finished.
+  Future<String> _materializeForRead(String path) async {
+    if (!path.endsWith(encryptedSuffix)) return path;
+    final bytes = await File(path).readAsBytes();
+    final plain = await _crypto.decrypt(Uint8List.fromList(bytes));
+    final tempPath = '$path${DatabaseHelper.pendingRestoreSuffix}.plain';
+    await File(tempPath).writeAsBytes(plain, flush: true);
+    return tempPath;
   }
 
   /// Performs an automated daily backup on startup or schedule.
@@ -67,12 +95,13 @@ class BackupService {
       final backupFilePath = p.join(backupDir.path, backupFileName);
 
       await _createConsistentSnapshot(backupFilePath);
-      debugPrint('[BackupService] Auto-backup created successfully: $backupFilePath');
+      final encryptedPath = await _encryptSnapshot(backupFilePath);
+      debugPrint('[BackupService] Auto-backup encrypted successfully: $encryptedPath');
 
       // Rotate backups to keep only the newest ones
       await cleanOldBackups(keepCount: defaultKeepCount);
 
-      return backupFilePath;
+      return encryptedPath;
     } catch (e, stack) {
       debugPrint('[BackupService] Error during auto-backup: $e\n$stack');
       return null;
@@ -99,14 +128,15 @@ class BackupService {
     final backupFilePath = p.join(dirPath, backupFileName);
 
     await _createConsistentSnapshot(backupFilePath);
-    debugPrint('[BackupService] Manual backup saved: $backupFilePath');
+    final encryptedPath = await _encryptSnapshot(backupFilePath);
+    debugPrint('[BackupService] Manual backup encrypted: $encryptedPath');
 
     // If saved to default backup directory, clean old
     if (targetDirectory == null) {
       await cleanOldBackups(keepCount: defaultKeepCount);
     }
 
-    return backupFilePath;
+    return encryptedPath;
   }
 
   /// Creates a consistent snapshot (VACUUM INTO) with a plain file copy fallback.
@@ -140,7 +170,7 @@ class BackupService {
       final entities = backupDir.listSync();
       final files = entities
           .whereType<File>()
-          .where((f) => f.path.endsWith('.db'))
+          .where((f) => f.path.endsWith('.db$encryptedSuffix'))
           .toList();
 
       files.sort((a, b) => creationTimeOf(b).compareTo(creationTimeOf(a)));
@@ -214,10 +244,11 @@ class BackupService {
       throw Exception('ملف النسخة الاحتياطية فارغ.');
     }
 
+    final readPath = await _materializeForRead(backupFilePath);
     Database? checkDb;
     try {
       checkDb = await databaseFactory.openDatabase(
-        backupFilePath,
+        readPath,
         options: OpenDatabaseOptions(readOnly: true, singleInstance: false),
       );
 
@@ -241,6 +272,11 @@ class BackupService {
       try {
         await checkDb?.close();
       } catch (_) {}
+      if (readPath != backupFilePath) {
+        try {
+          await File(readPath).delete();
+        } catch (_) {}
+      }
     }
   }
 
@@ -259,7 +295,16 @@ class BackupService {
     }
 
     final pendingPath = '${dbFile.path}${DatabaseHelper.pendingRestoreSuffix}';
-    await File(backupFilePath).copy(pendingPath);
+    final readPath = await _materializeForRead(backupFilePath);
+    try {
+      await File(readPath).copy(pendingPath);
+    } finally {
+      if (readPath != backupFilePath) {
+        try {
+          await File(readPath).delete();
+        } catch (_) {}
+      }
+    }
 
     try {
       final db = database ?? await DatabaseHelper.instance.database;

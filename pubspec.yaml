@@ -66,6 +66,8 @@ dependencies:
   mobile_scanner: ^7.5.0
   serial_port_win32: ^2.3.0
   flutter_bluetooth_serial_plus: ^0.5.7
+  flutter_secure_storage: ^10.3.4
+  pointycastle: 4.0.0
 dev_dependencies:
   flutter_test:
     sdk: flutter
