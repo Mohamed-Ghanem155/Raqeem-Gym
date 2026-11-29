@@ -21,9 +21,14 @@ class AttendanceRepositoryImpl implements AttendanceRepository {
   }
 
   @override
-  Future<Either<Failure, String>> registerAttendance(String identifier, {bool force = false}) async {
+  Future<Either<Failure, String>> registerAttendance(String identifier,
+      {bool force = false, bool allowInactive = false}) async {
     try {
-      final message = await localDataSource.registerAttendance(identifier, force: force);
+      final message = await localDataSource.registerAttendance(
+        identifier,
+        force: force,
+        allowInactive: allowInactive,
+      );
       return Right(message);
     } on core.DatabaseException catch (e) {
       return Left(DatabaseFailure(e.message));

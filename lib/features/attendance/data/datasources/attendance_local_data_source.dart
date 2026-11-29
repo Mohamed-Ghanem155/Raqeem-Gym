@@ -7,7 +7,8 @@ import 'package:intl/intl.dart';
 
 abstract class AttendanceLocalDataSource {
   Future<List<AttendanceModel>> getTodayAttendance();
-  Future<String> registerAttendance(String identifier, {bool force = false});
+  Future<String> registerAttendance(String identifier,
+      {bool force = false, bool allowInactive = false});
   Future<void> deleteAttendance(int id);
 }
 
@@ -47,7 +48,8 @@ class AttendanceLocalDataSourceImpl implements AttendanceLocalDataSource {
   }
 
   @override
-  Future<String> registerAttendance(String identifier, {bool force = false}) async {
+  Future<String> registerAttendance(String identifier,
+      {bool force = false, bool allowInactive = false}) async {
     try {
       final clean = identifier.trim();
       if (clean.isEmpty) {
@@ -117,6 +119,21 @@ class AttendanceLocalDataSourceImpl implements AttendanceLocalDataSource {
         throw core.DatabaseException(
           'العضو "$memberName" مسجل حضوره اليوم بالفعل في $prevTime',
         );
+      }
+
+      // منع فعلي قبل أي كتابة — التحذير وحده كان بيفوت تسريب الدخول.
+      if (!allowInactive) {
+        if (memberStatus == 'مجمد') {
+          throw core.DatabaseException(
+            'اشتراك "$memberName" مجمَّد — لا يمكن تسجيل حضوره. ألغِ التجميد من ملف العضو أولاً.',
+          );
+        }
+        if (memberStatus == 'منتهي' ||
+            (endDate.isNotEmpty && endDate.compareTo(date) < 0)) {
+          throw core.DatabaseException(
+            'اشتراك "$memberName" منتهي ($endDate) — جدّده قبل تسجيل الحضور.',
+          );
+        }
       }
 
       final branchId =

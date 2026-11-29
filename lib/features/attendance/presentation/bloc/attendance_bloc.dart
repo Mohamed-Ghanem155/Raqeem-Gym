@@ -33,7 +33,11 @@ class AttendanceBloc extends Bloc<AttendanceEvent, AttendanceState> {
   Future<void> _onRegisterAttendance(RegisterAttendanceEvent event, Emitter<AttendanceState> emit) async {
     final currentState = state;
     emit(AttendanceLoading());
-    final failureOrMsg = await registerAttendance(event.identifier, force: event.force);
+    final failureOrMsg = await registerAttendance(
+      event.identifier,
+      force: event.force,
+      allowInactive: event.allowInactive,
+    );
     
     failureOrMsg.fold(
       (failure) {

@@ -9,7 +9,12 @@ class RegisterAttendance implements UseCase<String, String> {
   RegisterAttendance(this.repository);
 
   @override
-  Future<Either<Failure, String>> call(String identifier, {bool force = false}) async {
-    return await repository.registerAttendance(identifier, force: force);
+  Future<Either<Failure, String>> call(String identifier,
+      {bool force = false, bool allowInactive = false}) async {
+    return await repository.registerAttendance(
+      identifier,
+      force: force,
+      allowInactive: allowInactive,
+    );
   }
 }
