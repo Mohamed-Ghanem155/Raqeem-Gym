@@ -217,6 +217,7 @@ class DatabaseHelper {
     await _ensureAppSettingsTable(db);
     await _ensureAuditLogTable(db);
     await _ensureLoginAttemptsTable(db);
+    await _ensurePrintQueueTable(db);
     await _ensurePosTables(db);
     await _ensureUsersTable(db);
     await _ensureMeasurementsTable(db);
@@ -226,6 +227,19 @@ class DatabaseHelper {
     await _ensureCrmTables(db);
     await _ensureGymBranchesAndHalls(db);
     await _ensureErpTables(db);
+  }
+
+  Future<void> _ensurePrintQueueTable(Database db) async {
+    await db.execute('''
+CREATE TABLE IF NOT EXISTS print_queue (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  jobName TEXT NOT NULL,
+  linesJson TEXT NOT NULL,
+  kickDrawer INTEGER NOT NULL DEFAULT 0,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  createdAt TEXT NOT NULL
+)
+''');
   }
 
   /// يطبّق نسخة استعادة معلّقة (إن وُجدت) على ملف قاعدة البيانات قبل فتحه.

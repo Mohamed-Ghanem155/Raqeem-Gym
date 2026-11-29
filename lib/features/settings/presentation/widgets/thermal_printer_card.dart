@@ -26,6 +26,8 @@ class _ThermalPrinterCardState extends State<ThermalPrinterCard> {
   bool _autoCut = true;
   bool _loading = true;
   bool _testing = false;
+  final TextEditingController _networkCtrl = TextEditingController();
+  int _pending = 0;
 
   @override
   void initState() {
@@ -40,6 +42,8 @@ class _ThermalPrinterCardState extends State<ThermalPrinterCard> {
     final port = await _service.drawerPort();
     final paper = await _service.paperWidth();
     final cut = await _service.autoCutEnabled();
+    final network = await _service.networkPrinter();
+    final pending = await _service.pendingPrintCount();
     if (!mounted) return;
     setState(() {
       _printers = printers;
@@ -47,8 +51,16 @@ class _ThermalPrinterCardState extends State<ThermalPrinterCard> {
       _drawerPort = port;
       _paperWidth = paper;
       _autoCut = cut;
+      _networkCtrl.text = network;
+      _pending = pending;
       _loading = false;
     });
+  }
+
+  @override
+  void dispose() {
+    _networkCtrl.dispose();
+    super.dispose();
   }
 
   void _snack(String message, {bool error = false}) {
@@ -153,6 +165,41 @@ class _ThermalPrinterCardState extends State<ThermalPrinterCard> {
                   if (!mounted) return;
                   setState(() => _selected = value);
                 },
+              ),
+            ],
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _networkCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'طابعة شبكة (host:9100) — فارغ = طابعة USB/ويندوز',
+                      prefixIcon: Icon(Icons.network_check),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                ElevatedButton(
+                  onPressed: () async {
+                    await _service.setNetworkPrinter(_networkCtrl.text);
+                    _snack('تم حفظ إعداد الطابعة الشبكية');
+                  },
+                  child: const Text('حفظ'),
+                ),
+              ],
+            ),
+            if (_pending > 0) ...[
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
+                onPressed: () async {
+                  final done = await _service.retryPendingJobs();
+                  if (!mounted) return;
+                  await _load();
+                  _snack('تمت إعادة طباعة $done من $_pending مهمة معلّقة');
+                },
+                icon: const Icon(Icons.replay),
+                label: Text('إعادة طباعة المعلّق ($_pending)'),
               ),
             ],
             const SizedBox(height: 14),

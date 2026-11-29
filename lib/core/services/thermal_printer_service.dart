@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:ffi';
 import 'dart:io';
 
@@ -34,10 +35,12 @@ class ThermalPrinterService {
   static const _drawerPortKey = 'thermal_drawer_port';
   static const _autoCutKey = 'thermal_auto_cut';
   static const _paperKey = 'thermal_paper_mm';
+  static const _networkKey = 'thermal_network_printer';
 
   /// أسماء طابعات الإيصالات الشائعة — المطابقة غير حساسة للحالة.
   static final RegExp thermalNamePattern = RegExp(
-    r'xprinter|xp[\s_\-]?(58|76|80|110)|thermal|receipt|pos|80\s?mm|58\s?mm',
+    r'xprinter|xp[\s_\-]?(58|76|80|110)|epson\s?tm|star\s?tsp|bixolon|'
+    r'pos[\s_\-]?80|80\s?mm|58\s?mm|thermal',
     caseSensitive: false,
   );
 
@@ -131,6 +134,54 @@ class ThermalPrinterService {
 
   Future<void> setPaperWidth(int mm) => _write(_paperKey, mm == 58 ? '58' : '80');
 
+  /// عنوان طابعة الشبكة بصيغة `host:port` (عادةً 9100). فارغ = طابعة محلية.
+  Future<String> networkPrinter() async => (await _read(_networkKey))?.trim() ?? '';
+
+  Future<void> setNetworkPrinter(String target) =>
+      _write(_networkKey, target.trim());
+
+  static List<int> escPosFromLines(
+    List<String> lines, {
+    required bool cutPaper,
+    required bool kickDrawer,
+    int drawerPort = 1,
+  }) {
+    final bytes = <int>[0x1B, 0x40]; // ESC @
+    for (final line in lines) {
+      bytes.addAll(utf8.encode(line));
+      bytes.addAll([0x0D, 0x0A]); // CR LF
+    }
+    bytes.addAll(
+      trailingCommands(
+        cutPaper: cutPaper,
+        kickDrawer: kickDrawer,
+        drawerPort: drawerPort,
+      ),
+    );
+    return bytes;
+  }
+
+  Future<bool> _writeTcpRaw(String target, List<int> bytes) async {
+    final parts = target.split(':');
+    if (parts.length != 2) return false;
+    final port = int.tryParse(parts[1]);
+    if (port == null || port <= 0 || port > 65535) return false;
+    try {
+      final socket = await Socket.connect(
+        parts[0],
+        port,
+        timeout: const Duration(seconds: 5),
+      );
+      socket.add(bytes);
+      await socket.flush();
+      await socket.close();
+      return true;
+    } catch (e) {
+      debugPrint('[ThermalPrinter] TCP raw write failed: $e');
+      return false;
+    }
+  }
+
   /// أوامر خام تُرسل بعد الطباعة: تغذية + قص (اختياري) + فتح الدرج (اختياري).
   static List<int> trailingCommands({
     required bool kickDrawer,
@@ -155,13 +206,33 @@ class ThermalPrinterService {
     required List<String> lines,
     bool kickDrawer = true,
     double fontSize = 9,
+    bool enqueueOnFailure = true,
   }) async {
+    final network = await networkPrinter();
+    final width = await paperWidth();
+    final shouldCut = await autoCutEnabled() && width >= 80;
+    final drawer = await drawerPort();
+    if (network.isNotEmpty) {
+      final ok = await _writeTcpRaw(
+        network,
+        escPosFromLines(
+          lines,
+          cutPaper: shouldCut,
+          kickDrawer: kickDrawer,
+          drawerPort: drawer,
+        ),
+      );
+      if (!ok && enqueueOnFailure) {
+        await enqueueJob(jobName, lines, kickDrawer: kickDrawer);
+      }
+      return ok;
+    }
+
     final printer = await detectPrinter();
     if (printer == null || isVirtualPrinterName(printer.name)) {
       throw const NoPrinterConnectedException();
     }
 
-    final width = await paperWidth();
     final bytes = await ReceiptPdfService.instance.buildLinesPdf(
       lines: lines,
       fontSize: fontSize,
@@ -191,16 +262,29 @@ class ThermalPrinterService {
         printer.name,
         trailingCommands(
           kickDrawer: kickDrawer,
-          cutPaper: await autoCutEnabled() && width >= 80,
-          drawerPort: await drawerPort(),
+          cutPaper: shouldCut,
+          drawerPort: drawer,
         ),
       );
+    } else if (enqueueOnFailure) {
+      await enqueueJob(jobName, lines, kickDrawer: kickDrawer);
     }
     return printed;
   }
 
   /// فتح درج الكاشير عبر الطابعة (بدون طباعة).
   Future<bool> openDrawer() async {
+    final network = await networkPrinter();
+    if (network.isNotEmpty) {
+      return _writeTcpRaw(
+        network,
+        trailingCommands(
+          kickDrawer: true,
+          cutPaper: false,
+          drawerPort: await drawerPort(),
+        ),
+      );
+    }
     final printer = await detectPrinter();
     if (printer == null || isVirtualPrinterName(printer.name)) {
       throw const NoPrinterConnectedException();
@@ -247,6 +331,65 @@ class ThermalPrinterService {
         jobName: jobName,
       );
     }
+  }
+
+  /// حفظ مهمة طباعة فاشلة لإعادة محاولتها لاحقًا.
+  Future<void> enqueueJob(
+    String jobName,
+    List<String> lines, {
+    bool kickDrawer = false,
+  }) async {
+    await _db.insert('print_queue', {
+      'jobName': jobName,
+      'linesJson': jsonEncode(lines),
+      'kickDrawer': kickDrawer ? 1 : 0,
+      'attempts': 0,
+      'createdAt': DateTime.now().toIso8601String(),
+    });
+  }
+
+  Future<int> pendingPrintCount() async {
+    final row = await _db.rawQuery(
+      'SELECT COUNT(*) as c FROM print_queue',
+    );
+    return (row.first['c'] as num?)?.toInt() ?? 0;
+  }
+
+  /// إعادة محاولة كل المهمات المعلّقة؛ يُحذف ما نجح فقط.
+  Future<int> retryPendingJobs() async {
+    final rows = await _db.query('print_queue', orderBy: 'id ASC');
+    var done = 0;
+    for (final row in rows) {
+      try {
+        final lines = (jsonDecode(row['linesJson'] as String) as List)
+            .map((e) => e.toString())
+            .toList();
+        final ok = await printReceipt(
+          jobName: row['jobName'] as String,
+          lines: lines,
+          kickDrawer: (row['kickDrawer'] as int?) == 1,
+          enqueueOnFailure: false,
+        );
+        if (ok) {
+          await _db.delete(
+            'print_queue',
+            where: 'id = ?',
+            whereArgs: [row['id']],
+          );
+          done++;
+        } else {
+          await _db.update(
+            'print_queue',
+            {
+              'attempts': ((row['attempts'] as int?) ?? 0) + 1,
+            },
+            where: 'id = ?',
+            whereArgs: [row['id']],
+          );
+        }
+      } catch (_) {}
+    }
+    return done;
   }
 
   /// إرسال بايتات ESC/POS خام إلى Spooler ويندوز عبر win32 FFI.

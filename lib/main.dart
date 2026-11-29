@@ -66,6 +66,7 @@ Future<void> initializeApp() async {
   // كشف الطابعة الحرارية تلقائيًا — فشل صامت لو مفيش طابعة متصلة.
   try {
     await di.sl<ThermalPrinterService>().detectPrinter();
+    await di.sl<ThermalPrinterService>().retryPendingJobs();
   } catch (_) {}
 
   // Auto-update expired subscriptions and start periodic background check
