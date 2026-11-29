@@ -5,6 +5,8 @@ import 'core/network/dio_client.dart';
 import 'core/services/branch_scope_service.dart';
 import 'core/services/external_scanner_service.dart';
 import 'core/services/permission_service.dart';
+import 'core/services/secure_settings_service.dart';
+import 'core/services/secure_crypto_service.dart';
 
 // Members Imports
 import 'features/members/data/datasources/members_local_data_source.dart';
@@ -141,7 +143,12 @@ Future<void> init() async {
   );
 
   // Register BackupService
-  sl.registerLazySingleton<BackupService>(() => BackupService(database: sl()));
+  sl.registerLazySingleton<SecureSettingsService>(() => SecureSettingsService());
+  sl.registerLazySingleton<SecureCryptoService>(() => SecureCryptoService());
+  sl.registerLazySingleton<BackupService>(() => BackupService(
+        database: sl(),
+        crypto: sl<SecureCryptoService>(),
+      ));
 
   // Register UsbBackupService (نسخ احتياطي بنقرة واحدة على فلاشة USB)
   sl.registerLazySingleton<UsbBackupService>(() => UsbBackupService());

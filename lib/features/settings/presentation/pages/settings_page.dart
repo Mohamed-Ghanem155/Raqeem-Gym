@@ -6,6 +6,7 @@ import 'package:intl/intl.dart';
 import '../../../../core/widgets/custom_header_widget.dart';
 import '../../../../core/widgets/custom_card_widget.dart';
 import '../../../../core/services/backup_service.dart';
+import '../../../../core/services/secure_crypto_service.dart';
 import '../../../../core/services/usb_backup_service.dart';
 import '../../../../core/services/audio_feedback_service.dart';
 import '../../../../core/services/gym_profile_service.dart';
@@ -167,6 +168,81 @@ class _SettingsPageState extends State<SettingsPage> {
       }
     } finally {
       if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
+  Future<void> _showEncryptionKey() async {
+    try {
+      final key = await di.sl<SecureCryptoService>().exportKeyBase64();
+      if (!mounted) return;
+      showDialog(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('مفتاح تشفير النسخ الاحتياطية'),
+          content: SelectableText(
+            key,
+            style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('إغلاق'),
+            ),
+          ],
+        ),
+      );
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('تعذر قراءة المفتاح: $e')),
+        );
+      }
+    }
+  }
+
+  Future<void> _importEncryptionKey() async {
+    final controller = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('استيراد مفتاح التشفير'),
+        content: TextField(
+          controller: controller,
+          maxLines: 3,
+          decoration: const InputDecoration(
+            labelText: 'الصق المفتاح (Base64)',
+            hintText: 'مفتاح 32 بايت من جهاز سابق',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('إلغاء'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('استيراد'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || controller.text.trim().isEmpty) return;
+    try {
+      await di.sl<SecureCryptoService>().importKeyBase64(controller.text);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('تم استيراد المفتاح — النسخ القادمة ستستخدمه ✅'),
+            backgroundColor: Colors.green,
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('مفتاح غير صالح: $e'), backgroundColor: Colors.red),
+        );
+      }
     }
   }
 
@@ -1275,6 +1351,34 @@ class _SettingsPageState extends State<SettingsPage> {
                       trailing: ElevatedButton(
                         onPressed: _isLoading ? null : _createQuickBackup,
                         child: const Text('نسخ الآن'),
+                      ),
+                    ),
+                    ListTile(
+                      leading: CircleAvatar(
+                        backgroundColor: Colors.indigo.withValues(alpha: 0.1),
+                        child: const Icon(Icons.key_rounded, color: Colors.indigo),
+                      ),
+                      title: const Text(
+                        'مفتاح تشفير النسخ الاحتياطية',
+                        style: TextStyle(fontWeight: FontWeight.bold),
+                      ),
+                      subtitle: const Text(
+                        'انسخ المفتاح أو استورده عند نقل النسخة لجهاز آخر — النسخ مش هتتفك بدونه',
+                      ),
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          IconButton(
+                            tooltip: 'عرض/نسخ المفتاح',
+                            icon: const Icon(Icons.visibility_outlined),
+                            onPressed: _showEncryptionKey,
+                          ),
+                          IconButton(
+                            tooltip: 'استيراد مفتاح',
+                            icon: const Icon(Icons.file_upload_outlined),
+                            onPressed: _importEncryptionKey,
+                          ),
+                        ],
                       ),
                     ),
                     const Divider(),

@@ -9,6 +9,7 @@ import 'whatsapp_cloud_api_service.dart';
 import '../../injection_container.dart';
 import 'gym_profile_service.dart';
 import 'licensing_service.dart';
+import 'secure_settings_service.dart';
 import 'package:gym/core/utils/external_launcher.dart';
 
 /// عنصر تذكير جاهز للتجهيز اليدوي — وضع wa.me المجاني.
@@ -41,6 +42,7 @@ class ManualReminderItem {
 
 class CrmService {
   final Database _db;
+  final SecureSettingsService _secure;
 
   final ValueNotifier<CrmSettings?> settingsNotifier = ValueNotifier<CrmSettings?>(null);
   final ValueNotifier<String> gatewayStatusNotifier = ValueNotifier<String>('disconnected'); // 'disconnected', 'pairing_ready', 'connected'
@@ -64,7 +66,9 @@ class CrmService {
     return settings?.isCrmUnlocked ?? false;
   }
 
-  CrmService({required Database database}) : _db = database;
+  CrmService({required Database database, SecureSettingsService? secureSettings})
+      : _db = database,
+        _secure = secureSettings ?? SecureSettingsService();
 
   Future<void> init() async {
     await loadSettings();
@@ -75,6 +79,20 @@ class CrmService {
       final rows = await _db.query('crm_settings', where: 'id = 1');
       if (rows.isNotEmpty) {
         var s = CrmSettings.fromMap(rows.first);
+
+        // التوكن الحساس يُقرأ من مخزن الأسرار، مع ترحيل أي قيمة قديمة من DB.
+        final legacyToken = s.waMetaAccessToken;
+        final secureToken = await _secure.readWaToken();
+        if (secureToken != null && secureToken.isNotEmpty) {
+          s = s.copyWith(waMetaAccessToken: secureToken);
+        } else if (legacyToken.isNotEmpty) {
+          await _secure.writeWaToken(legacyToken);
+          await _db.update(
+            'crm_settings',
+            {'waMetaAccessToken': ''},
+            where: 'id = 1',
+          );
+        }
 
         // Check if trial has expired (15 days)
         if (s.isTrialActive && s.trialStartedAt != null && s.crmLicenseKey.isEmpty) {
@@ -108,7 +126,16 @@ class CrmService {
   }
 
   Future<void> updateSettings(CrmSettings newSettings) async {
-    await _db.update('crm_settings', newSettings.toMap(), where: 'id = 1');
+    final token = newSettings.waMetaAccessToken.trim();
+    if (token.isNotEmpty) {
+      await _secure.writeWaToken(token);
+    } else {
+      await _secure.clearWaToken();
+    }
+
+    // لا نكتب التوكن في قاعدة البيانات أبدًا.
+    final stored = newSettings.copyWith(waMetaAccessToken: '');
+    await _db.update('crm_settings', stored.toMap(), where: 'id = 1');
     settingsNotifier.value = newSettings;
   }
 

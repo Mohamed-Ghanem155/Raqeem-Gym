@@ -41,6 +41,21 @@ class SecureCryptoService {
     return key;
   }
 
+  /// تصدير المفتاح لنسخ احتياطية على جهاز آخر (احفظه في مكان آمن).
+  Future<String> exportKeyBase64() async {
+    return base64.encode(await _loadOrCreateKey());
+  }
+
+  /// استيراد مفتاح محفوظ من جهاز سابق — لازم يكون 32 بايت بالضبط.
+  Future<void> importKeyBase64(String encoded) async {
+    final decoded = base64.decode(encoded.trim());
+    if (decoded.length != _keyLength) {
+      throw ArgumentError('مفتاح التشفير يجب أن يكون 32 بايت');
+    }
+    await _storage.write(key: _keyStorageKey, value: base64.encode(decoded));
+    _inMemoryFallbackKey = Uint8List.fromList(decoded);
+  }
+
   GCMBlockCipher _cipher(bool encrypting, Uint8List key, Uint8List iv) {
     final cipher = GCMBlockCipher(AESEngine());
     cipher.init(
