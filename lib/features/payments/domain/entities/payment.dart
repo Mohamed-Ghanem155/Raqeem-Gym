@@ -7,7 +7,7 @@ class Payment extends Equatable {
   final double amount;
   final String date;
   final String type; // 'إيراد' (Income) or 'مصروف' (Expense)
-  final String paymentMethod; // نقدي / فيزا / انستاباي / محفظة
+  final String paymentMethod; // نقدي / انستاباي / محفظة
 
   const Payment({
     this.id,

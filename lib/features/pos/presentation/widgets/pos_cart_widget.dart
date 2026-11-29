@@ -368,8 +368,6 @@ class _PosCartWidgetState extends State<PosCartWidget> {
             children: [
               _buildPaymentChip('نقدي', Icons.payments_outlined),
               const SizedBox(width: 6),
-              _buildPaymentChip('فيزا', Icons.credit_card_rounded),
-              const SizedBox(width: 6),
               _buildPaymentChip('محفظة', Icons.account_balance_wallet_outlined),
             ],
           ),

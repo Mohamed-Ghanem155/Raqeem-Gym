@@ -6,6 +6,31 @@ on:
   workflow_dispatch:
 
 jobs:
+  verify-windows:
+    name: Analyze, Test & Build Windows
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          cache: true
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Analyze
+        run: flutter analyze
+
+      - name: Unit tests
+        run: flutter test
+
+      - name: Build Windows (Debug)
+        run: flutter build windows --debug
+
   build-ios:
     name: Build iOS App (.ipa)
     runs-on: macos-15

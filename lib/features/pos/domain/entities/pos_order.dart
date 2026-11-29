@@ -10,7 +10,7 @@ class PosOrder extends Equatable {
   final double totalCost;
   final double discount;
   final double paidAmount;
-  final String paymentMethod; // 'نقدي', 'فيزا', 'محفظة'
+  final String paymentMethod; // 'نقدي', 'انستاباي', 'محفظة'
   final String date;
   final String time;
   final String? notes;

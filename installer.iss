@@ -3,8 +3,8 @@
 #define MyAppVersion "1.0.0"
 #define MyAppPublisher "MG-Raqeem"
 #define MyAppExeName "gym.exe"
-#define MySourceDir "G:\gym\build\windows\x64\runner\Release"
-#define MyOutputDir "G:\gym\dist"
+#define MySourceDir "..\build\windows\x64\runner\Release"
+#define MyOutputDir "..\dist"
 
 [Setup]
 AppId={{E6F7A250-93D4-4BC3-8FA9-8E99B35FE9B1}
@@ -16,7 +16,7 @@ DefaultGroupName={#MyAppName}
 AllowNoIcons=yes
 OutputDir={#MyOutputDir}
 OutputBaseFilename=RaqeemGym_Setup_v1.0
-SetupIconFile=G:\gym\windows\runner\resources\app_icon.ico
+SetupIconFile=..\windows\runner\resources\app_icon.ico
 Compression=lzma2/ultra64
 SolidCompression=yes
 WizardStyle=modern

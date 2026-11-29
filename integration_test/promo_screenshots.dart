@@ -72,7 +72,9 @@ void main() {
 
   testWidgets('جولة تصوير كل شاشات التطبيق للإعلان', (tester) async {
     // نسخة مؤقتة من قاعدة البيانات — لا نلمس بيانات المستخدم الحقيقية.
-    final src = File(r'C:\Users\Kam Store\Documents\gym_database.db');
+    final srcPath = Platform.environment['GYM_DB_SOURCE'];
+    if (srcPath == null || srcPath.isEmpty) return;
+    final src = File(srcPath);
     expect(src.existsSync(), isTrue, reason: 'قاعدة بيانات المستخدم غير موجودة');
     final tempDir = Directory.systemTemp.createTempSync('gym_promo_');
     final dst = File('${tempDir.path}${Platform.pathSeparator}gym_database.db');

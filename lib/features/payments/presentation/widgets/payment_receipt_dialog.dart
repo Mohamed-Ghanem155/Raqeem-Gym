@@ -49,7 +49,7 @@ class _PaymentReceiptDialogState extends State<PaymentReceiptDialog> {
     _loadPaymentMethod();
   }
 
-  /// جلب طريقة الدفع الفعلية من قاعدة البيانات (نقدي/فيزا/محفظة...) بدل تثبيت «نقدي».
+  /// جلب طريقة الدفع الفعلية من قاعدة البيانات (نقدي/انستاباي/محفظة...) بدل تثبيت «نقدي».
   Future<void> _loadPaymentMethod() async {
     final id = widget.payment.id;
     if (id == null) return;

@@ -1,7 +1,6 @@
 import 'package:get_it/get_it.dart';
 import 'package:sqflite/sqflite.dart';
 import 'core/database/database_helper.dart';
-import 'core/network/dio_client.dart';
 import 'core/services/branch_scope_service.dart';
 import 'core/services/external_scanner_service.dart';
 import 'core/services/permission_service.dart';
@@ -121,8 +120,6 @@ import 'core/services/thermal_printer_service.dart';
 final sl = GetIt.instance;
 
 Future<void> init() async {
-  sl.registerLazySingleton<DioClient>(() => DioClient());
-  
   final database = await DatabaseHelper.instance.database;
   sl.registerLazySingleton<Database>(() => database);
   sl.registerLazySingleton<DatabaseHelper>(() => DatabaseHelper.instance);

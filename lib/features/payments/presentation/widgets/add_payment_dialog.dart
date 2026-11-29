@@ -22,7 +22,7 @@ class _AddPaymentDialogState extends State<AddPaymentDialog> {
   
   String _type = 'إيراد';
   String _paymentMethod = 'نقدي';
-  static const _paymentMethods = ['نقدي', 'فيزا', 'انستاباي', 'محفظة'];
+  static const _paymentMethods = ['نقدي', 'انستاباي', 'محفظة'];
 
   @override
   void dispose() {

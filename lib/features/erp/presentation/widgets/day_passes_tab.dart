@@ -20,7 +20,7 @@ String _s(Map<String, dynamic> row, String key, [String? alt]) {
 double _d(Map<String, dynamic> row, String key, [String? alt]) =>
     double.tryParse(_s(row, key, alt)) ?? 0.0;
 
-const _paymentMethods = <String>['نقدي', 'فيزا', 'انستاباي', 'محفظة'];
+const _paymentMethods = <String>['نقدي', 'انستاباي', 'محفظة'];
 
 Widget _info(IconData icon, String label, String value) {
   return Padding(

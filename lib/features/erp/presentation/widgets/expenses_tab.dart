@@ -22,7 +22,7 @@ double _d(Map<String, dynamic> row, String key, [String? alt]) =>
 
 int _id(dynamic value) => value is int ? value : int.tryParse(value?.toString() ?? '') ?? 0;
 
-const _paymentMethods = <String>['نقدي', 'فيزا', 'انستاباي', 'محفظة'];
+const _paymentMethods = <String>['نقدي', 'انستاباي', 'محفظة'];
 const _manual = '__manual__';
 const _none = '__none__';
 

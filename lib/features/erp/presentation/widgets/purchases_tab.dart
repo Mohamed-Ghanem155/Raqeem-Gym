@@ -22,7 +22,7 @@ double _d(Map<String, dynamic> row, String key, [String? alt]) =>
 
 int _id(dynamic value) => value is int ? value : int.tryParse(value?.toString() ?? '') ?? 0;
 
-const _paymentMethods = <String>['نقدي', 'فيزا', 'انستاباي', 'محفظة'];
+const _paymentMethods = <String>['نقدي', 'انستاباي', 'محفظة'];
 
 /// تحويل أسطر نصية بصيغة `الاسم|الكمية|التكلفة` إلى قائمة أصناف المشترى.
 List<Map<String, dynamic>>? _parseItems(String text, void Function(String) onError) {

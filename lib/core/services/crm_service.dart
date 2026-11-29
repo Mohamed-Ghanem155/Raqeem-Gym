@@ -44,8 +44,7 @@ class CrmService {
   final SecureSettingsService _secure;
 
   final ValueNotifier<CrmSettings?> settingsNotifier = ValueNotifier<CrmSettings?>(null);
-  final ValueNotifier<String> gatewayStatusNotifier = ValueNotifier<String>('disconnected'); // 'disconnected', 'pairing_ready', 'connected'
-  final ValueNotifier<String?> pairingQrDataNotifier = ValueNotifier<String?>(null);
+  final ValueNotifier<String> gatewayStatusNotifier = ValueNotifier<String>('disconnected'); // 'disconnected', 'connected'
 
   Timer? _autoSendTimer;
   Timer? _autoSendInitialTimer;
@@ -144,18 +143,16 @@ class CrmService {
   }
 
   // Direct WhatsApp Connection & Gateway
-  void startQrPairing() {
-    gatewayStatusNotifier.value = 'pairing_ready';
-  }
-
   Future<void> connectWhatsAppNumber(String phoneNumber) async {
     gatewayStatusNotifier.value = 'connected';
-    pairingQrDataNotifier.value = null;
 
     final gymPhone = sl<GymProfileService>().profile.phone;
     final targetPhone = phoneNumber.trim().isNotEmpty
         ? phoneNumber.trim()
-        : (gymPhone.isNotEmpty ? gymPhone : '01000000000');
+        : gymPhone.trim();
+    if (targetPhone.isEmpty) {
+      throw Exception('أدخل رقم واتساب صحيح من إعدادات المتجر أولاً');
+    }
 
     final updated = settingsNotifier.value?.copyWith(
       whatsappConnected: true,
@@ -164,10 +161,6 @@ class CrmService {
     if (updated != null) {
       await updateSettings(updated);
     }
-  }
-
-  Future<void> confirmPairingSuccess({required String phoneNumber}) async {
-    await connectWhatsAppNumber(phoneNumber);
   }
 
   /// هل إعداد WhatsApp Cloud API مكتمل وجاهز للإرسال الحقيقي؟
@@ -256,7 +249,6 @@ class CrmService {
 
   Future<void> disconnectGateway() async {
     gatewayStatusNotifier.value = 'disconnected';
-    pairingQrDataNotifier.value = null;
 
     final updated = settingsNotifier.value?.copyWith(
       whatsappConnected: false,

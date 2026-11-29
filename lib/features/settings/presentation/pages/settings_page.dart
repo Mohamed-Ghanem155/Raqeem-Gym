@@ -381,19 +381,22 @@ class _SettingsPageState extends State<SettingsPage> {
       // بشكل عام ثم نتأكد من الامتداد بأنفسنا. على الديسكتوب يتغير شيء.
       final bool isIOS = PlatformUtils.isIOS;
       FilePickerResult? result = await FilePicker.pickFiles(
-        dialogTitle: 'اختر ملف النسخة الاحتياطية (.db)',
+        dialogTitle: 'اختر ملف النسخة الاحتياطية (.db.enc)',
         type: isIOS ? FileType.any : FileType.custom,
-        allowedExtensions: isIOS ? null : ['db'],
+        allowedExtensions: isIOS ? null : ['enc', 'db'],
       );
 
       final String? path = result?.files.single.path;
       if (path == null) return;
 
-      if (isIOS && !path.toLowerCase().endsWith('.db')) {
+      final lowerPath = path.toLowerCase();
+      if (isIOS &&
+          !lowerPath.endsWith('.db') &&
+          !lowerPath.endsWith('.db.enc')) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
-              content: Text('❌ لازم تختار ملف نسخة احتياطية بامتداد .db'),
+              content: Text('❌ لازم تختار ملف نسخة احتياطية .db أو .db.enc'),
               backgroundColor: Colors.red,
             ),
           );
@@ -740,7 +743,6 @@ class _SettingsPageState extends State<SettingsPage> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final lastBackupDate = _localBackups.isNotEmpty
         ? DateFormat(
             'yyyy/MM/dd - hh:mm a',
@@ -1583,77 +1585,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 ),
               ),
 
-              const SizedBox(height: 24),
 
-              // System Preferences Card
-              CustomCardWidget(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      'تخصيص النظام',
-                      style: TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    ListTile(
-                      leading: CircleAvatar(
-                        backgroundColor: theme.colorScheme.primary.withValues(
-                          alpha: 0.1,
-                        ),
-                        child: Icon(
-                          Icons.language,
-                          color: theme.colorScheme.primary,
-                        ),
-                      ),
-                      title: const Text('اللغة'),
-                      trailing: const Text(
-                        'العربية (افتراضي)',
-                        style: TextStyle(fontWeight: FontWeight.bold),
-                      ),
-                      onTap: () {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                            content: Text(
-                              'اللغة الحالية: العربية - التطبيق مصمم للعمل باللغة العربية بشكل كامل',
-                            ),
-                            duration: Duration(seconds: 2),
-                          ),
-                        );
-                      },
-                    ),
-                    const Divider(),
-                    ListTile(
-                      leading: CircleAvatar(
-                        backgroundColor: Colors.indigo.withValues(alpha: 0.1),
-                        child: const Icon(
-                          Icons.dark_mode_outlined,
-                          color: Colors.indigo,
-                        ),
-                      ),
-                      title: const Text('الوضع الليلي (Dark Mode)'),
-                      subtitle: const Text(
-                        'دعم الثيم الداكن سيتم تفعيله تلقائياً في التحديث القادم',
-                      ),
-                      trailing: Switch(
-                        value: false,
-                        onChanged: (v) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text(
-                                'الوضع الليلي قيد التجهيز وسيتاح قريباً',
-                              ),
-                              duration: Duration(seconds: 2),
-                            ),
-                          );
-                        },
-                      ),
-                    ),
-                  ],
-                ),
-              ),
             ],
           ),
           if (_isLoading)

@@ -37,7 +37,9 @@ void main() {
     expect(token!.length, greaterThan(100), reason: 'GYM_TEST_LICENSE_TOKEN ØºÙŠØ± ØµØ§Ù„Ø­');
 
     // â”€â”€ Ù†Ø³Ø®Ø© Ù…Ø¤Ù‚ØªØ© Ø¨Ø¯ÙˆÙ† Ø£ÙŠ ØªØ±Ø®ÙŠØµ Ù…Ø³Ø¨Ù‚ â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-    final src = File(r'C:\Users\Kam Store\Documents\gym_database.db');
+    final srcPath = Platform.environment['GYM_DB_SOURCE'];
+    if (srcPath == null || srcPath.isEmpty) return;
+    final src = File(srcPath);
     expect(src.existsSync(), isTrue, reason: 'Ù‚Ø§Ø¹Ø¯Ø© Ø¨ÙŠØ§Ù†Ø§Øª Ø§Ù„Ù…Ø³ØªØ®Ø¯Ù… ØºÙŠØ± Ù…ÙˆØ¬ÙˆØ¯Ø©');
     final tempDir = Directory.systemTemp.createTempSync('gym_license_audit_');
     final dst = File('${tempDir.path}${Platform.pathSeparator}gym_database.db');

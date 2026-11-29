@@ -33,7 +33,7 @@ void main() {
   });
 
   test('الترحيل على نسخة من قاعدة بيانات المستخدم الحقيقية ينجح', () async {
-    final source = 'C:\\Users\\Kam Store\\Documents\\gym_database.db';
+    final source = Platform.environment['GYM_DB_SOURCE'] ?? '';
     if (!File(source).existsSync()) {
       // لا توجد قاعدة بيانات حقيقية على جهاز الاختبار — التخطي
       return;

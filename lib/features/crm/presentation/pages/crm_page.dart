@@ -395,7 +395,7 @@ class _CrmPageState extends State<CrmPage> with SingleTickerProviderStateMixin {
                     unselectedLabelColor: Colors.grey,
                     indicatorColor: const Color(0xFF128C7E),
                     tabs: const [
-                      Tab(text: 'محرك الواتساب و QR', icon: Icon(Icons.qr_code_2_rounded)),
+                      Tab(text: 'ربط واتساب', icon: Icon(Icons.link_rounded)),
                       Tab(text: 'بوتات الأتمتة والقوالب', icon: Icon(Icons.auto_mode_rounded)),
                       Tab(text: 'سجل الرسائل الحية', icon: Icon(Icons.history_toggle_off)),
                       Tab(text: 'الحملات التسويقية', icon: Icon(Icons.campaign_rounded)),
@@ -424,7 +424,7 @@ class _CrmPageState extends State<CrmPage> with SingleTickerProviderStateMixin {
     );
   }
 
-  // --- Tab 1: Gateway & QR ---
+  // --- Tab 1: Gateway (manual number / Meta Cloud API) ---
   // --- Tab 1: Gateway & Connection ---
   Widget _buildGatewayTab(CrmSettings settings) {
     final crm = sl<CrmService>();
