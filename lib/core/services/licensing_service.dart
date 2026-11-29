@@ -1,9 +1,13 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
+
+import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:sqflite/sqflite.dart';
 import 'package:dart_jsonwebtoken/dart_jsonwebtoken.dart';
+import 'secure_crypto_service.dart';
 
 enum LicenseStatus {
   active,
@@ -97,6 +101,7 @@ class _MachineTrialState {
 
 class LicensingService {
   final Database database;
+  final SecureCryptoService _crypto;
   String? _cachedMachineId;
 
   late final ValueNotifier<LicenseInfo> licenseNotifier;
@@ -109,6 +114,7 @@ class LicensingService {
   static const int premiumMonthlyPrice = 300;
   static const String trialSettingKey = 'license_trial_started_at';
   static const String trialConsumedKey = 'license_trial_consumed';
+  static const String trialSignatureKey = 'license_trial_sig';
   static const String registryTrialKey = r'HKCU\Software\RaqeemGym';
 
   static const String publicKeyPem = '''-----BEGIN PUBLIC KEY-----
@@ -121,7 +127,8 @@ MOLcDeFgqSl74yTREkTAB5EKzUMGZlu6tqqloFa06iZWx8NV3Fx3cnd+NCcpjJr
 jwIDAQAB
 -----END PUBLIC KEY-----''';
 
-  LicensingService({required this.database}) {
+  LicensingService({required this.database, SecureCryptoService? crypto})
+      : _crypto = crypto ?? SecureCryptoService() {
     licenseNotifier = ValueNotifier<LicenseInfo>(
       const LicenseInfo(
         status: LicenseStatus.unlicensed,
@@ -286,16 +293,33 @@ jwIDAQAB
     return File('${dir.path}${Platform.pathSeparator}.hw_trial_lock');
   }
 
+  Future<String> _trialSignature(String iso, String machineId) async {
+    final key = await _crypto.exportKeyBase64();
+    return Hmac(sha256, utf8.encode(key))
+        .convert(utf8.encode('$iso|$machineId'))
+        .toString();
+  }
+
+  bool _constantTimeEquals(String a, String b) {
+    if (a.length != b.length) return false;
+    var diff = 0;
+    for (var i = 0; i < a.length; i++) {
+      diff |= a.codeUnitAt(i) ^ b.codeUnitAt(i);
+    }
+    return diff == 0;
+  }
+
   /// قراءة سجل التجربة العتادي من جميع المصادر (قاعدة البيانات + Registry + ملف النظام المخفي)
   Future<_MachineTrialState?> _readMachineTrialRecord(String machineId) async {
     DateTime? earliestStartedAt;
     bool isConsumed = false;
+    String? storedSig;
 
     // 1. فحص قاعدة البيانات SQLite
     try {
       final rows = await database.query('app_settings',
-          where: 'key IN (?, ?)',
-          whereArgs: [trialSettingKey, trialConsumedKey]);
+          where: 'key IN (?, ?, ?)',
+          whereArgs: [trialSettingKey, trialConsumedKey, trialSignatureKey]);
       for (final r in rows) {
         final k = r['key'] as String?;
         final v = (r['value'] as String? ?? '').trim();
@@ -306,6 +330,8 @@ jwIDAQAB
           }
         } else if (k == trialConsumedKey && v == '1') {
           isConsumed = true;
+        } else if (k == trialSignatureKey && v.isNotEmpty) {
+          storedSig = v;
         }
       }
     } catch (e) {
@@ -329,6 +355,10 @@ jwIDAQAB
           if (mConsumed != null && mConsumed.group(1)?.trim() == '1') {
             isConsumed = true;
           }
+          final mSig = RegExp(r'TrialSig\s+REG_SZ\s+([^\r\n]+)').firstMatch(out);
+          if (mSig != null && mSig.group(1)!.trim().isNotEmpty) {
+            storedSig = mSig.group(1)!.trim();
+          }
         }
       } catch (e) {
         debugPrint('[LicensingService] Registry read trial error: $e');
@@ -350,6 +380,9 @@ jwIDAQAB
         if (parts.length > 1 && parts[1].trim() == 'CONSUMED') {
           isConsumed = true;
         }
+        if (parts.length > 3 && parts[3].trim().isNotEmpty) {
+          storedSig = parts[3].trim();
+        }
       }
     } catch (e) {
       debugPrint('[LicensingService] File read trial error: $e');
@@ -357,6 +390,17 @@ jwIDAQAB
 
     if (earliestStartedAt == null) {
       return null;
+    }
+
+    // أي تعديل على تاريخ البداية يكسر التوقيع → نعتبر التجربة مستهلكة.
+    if (storedSig != null && storedSig.isNotEmpty) {
+      final expected = await _trialSignature(
+        earliestStartedAt.toIso8601String(),
+        machineId,
+      );
+      if (!_constantTimeEquals(expected, storedSig)) {
+        isConsumed = true;
+      }
     }
 
     // فحص التلاعب بساعة وتاريخ النظام إلى الخلف (Anti Clock-Rollback)
@@ -385,12 +429,18 @@ jwIDAQAB
   /// مزامنة وتأمين حفظ سجل التجربة على جميع المستويات
   Future<void> _syncTrialRecordAcrossStores(_MachineTrialState state) async {
     final iso = state.startedAt.toIso8601String();
+    final signature = await _trialSignature(iso, state.machineId);
 
     // 1. حفظ في قاعدة بيانات SQLite
     try {
       await database.insert(
         'app_settings',
         {'key': trialSettingKey, 'value': iso},
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+      await database.insert(
+        'app_settings',
+        {'key': trialSignatureKey, 'value': signature},
         conflictAlgorithm: ConflictAlgorithm.replace,
       );
       if (state.isConsumed) {
@@ -408,6 +458,7 @@ jwIDAQAB
         await Process.run('reg', ['add', registryTrialKey, '/v', 'TrialStartedAt', '/d', iso, '/f']);
         await Process.run('reg', ['add', registryTrialKey, '/v', 'TrialMachineId', '/d', state.machineId, '/f']);
         await Process.run('reg', ['add', registryTrialKey, '/v', 'TrialDays', '/d', '$trialDays', '/f']);
+        await Process.run('reg', ['add', registryTrialKey, '/v', 'TrialSig', '/d', signature, '/f']);
         if (state.isConsumed) {
           await Process.run('reg', ['add', registryTrialKey, '/v', 'TrialConsumed', '/d', '1', '/f']);
         }
@@ -417,7 +468,7 @@ jwIDAQAB
     // 3. تثبيت في ملف القفل العتادي المخفي لنظام التشغيل
     try {
       final file = await _getHardwareTrialFile();
-      final content = '$iso|${state.isConsumed ? 'CONSUMED' : 'ACTIVE'}|${state.machineId}';
+      final content = '$iso|${state.isConsumed ? 'CONSUMED' : 'ACTIVE'}|${state.machineId}|$signature';
       file.writeAsStringSync(content);
     } catch (_) {}
   }
