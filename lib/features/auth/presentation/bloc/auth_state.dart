@@ -29,6 +29,15 @@ class AuthAuthenticated extends AuthState {
   List<Object?> get props => [user, mustChangePassword];
 }
 
+class AuthSetupRequired extends AuthState {
+  final String? errorMessage;
+
+  const AuthSetupRequired({this.errorMessage});
+
+  @override
+  List<Object?> get props => [errorMessage];
+}
+
 class AuthUnauthenticated extends AuthState {
   final String? errorMessage;
 

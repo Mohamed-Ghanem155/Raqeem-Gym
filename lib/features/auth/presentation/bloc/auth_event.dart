@@ -33,6 +33,23 @@ class LoginWithPasswordSubmitted extends AuthEvent {
   List<Object?> get props => [username, password];
 }
 
+class CreateFirstAdminSubmitted extends AuthEvent {
+  final String username;
+  final String displayName;
+  final String password;
+  final String pin;
+
+  const CreateFirstAdminSubmitted({
+    required this.username,
+    required this.displayName,
+    required this.password,
+    required this.pin,
+  });
+
+  @override
+  List<Object?> get props => [username, displayName, password, pin];
+}
+
 class LogoutSubmitted extends AuthEvent {
   const LogoutSubmitted();
 }

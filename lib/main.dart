@@ -11,7 +11,6 @@ import 'injection_container.dart' as di;
 import 'core/services/subscription_status_service.dart';
 import 'core/services/backup_service.dart';
 import 'core/services/thermal_printer_service.dart';
-import 'core/services/auth_service.dart';
 import 'core/services/external_scanner_service.dart';
 import 'core/utils/platform_utils.dart';
 
@@ -93,9 +92,6 @@ Future<void> initializeApp() async {
       );
     }
   }
-
-  // Initialize default users if empty
-  await di.sl<AuthService>().initializeDefaultUsersIfEmpty();
 }
 
 void main() async {

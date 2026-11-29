@@ -59,3 +59,11 @@ app.*.map.json
 *.db-journal
 *.sqlite
 gym_backups/
+
+# License signing keys — must never be committed
+*.pem
+*.key
+tools/keygen_gui.py
+tools/keygen_cli.py
+tools/generate_keypair.py
+

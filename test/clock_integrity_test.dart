@@ -7,6 +7,17 @@ import 'package:gym/core/database/database_helper.dart';
 import 'package:gym/core/services/auth_service.dart';
 import 'package:gym/core/services/clock_integrity_service.dart';
 
+Future<void> _seedAdmin(AuthService auth) async {
+  if (await auth.hasAnyUsers()) return;
+  await auth.createFirstAdmin(
+    username: 'admin',
+    displayName: 'Test Admin',
+    password: 'Admin@12345',
+    pin: '123456',
+  );
+  auth.logout();
+}
+
 /// اختبارات سلامة ساعة النظام ومنع تجاوز القيود الزمنية.
 void main() {
   late Directory tempDir;
@@ -117,7 +128,7 @@ void main() {
   group('استحالة تجاوز قفل الدخول برجاع الساعة', () {
     test('محاولات الدخول الفاشلة تبقى محفوظة بعد إعادة تشغيل التطبيق', () async {
       final auth = AuthService(database: db);
-      await auth.initializeDefaultUsersIfEmpty();
+      await _seedAdmin(auth);
 
       for (var i = 0; i < 5; i++) {
         expect(await auth.login(username: 'admin', password: 'wrong'), isFalse);
@@ -127,7 +138,7 @@ void main() {
       final auth2 = AuthService(database: db);
       expect(await auth2.lockRemaining('user:admin'), isNotNull,
           reason: 'العدّاد يجب أن يبقى بعد إعادة التشغيل');
-      expect(await auth2.login(username: 'admin', password: 'admin123'), isFalse);
+      expect(await auth2.login(username: 'admin', password: 'Admin@12345'), isFalse);
     });
 
     test('رجاع الساعة لا يُلغي القفل', () async {
@@ -144,7 +155,7 @@ void main() {
       expect(clock.trustedNow, future, reason: 'الوقت الموثوق يتقدّم على ساعة الجهاز');
 
       final auth = AuthService(database: db)..clockIntegrity = clock;
-      await auth.initializeDefaultUsersIfEmpty();
+      await _seedAdmin(auth);
 
       for (var i = 0; i < 5; i++) {
         expect(await auth.login(username: 'admin', password: 'wrong'), isFalse);
@@ -152,7 +163,7 @@ void main() {
 
       expect(await auth.lockRemaining('user:admin'), isNotNull,
           reason: 'القفل يبقى فعّالاً رغم تأخر ساعة الجهاز');
-      expect(await auth.login(username: 'admin', password: 'admin123'), isFalse,
+      expect(await auth.login(username: 'admin', password: 'Admin@12345'), isFalse,
           reason: 'كلمة المرور الصحيحة لا تعمل أثناء القفل');
     });
 
@@ -161,7 +172,7 @@ void main() {
       await clock.init();
 
       final auth = AuthService(database: db)..clockIntegrity = clock;
-      await auth.initializeDefaultUsersIfEmpty();
+      await _seedAdmin(auth);
 
       for (var i = 0; i < 5; i++) {
         expect(await auth.login(username: 'admin', password: 'wrong'), isFalse);

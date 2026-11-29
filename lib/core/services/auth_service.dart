@@ -1,11 +1,11 @@
 import 'dart:convert';
-import 'dart:math';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:sqflite/sqflite.dart';
 import '../models/app_user.dart';
 import 'audit_log_service.dart';
 import 'clock_integrity_service.dart';
+import '../utils/password_hasher.dart';
 
 class AuthService {
   final Database database;
@@ -128,66 +128,62 @@ class AuthService {
     } catch (_) {}
   }
 
-  /// كلمات المرور الافتراضية التي يجب تغييرها عند أول دخول.
-  static const Map<String, String> defaultCredentials = {
-    'admin': 'admin123',
-    'reception': '1234',
-  };
+  /// مفيش أي كلمة مرور افتراضية — أول تشغيل ينشئ حساب المدير من الشاشة.
+  static String generateSalt() => PasswordHasher.generateSalt();
 
-  /// يولّد salt عشوائي لكل مستخدم (16 حرف hex).
-  static String generateSalt() {
-    final random = Random.secure();
-    final bytes = List<int>.generate(16, (_) => random.nextInt(256));
-    return bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+  /// PBKDF2-HMAC-SHA256 بملح عشوائي لكل كلمة مرور.
+  String hashPassword(String password, [String? salt]) =>
+      PasswordHasher.hash(password.trim(), salt: salt);
+
+  String hashPin(String pin) => PasswordHasher.hash(pin.trim());
+
+  Future<bool> hasAnyUsers() async {
+    final res = await database.rawQuery('SELECT COUNT(*) as count FROM users');
+    return ((res.first['count'] as num?)?.toInt() ?? 0) > 0;
   }
 
-  /// تشفير كلمة المرور مع salt (SHA-256). للتوافق مع الحسابات القديمة التي
-  /// كانت بدون salt يتم التحقق من الصيغة القديمة أيضاً عند الدخول.
-  String hashPassword(String password, [String? salt]) {
-    final bytes = utf8.encode(password.trim());
-    if (salt == null || salt.isEmpty) {
-      return sha256.convert(bytes).toString();
+  /// إنشاء حساب المدير في أول تشغيل — بدون أي بيانات دخول جاهزة.
+  Future<AppUser> createFirstAdmin({
+    required String username,
+    required String displayName,
+    required String password,
+    required String pin,
+  }) async {
+    if (await hasAnyUsers()) {
+      throw Exception('تم إنشاء حساب المدير بالفعل');
     }
-    return sha256.convert(utf8.encode('$salt::${password.trim()}')).toString();
-  }
-
-  Future<void> initializeDefaultUsersIfEmpty() async {
-    try {
-      final res = await database.rawQuery('SELECT COUNT(*) as count FROM users');
-      final count = (res.first['count'] as num?)?.toInt() ?? 0;
-
-      if (count == 0) {
-        final now = DateTime.now().toIso8601String();
-
-        final adminSalt = generateSalt();
-        await database.insert('users', {
-          'username': 'admin',
-          'displayName': 'مدير النظام',
-          'passwordHash': hashPassword('admin123', adminSalt),
-          'salt': adminSalt,
-          'pin': '1111',
-          'role': 'admin',
-          'isActive': 1,
-          'mustChangePassword': 1,
-          'createdAt': now,
-        });
-
-        final receptionSalt = generateSalt();
-        await database.insert('users', {
-          'username': 'reception',
-          'displayName': 'موظف الاستقبال',
-          'passwordHash': hashPassword('1234', receptionSalt),
-          'salt': receptionSalt,
-          'pin': '1234',
-          'role': 'receptionist',
-          'isActive': 1,
-          'mustChangePassword': 1,
-          'createdAt': now,
-        });
-      }
-    } catch (e) {
-      debugPrint('[AuthService] Error initializing default users: $e');
+    if (username.trim().isEmpty) throw Exception('اسم المستخدم مطلوب');
+    if (password.trim().length < 8) {
+      throw Exception('كلمة المرور يجب ألا تقل عن 8 أحرف');
     }
+    if (pin.trim().length < 6) {
+      throw Exception('رمز PIN يجب ألا يقل عن 6 أرقام');
+    }
+
+    final now = DateTime.now().toIso8601String();
+    final salt = generateSalt();
+    final id = await database.insert('users', {
+      'username': username.trim().toLowerCase(),
+      'displayName': displayName.trim().isEmpty ? 'مدير النظام' : displayName.trim(),
+      'passwordHash': hashPassword(password, salt),
+      'salt': salt,
+      'pin': hashPin(pin),
+      'role': 'admin',
+      'isActive': 1,
+      'mustChangePassword': 0,
+      'createdAt': now,
+    });
+
+    final row = await database.query(
+      'users',
+      where: 'id = ?',
+      whereArgs: [id],
+      limit: 1,
+    );
+    final user = AppUser.fromMap(row.first);
+    currentUserNotifier.value = user;
+    await _log('إنشاء حساب المدير', 'user', '$id', user.username);
+    return user;
   }
 
   Future<bool> login({required String username, required String password}) async {
@@ -221,14 +217,23 @@ class AuthService {
       final storedSalt = userRow['salt'] as String?;
       final storedPin = userRow['pin'] as String?;
 
-      final isPasswordValid = _verifyPassword(storedHash, storedSalt, cleanPassword);
-      final isPinValid = (storedPin != null && storedPin.isNotEmpty && storedPin == cleanPassword);
+      final passwordCheck =
+          _verifyPasswordResult(storedHash, storedSalt, cleanPassword);
+      final pinCheck = _verifyPinResult(storedPin, cleanPassword);
 
-      if (isPasswordValid || isPinValid) {
+      if (passwordCheck.matches || pinCheck.matches) {
         final nowStr = DateTime.now().toIso8601String();
+        final upgrades = <String, dynamic>{'lastLoginAt': nowStr};
+        if (passwordCheck.matches && passwordCheck.needsUpgrade) {
+          upgrades['passwordHash'] = hashPassword(cleanPassword);
+          upgrades['salt'] = '';
+        }
+        if (pinCheck.matches && pinCheck.needsUpgrade && cleanPassword.length == 6) {
+          upgrades['pin'] = hashPin(cleanPassword);
+        }
         await database.update(
           'users',
-          {'lastLoginAt': nowStr},
+          upgrades,
           where: 'id = ?',
           whereArgs: [userRow['id']],
         );
@@ -249,13 +254,31 @@ class AuthService {
     }
   }
 
-  /// تحقق يدعم الصيغتين: salted (الجديدة) و legacy unsalted (القديمة).
-  bool _verifyPassword(String? storedHash, String? storedSalt, String password) {
-    if (storedHash == null) return false;
-    if (storedSalt != null && storedSalt.isNotEmpty) {
-      return storedHash == hashPassword(password, storedSalt);
+  /// تحقق يدعم PBKDF2 الجديد وصيغ SHA-256 القديمة (لترقية الحسابات القديمة).
+  ({bool matches, bool needsUpgrade}) _verifyPasswordResult(
+      String? storedHash, String? storedSalt, String password) {
+    if (storedHash == null) return (matches: false, needsUpgrade: false);
+    if (storedHash.startsWith(PasswordHasher.prefix)) {
+      return PasswordHasher.verify(password, storedHash);
     }
-    return storedHash == hashPassword(password);
+    if (storedSalt != null && storedSalt.isNotEmpty) {
+      final legacy = sha256.convert(utf8.encode('$storedSalt::$password')).toString();
+      return (matches: storedHash == legacy, needsUpgrade: true);
+    }
+    final legacy = sha256.convert(utf8.encode(password)).toString();
+    return (matches: storedHash == legacy, needsUpgrade: true);
+  }
+
+  ({bool matches, bool needsUpgrade}) _verifyPinResult(
+      String? storedPin, String pin) {
+    if (storedPin == null || storedPin.isEmpty) {
+      return (matches: false, needsUpgrade: false);
+    }
+    if (storedPin.startsWith(PasswordHasher.prefix)) {
+      return PasswordHasher.verify(pin, storedPin);
+    }
+    // PIN القديم مخزّن صريحًا — يُقبل مرة واحدة ثم يُرقّى.
+    return (matches: storedPin == pin, needsUpgrade: true);
   }
 
   Future<bool> loginWithPin(String pin) async {
@@ -271,23 +294,30 @@ class AuthService {
         return false;
       }
 
-      final rows = await database.query(
-        'users',
-        where: 'pin = ? AND isActive = 1',
-        whereArgs: [cleanPin],
-        limit: 1,
-      );
+      final rows = await database.query('users', where: 'isActive = 1');
+      Map<String, dynamic>? matched;
+      ({bool matches, bool needsUpgrade})? check;
+      for (final row in rows) {
+        final result = _verifyPinResult(row['pin'] as String?, cleanPin);
+        if (result.matches) {
+          matched = row;
+          check = result;
+          break;
+        }
+      }
 
-      if (rows.isEmpty) {
+      if (matched == null) {
         await _registerFailure(identifier);
         return false;
       }
 
-      final userRow = rows.first;
+      final userRow = matched;
       final nowStr = DateTime.now().toIso8601String();
+      final updates = <String, dynamic>{'lastLoginAt': nowStr};
+      if (check!.needsUpgrade) updates['pin'] = hashPin(cleanPin);
       await database.update(
         'users',
-        {'lastLoginAt': nowStr},
+        updates,
         where: 'id = ?',
         whereArgs: [userRow['id']],
       );
@@ -338,14 +368,13 @@ class AuthService {
   /// يتحقق من أن الـ PIN غير مستخدم في حساب آخر (تفرّد PIN).
   Future<bool> isPinAvailable(String pin, {int? excludeUserId}) async {
     final clean = pin.trim();
-    if (clean.isEmpty) return false;
-    final rows = await database.query(
-      'users',
-      where: 'pin = ? AND id != ?',
-      whereArgs: [clean, excludeUserId ?? -1],
-      limit: 1,
-    );
-    return rows.isEmpty;
+    if (clean.length < 6) return false;
+    final rows = await database.query('users');
+    for (final row in rows) {
+      if (row['id'] == excludeUserId) continue;
+      if (_verifyPinResult(row['pin'] as String?, clean).matches) return false;
+    }
+    return true;
   }
 
   /// يتحقق من أن المستخدم كلمة المرور الافتراضية (لإجبار تغييرها).
@@ -358,14 +387,8 @@ class AuthService {
     );
     if (rows.isEmpty) return false;
     final row = rows.first;
-    final storedHash = row['passwordHash'] as String?;
-    final storedSalt = row['salt'] as String?;
-    final username = (row['username'] as String? ?? '').toLowerCase();
-    final defaultPassword = defaultCredentials[username];
-    if (defaultPassword == null) {
-      return ((row['mustChangePassword'] as int? ?? 0) == 1);
-    }
-    return _verifyPassword(storedHash, storedSalt, defaultPassword);
+    // مفيش كلمات مرور افتراضية — نعتمد على علامة الإجبار المخزّنة.
+    return ((row['mustChangePassword'] as int? ?? 0) == 1);
   }
 
   /// عدد المديرين النشطين (لحماية آخر مدير في النظام).
@@ -381,6 +404,10 @@ class AuthService {
     final now = DateTime.now().toIso8601String();
     final salt = generateSalt();
     final userMap = user.toMap(passwordHash: hashPassword(password, salt), salt: salt);
+    final rawPin = userMap['pin'] as String?;
+    if (rawPin != null && rawPin.isNotEmpty && !rawPin.startsWith(PasswordHasher.prefix)) {
+      userMap['pin'] = hashPin(rawPin);
+    }
     userMap['createdAt'] = now;
     userMap['mustChangePassword'] = user.mustChangePassword ? 1 : 0;
     final id = await database.insert('users', userMap);
@@ -401,6 +428,12 @@ class AuthService {
     }
 
     final userMap = user.toMap();
+    final rawPin = userMap['pin'] as String?;
+    if (rawPin != null &&
+        rawPin.isNotEmpty &&
+        !rawPin.startsWith(PasswordHasher.prefix)) {
+      userMap['pin'] = hashPin(rawPin);
+    }
     if (newPassword != null && newPassword.trim().isNotEmpty) {
       final salt = generateSalt();
       userMap['passwordHash'] = hashPassword(newPassword.trim(), salt);
@@ -442,10 +475,13 @@ class AuthService {
     };
 
     if (newPin != null && newPin.trim().isNotEmpty) {
+      if (newPin.trim().length < 6) {
+        throw Exception('رمز PIN يجب ألا يقل عن 6 أرقام');
+      }
       if (!await isPinAvailable(newPin, excludeUserId: userId)) {
         throw Exception('رمز PIN مستخدم بالفعل في حساب آخر');
       }
-      updates['pin'] = newPin.trim();
+      updates['pin'] = hashPin(newPin);
     }
 
     await database.update('users', updates, where: 'id = ?', whereArgs: [userId]);

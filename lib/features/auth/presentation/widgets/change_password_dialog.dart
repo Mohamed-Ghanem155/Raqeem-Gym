@@ -26,10 +26,8 @@ class _ChangePasswordDialogState extends State<ChangePasswordDialog> {
   @override
   void initState() {
     super.initState();
-    final user = _authService.currentUser;
-    if (user?.pin != null) {
-      _pinController.text = user!.pin!;
-    }
+    // الـ PIN مخزّن كـ hash — ما نعرضهوش. اترك الحقل فارغًا للإبقاء عليه.
+    _pinController.clear();
   }
 
   @override

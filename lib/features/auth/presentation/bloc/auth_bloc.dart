@@ -22,6 +22,7 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
     required this.authRepository,
   }) : super(const AuthInitial()) {
     on<AuthCheckRequested>(_onCheckRequested);
+    on<CreateFirstAdminSubmitted>(_onCreateFirstAdmin);
     on<LoginWithPinSubmitted>(_onLoginWithPin);
     on<LoginWithPasswordSubmitted>(_onLoginWithPassword);
     on<LogoutSubmitted>(_onLogout);
@@ -37,8 +38,27 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
     if (user != null) {
       final mustChange = user.id != null ? await checkDefaultPasswordUseCase(user.id!) : false;
       emit(AuthAuthenticated(user: user, mustChangePassword: mustChange));
+    } else if (!await authRepository.hasAnyUsers()) {
+      emit(const AuthSetupRequired());
     } else {
       emit(const AuthUnauthenticated());
+    }
+  }
+
+  Future<void> _onCreateFirstAdmin(
+      CreateFirstAdminSubmitted event, Emitter<AuthState> emit) async {
+    emit(const AuthLoading());
+    try {
+      final user = await authRepository.createFirstAdmin(
+        username: event.username,
+        displayName: event.displayName,
+        password: event.password,
+        pin: event.pin,
+      );
+      emit(AuthAuthenticated(user: user, mustChangePassword: false));
+    } catch (e) {
+      final msg = e.toString().replaceFirst('Exception: ', '');
+      emit(AuthSetupRequired(errorMessage: msg));
     }
   }
 

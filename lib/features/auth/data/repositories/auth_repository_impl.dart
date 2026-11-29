@@ -18,6 +18,24 @@ class AuthRepositoryImpl implements AuthRepository {
   String? get lastLoginError => localDataSource.lastLoginError;
 
   @override
+  Future<bool> hasAnyUsers() => localDataSource.hasAnyUsers();
+
+  @override
+  Future<AppUser> createFirstAdmin({
+    required String username,
+    required String displayName,
+    required String password,
+    required String pin,
+  }) {
+    return localDataSource.createFirstAdmin(
+      username: username,
+      displayName: displayName,
+      password: password,
+      pin: pin,
+    );
+  }
+
+  @override
   Future<AppUser> loginWithPin(String pin) {
     return localDataSource.loginWithPin(pin);
   }

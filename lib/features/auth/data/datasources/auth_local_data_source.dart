@@ -7,6 +7,13 @@ abstract class AuthLocalDataSource {
   ValueListenable<AppUser?> get currentUserNotifier;
   String? get lastLoginError;
 
+  Future<bool> hasAnyUsers();
+  Future<AppUser> createFirstAdmin({
+    required String username,
+    required String displayName,
+    required String password,
+    required String pin,
+  });
   Future<AppUser> loginWithPin(String pin);
   Future<AppUser> loginWithPassword(String username, String password);
   Future<void> logout();
@@ -27,6 +34,24 @@ class AuthLocalDataSourceImpl implements AuthLocalDataSource {
 
   @override
   String? get lastLoginError => authService.lastLoginError;
+
+  @override
+  Future<bool> hasAnyUsers() => authService.hasAnyUsers();
+
+  @override
+  Future<AppUser> createFirstAdmin({
+    required String username,
+    required String displayName,
+    required String password,
+    required String pin,
+  }) {
+    return authService.createFirstAdmin(
+      username: username,
+      displayName: displayName,
+      password: password,
+      pin: pin,
+    );
+  }
 
   @override
   Future<AppUser> loginWithPin(String pin) async {

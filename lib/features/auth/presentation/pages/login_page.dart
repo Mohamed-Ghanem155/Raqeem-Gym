@@ -14,6 +14,7 @@ import '../bloc/auth_bloc.dart';
 import '../bloc/auth_event.dart';
 import '../bloc/auth_state.dart';
 import '../widgets/change_password_dialog.dart';
+import '../widgets/first_admin_setup_widget.dart';
 import '../widgets/login_background_glow_widget.dart';
 import '../widgets/login_error_banner_widget.dart';
 import '../widgets/login_header_widget.dart';
@@ -91,12 +92,12 @@ class _LoginPageViewState extends State<_LoginPageView> with WindowListener {
   }
 
   void _onPinDigit(String digit) {
-    if (_enteredPin.length < 4) {
+    if (_enteredPin.length < 6) {
       setState(() {
         _enteredPin += digit;
         _localError = null;
       });
-      if (_enteredPin.length == 4) {
+      if (_enteredPin.length == 6) {
         context.read<AuthBloc>().add(LoginWithPinSubmitted(_enteredPin));
       }
     }
@@ -259,6 +260,11 @@ class _LoginPageViewState extends State<_LoginPageView> with WindowListener {
                             }
                           },
                           builder: (context, state) {
+                            if (state is AuthSetupRequired) {
+                              return FirstAdminSetupWidget(
+                                errorMessage: state.errorMessage,
+                              );
+                            }
                             final isLoading = state is AuthLoading;
                             final activeError = _localError ??
                                 (state is AuthUnauthenticated

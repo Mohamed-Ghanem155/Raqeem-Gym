@@ -112,13 +112,13 @@ class LicensingService {
   static const String registryTrialKey = r'HKCU\Software\RaqeemGym';
 
   static const String publicKeyPem = '''-----BEGIN PUBLIC KEY-----
-MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAwyQwvPobCFP9202tP2yH
-EdmEpUJ7cPlFijby0m+ESSu23YWG+JEfFDHbasv1CavGIwf+KDJ1SEKA0Zb4BNGh
-o7FRDWPOZO5e1mOxl3eQ4t5R3fwM7tm+NjyPjXSLKI7vW/HqJRfrA4V9W8jMcOgw
-0Gu1sc/8DM1GlQqHjlK81dakjXdoPDMj8jk0HLf6gZekbxpMrvM22qj0/WPgDPxV
-wAdMRl/i9ujgg0DW8YsDWfCCD9XKVJ0EGlG3FfEgHtoot83Sw6H0ZgRuSbpV36TB
-3tIwhp4jgnOKG4QgRN7OCmjuych2YERYaK+vqgWrI6sVQalut1uq13oBcbAVAVph
-mwIDAQAB
+MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAq3dVkN6HXp0vYb7LmqKq
+GdLBw6YXmWOb5K0ZOTJsOaAkJhoReoIVhOwoih/BQzJNEKVsnEumZJ23XBgXqgFT
+6yRp5ncWBx84ARKctXbUxg0iqlBbudCTasRe2vyMRX7Gcufv/HmbH1VPesv8F6Ag
+RMlL/O0PlDm2r8PQBZaFe89n3NnxOSaT6CIknOGIECJm+7sT5AAKHakMgXQ6nG3c
+okct/8QAatUG0ot2OPl9vcmoRUeZXezPzPJACPpkoaLKZHnohH1UNnMI5oXEaIiH
+MOLcDeFgqSl74yTREkTAB5EKzUMGZlu6tqqloFa06iZWx8NV3Fx3cnd+NCcpjJr
+jwIDAQAB
 -----END PUBLIC KEY-----''';
 
   LicensingService({required this.database}) {

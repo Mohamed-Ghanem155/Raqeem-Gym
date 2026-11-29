@@ -15,6 +15,17 @@ import 'package:gym/features/pos/data/models/pos_order_model.dart';
 import 'package:gym/features/pos/data/models/pos_order_item_model.dart';
 import 'package:gym/features/subscriptions/data/datasources/subscriptions_local_data_source.dart';
 
+Future<void> _seedAdmin(AuthService auth) async {
+  if (await auth.hasAnyUsers()) return;
+  await auth.createFirstAdmin(
+    username: 'admin',
+    displayName: 'Test Admin',
+    password: 'Admin@12345',
+    pin: '123456',
+  );
+  auth.logout();
+}
+
 /// اختبارات تكامل حقيقية على قاعدة SQLite (sqflite_common_ffi).
 /// الهدف: التأكد من إصلاح الأعطال الحرجة فعلياً وليس فقط من خلو الكود من أخطاء التحليل.
 void main() {
@@ -388,19 +399,19 @@ void main() {
   group('إصلاح الصلاحيات (PIN فريد + آخر مدير)', () {
     test('لا يمكن تكرار PIN بين الحسابات', () async {
       final auth = AuthService(database: db);
-      await auth.initializeDefaultUsersIfEmpty();
+      await _seedAdmin(auth);
 
-      expect(await auth.isPinAvailable('1111'), isFalse);
-      expect(await auth.isPinAvailable('9999'), isTrue);
+      expect(await auth.isPinAvailable('123456'), isFalse);
+      expect(await auth.isPinAvailable('999999'), isTrue);
 
       final admin = (await auth.getAllUsers()).firstWhere((u) => u.username == 'admin');
-      expect(await auth.hasDefaultPassword(admin.id!), isTrue,
-          reason: 'يجب إجبار تغيير كلمة المرور الافتراضية');
+      expect(await auth.hasDefaultPassword(admin.id!), isFalse,
+          reason: 'لا توجد كلمة مرور افتراضية في النظام الجديد');
     });
 
     test('لا يمكن تعطيل آخر مدير نشط', () async {
       final auth = AuthService(database: db);
-      await auth.initializeDefaultUsersIfEmpty();
+      await _seedAdmin(auth);
       final admin = (await auth.getAllUsers()).firstWhere((u) => u.username == 'admin');
 
       expect(
@@ -415,15 +426,15 @@ void main() {
 
     test('تسجيل الدخول بالـ PIN وكلمة المرور salted', () async {
       final auth = AuthService(database: db);
-      await auth.initializeDefaultUsersIfEmpty();
+      await _seedAdmin(auth);
 
-      expect(await auth.loginWithPin('1111'), isTrue);
-      expect(await auth.login(username: 'admin', password: 'admin123'), isTrue);
+      expect(await auth.loginWithPin('123456'), isTrue);
+      expect(await auth.login(username: 'admin', password: 'Admin@12345'), isTrue);
 
       await auth.changeOwnPassword(auth.currentUser!.id!, 'NewPass123');
       auth.logout();
       expect(await auth.login(username: 'admin', password: 'NewPass123'), isTrue);
-      expect(await auth.login(username: 'admin', password: 'admin123'), isFalse);
+      expect(await auth.login(username: 'admin', password: 'Admin@12345'), isFalse);
       expect(await auth.hasDefaultPassword(auth.currentUser!.id!), isFalse);
     });
   });

@@ -13,36 +13,14 @@ import tkinter as tk
 from tkinter import ttk, messagebox
 import jwt
 
-PRIVATE_KEY_PEM = b'''
-***REMOVED***
-***REMOVED***
-***REMOVED***
-***REMOVED***
-***REMOVED***
-***REMOVED***
-***REMOVED***
-***REMOVED***
-***REMOVED***
-***REMOVED***
-***REMOVED***
-***REMOVED***
-***REMOVED***
-***REMOVED***
-***REMOVED***
-***REMOVED***
-***REMOVED***
-***REMOVED***
-***REMOVED***
-***REMOVED***
-***REMOVED***
-***REMOVED***
-***REMOVED***
-***REMOVED***
-***REMOVED***
-***REMOVED***
-***REMOVED***
-***REMOVED***
-'''
+try:
+    from key_loader import load_private_key_pem, PrivateKeyNotFound
+
+    PRIVATE_KEY_PEM = load_private_key_pem()
+except PrivateKeyNotFound as error:
+    messagebox.showerror("مفتاح التوقيع مفقود", str(error))
+    sys.exit(1)
+
 
 def generate_license(machine_id: str, days_valid: int, client_name: str = "", tier: str = "premium") -> str:
     clean_id = machine_id.strip().upper()
