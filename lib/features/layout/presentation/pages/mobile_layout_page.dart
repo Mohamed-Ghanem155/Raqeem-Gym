@@ -4,6 +4,7 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import '../../../../core/theme/mobile_theme.dart';
 import '../../../../core/services/licensing_service.dart';
 import '../../../../core/services/permission_service.dart';
+import '../../../../core/services/navigation_access_service.dart';
 import '../../../../injection_container.dart' as di;
 import '../../../license/presentation/widgets/premium_upsell_dialog.dart';
 import '../../../members/presentation/pages/mobile_members_page.dart';
@@ -64,41 +65,16 @@ class _MobileLayoutPageState extends State<MobileLayoutPage> {
         const ShiftsPage(),
       ];
 
-  String? _permissionForIndex(int index) {
-    switch (index) {
-      case 1:
-      case 2:
-      case 3:
-        return 'members';
-      case 5:
-        return 'payments';
-      case 6:
-        return 'pos';
-      case 9:
-      case 10:
-        return 'reports';
-      case 12:
-        return 'branches';
-      case 13:
-        return 'settings';
-      case 14:
-        return 'erp';
-      default:
-        return null;
-    }
-  }
-
   Future<void> _handleNavigation(int index) async {
     final isPremium = di.sl<LicensingService>().current.isPremium;
-    const proFeatures = [4, 6, 7, 8, 10, 11];
-    if (!isPremium && proFeatures.contains(index)) {
+    if (NavigationAccessService.isLockedByPlan(index, isPremium: isPremium)) {
       if (mounted) {
         PremiumUpsellDialog.show(context, featureIndex: index);
       }
       return;
     }
 
-    final permission = _permissionForIndex(index);
+    final permission = NavigationAccessService.permissionForIndex(index);
     if (permission != null) {
       final allowed = await di.sl<PermissionService>().has(permission);
       if (!mounted) return;
