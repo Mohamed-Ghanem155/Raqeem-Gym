@@ -465,6 +465,20 @@ void main() {
       final service = BackupService(database: db);
       expect(() => service.validateBackupFile(invalid.path), throwsA(anything));
     });
+
+    test('رفض النسخة القديمة غير المشفّرة حتى لو كانت قاعدة بيانات صالحة', () async {
+      final plain = File('${tempDir.path}${Platform.pathSeparator}legacy_plain.db');
+      await File(DatabaseHelper.pathOverride!).copy(plain.path);
+      final service = BackupService(database: db);
+      expect(
+        () => service.validateBackupFile(plain.path),
+        throwsA(isA<Exception>().having(
+          (e) => e.toString(),
+          'message',
+          contains('غير المشفّرة'),
+        )),
+      );
+    });
   });
 }
 

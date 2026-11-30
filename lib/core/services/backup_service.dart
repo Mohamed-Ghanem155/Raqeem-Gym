@@ -255,6 +255,14 @@ class BackupService {
     if (await backupFile.length() == 0) {
       throw Exception('ملف النسخة الاحتياطية فارغ.');
     }
+    // النسخ القديمة غير المشفّرة بلا توقيع ولا ربط بالجهاز، فقبولها يسمح
+    // باستعادة قاعدة بيانات مصنّعة تحمل حساب مدير. نقبل فقط النسخ المشفّرة.
+    if (!backupFilePath.endsWith(encryptedSuffix)) {
+      throw Exception(
+        'النسخ غير المشفّرة (.db) لم تعد مقبولة. استخدم ملفًا بامتداد .db.enc '
+        'أنشأه هذا البرنامج على هذا الجهاز.',
+      );
+    }
 
     final readPath = await _materializeForRead(backupFilePath);
     Database? checkDb;

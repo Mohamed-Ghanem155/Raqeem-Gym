@@ -258,4 +258,90 @@ CREATE TABLE trainers (
     expect(classes2.length, 1);
     expect(classes2.first.dayOfWeek, 'السبت');
   });
+
+  test('ترحيل قاعدة بيانات v1 قديمة جدًا إلى v5 لا يفقد الأعضاء والمدفوعات', () async {
+    await DatabaseHelper.instance.close();
+    tempDir = Directory.systemTemp.createTempSync('gym_migrate_v1_');
+    final dbPath = '${tempDir.path}${Platform.pathSeparator}v1_gym_database.db';
+
+    final oldDb = await databaseFactory.openDatabase(
+      dbPath,
+      options: OpenDatabaseOptions(
+        version: 1,
+        onCreate: (db, version) async {
+          await db.execute('''
+CREATE TABLE members (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  subscriptionType TEXT NOT NULL,
+  startDate TEXT NOT NULL,
+  endDate TEXT NOT NULL,
+  status TEXT NOT NULL
+)
+''');
+          await db.execute('''
+CREATE TABLE attendance (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  memberId INTEGER NOT NULL,
+  date TEXT NOT NULL,
+  time TEXT NOT NULL
+)
+''');
+          await db.execute('''
+CREATE TABLE payments (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  description TEXT NOT NULL,
+  amount REAL NOT NULL,
+  date TEXT NOT NULL,
+  type TEXT NOT NULL
+)
+''');
+          await db.insert('members', {
+            'name': 'عضو من الإصدار الأول',
+            'subscriptionType': 'شهر',
+            'startDate': '2023-01-01',
+            'endDate': '2023-02-01',
+            'status': 'نشط',
+          });
+          await db.insert('payments', {
+            'description': 'دفعة قديمة',
+            'amount': 250.0,
+            'date': '2023-01-01',
+            'type': 'نقدي',
+          });
+        },
+      ),
+    );
+    await oldDb.close();
+
+    DatabaseHelper.pathOverride = dbPath;
+    final db = await DatabaseHelper.instance.database;
+
+    final members = await db.query('members');
+    expect(members, hasLength(1));
+    expect(members.first['name'], 'عضو من الإصدار الأول');
+
+    final subscriptions = await db.query('subscriptions');
+    expect(subscriptions, hasLength(1));
+    expect(subscriptions.first['type'], 'شهر');
+
+    final paymentCols =
+        (await db.rawQuery('PRAGMA table_info(payments)')).map((c) => c['name']).toSet();
+    expect(paymentCols, containsAll(['memberId', 'createdAt', 'paymentMethod']));
+
+    final memberCols =
+        (await db.rawQuery('PRAGMA table_info(members)')).map((c) => c['name']).toSet();
+    expect(memberCols, containsAll(['code', 'height', 'weight', 'notes', 'freezeDays']));
+
+    final tables = await db.rawQuery(
+      "SELECT name FROM sqlite_master WHERE type='table' AND name IN "
+      "('audit_log','app_settings','login_attempts','role_permissions','users')",
+    );
+    expect(tables.length, 5);
+
+    // idempotent: إعادة الفتح لا تكرّر الاشتراكات ولا تضيف أعمدة مرتين
+    await DatabaseHelper.instance.close();
+    final db2 = await DatabaseHelper.instance.database;
+    expect(await db2.query('subscriptions'), hasLength(1));
+  });
 }

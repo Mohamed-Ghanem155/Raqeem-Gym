@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'package:gym/core/widgets/custom_card_widget.dart';
+import 'package:gym/core/services/audit_log_service.dart';
 import 'package:gym/core/services/gym_erp_service.dart';
 import 'package:gym/injection_container.dart';
 
@@ -38,6 +39,7 @@ class _AuditTabState extends State<AuditTab> {
   final _service = sl<GymErpService>();
   List<Map<String, dynamic>> _rows = [];
   bool _isLoading = true;
+  bool? _chainOk;
 
   @override
   void initState() {
@@ -48,7 +50,19 @@ class _AuditTabState extends State<AuditTab> {
   Future<void> _load() async {
     try {
       final rows = await _service.getAuditLog();
-      if (mounted) setState(() { _rows = rows; _isLoading = false; });
+      bool? chainOk;
+      try {
+        chainOk = await sl<AuditLogService>().verifyChain();
+      } catch (_) {
+        chainOk = null;
+      }
+      if (mounted) {
+        setState(() {
+          _rows = rows;
+          _chainOk = chainOk;
+          _isLoading = false;
+        });
+      }
     } catch (e) {
       if (mounted) {
         setState(() => _isLoading = false);
@@ -87,6 +101,44 @@ class _AuditTabState extends State<AuditTab> {
               ],
             ),
             const SizedBox(height: 12),
+            if (_chainOk != null) ...[
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                decoration: BoxDecoration(
+                  color: (_chainOk! ? Colors.green : Colors.red)
+                      .withValues(alpha: 0.08),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                    color: (_chainOk! ? Colors.green : Colors.red)
+                        .withValues(alpha: 0.35),
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      _chainOk! ? Icons.verified_rounded : Icons.gpp_bad_rounded,
+                      color: _chainOk! ? Colors.green : Colors.red,
+                      size: 18,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        _chainOk!
+                            ? 'سلسلة الهاش سليمة — لم يُكتشف أي تعديل على السجل.'
+                            : 'تحذير: سلسلة السجل مكسورة — قد يكون أحد الصفوف عُدِّل أو حُذف.',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: _chainOk! ? Colors.green.shade800 : Colors.red.shade800,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 10),
+            ],
             if (_isLoading)
               const Center(heightFactor: 3, child: CircularProgressIndicator())
             else if (_rows.isEmpty)
@@ -124,6 +176,10 @@ class _AuditTabState extends State<AuditTab> {
                         _info(Icons.category_rounded, 'نوع الكيان', _s(row, 'entityType')),
                         _info(Icons.tag_rounded, 'رقم الكيان', _s(row, 'entityId')),
                         _info(Icons.notes_rounded, 'التفاصيل', _s(row, 'details')),
+                        if (_s(row, 'beforeValue').isNotEmpty)
+                          _info(Icons.history_rounded, 'قبل', _s(row, 'beforeValue')),
+                        if (_s(row, 'afterValue').isNotEmpty)
+                          _info(Icons.update_rounded, 'بعد', _s(row, 'afterValue')),
                         _info(Icons.person_rounded, 'المستخدم', _s(row, 'username')),
                         _info(Icons.calendar_today_rounded, 'الوقت',
                             created.length > 16 ? created.substring(0, 16).replaceFirst('T', ' ') : created),

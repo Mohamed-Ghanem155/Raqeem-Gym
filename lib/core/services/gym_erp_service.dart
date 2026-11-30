@@ -20,6 +20,8 @@ class GymErpService {
     String? entityType,
     String? entityId,
     String? details,
+    String? beforeValue,
+    String? afterValue,
   }) async {
     try {
       String? username;
@@ -32,6 +34,8 @@ class GymErpService {
         entityId: entityId,
         details: details,
         username: username,
+        beforeValue: beforeValue,
+        afterValue: afterValue,
       );
     } catch (_) {
       // ignore audit failures
@@ -984,6 +988,9 @@ class GymErpService {
       whereArgs: [role, permission],
       limit: 1,
     );
+    final beforeAllowed = rows.isEmpty
+        ? null
+        : (rows.first['allowed'] as num?)?.toInt() == 1;
     if (rows.isNotEmpty) {
       await database.update(
         'role_permissions',
@@ -1003,6 +1010,10 @@ class GymErpService {
       entityType: 'role_permissions',
       entityId: '$role/$permission',
       details: allowed ? 'allowed' : 'denied',
+      beforeValue: beforeAllowed == null
+          ? 'غير مضبوطة (افتراضي)'
+          : (beforeAllowed ? 'allowed' : 'denied'),
+      afterValue: allowed ? 'allowed' : 'denied',
     );
   }
 
@@ -1024,6 +1035,17 @@ class GymErpService {
     required int points,
     required String reason,
   }) async {
+    final beforeRows = await database.query(
+      'members',
+      columns: ['loyaltyPoints'],
+      where: 'id = ?',
+      whereArgs: [memberId],
+      limit: 1,
+    );
+    final beforePoints =
+        (beforeRows.isEmpty ? null : beforeRows.first['loyaltyPoints'] as num?)
+                ?.toInt() ??
+            0;
     await database.rawUpdate(
       'UPDATE members SET loyaltyPoints = COALESCE(loyaltyPoints, 0) + ? WHERE id = ?',
       [points, memberId],
@@ -1039,6 +1061,8 @@ class GymErpService {
       entityType: 'members',
       entityId: '$memberId',
       details: '$points — $reason',
+      beforeValue: '$beforePoints نقطة',
+      afterValue: '${beforePoints + points} نقطة',
     );
   }
 

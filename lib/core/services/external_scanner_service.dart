@@ -63,9 +63,12 @@ class ExternalScannerService {
   Future<void> _startWindowsSerial() async {
     try {
       final allowed = await _allowlist.allowedComPorts();
+      final strict = await _allowlist.strictMode();
       final ports = SerialPort.getAvailablePorts()
           .toSet()
-          .where((p) => allowed.isEmpty || allowed.contains(p.toUpperCase()))
+          .where((p) => strict
+              ? allowed.contains(p.toUpperCase())
+              : (allowed.isEmpty || allowed.contains(p.toUpperCase())))
           .toList();
       if (ports.isEmpty) {
         debugPrint('[ExternalScanner] No COM ports found.');
@@ -108,9 +111,12 @@ class ExternalScannerService {
       final bt = FlutterBluetoothSerial.instance;
       if (!(await bt.isEnabled ?? false)) return;
       final allowed = await _allowlist.allowedBluetoothAddresses();
+      final strict = await _allowlist.strictMode();
       final bonded = (await bt.getBondedDevices())
-          .where((d) =>
-              allowed.isEmpty || allowed.contains(d.address.toUpperCase()))
+          .where((d) => strict
+              ? allowed.contains(d.address.toUpperCase())
+              : (allowed.isEmpty ||
+                  allowed.contains(d.address.toUpperCase())))
           .toList();
       if (bonded.isEmpty) return;
 

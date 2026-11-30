@@ -1,4 +1,4 @@
-import 'dart:convert';
+﻿import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
@@ -32,6 +32,9 @@ class LicenseInfo {
   final String? errorMessage;
   final bool isTrialMode;
 
+  /// Ø£ÙŠØ§Ù… Ø§Ù„Ù…Ù‡Ù„Ø© Ø§Ù„Ø§Ù†ØªÙ‚Ø§Ù„ÙŠØ© Ø§Ù„Ù…ØªØ¨Ù‚ÙŠØ© Ù„Ù„Ø¹Ù…Ù„Ø§Ø¡ Ø§Ù„Ù‚Ø¯Ø§Ù…Ù‰ (0 = Ù„Ø§ ØªÙˆØ¬Ø¯ Ù…Ù‡Ù„Ø©).
+  final int graceDaysRemaining;
+
   const LicenseInfo({
     required this.status,
     this.tier = LicenseTier.standard,
@@ -41,22 +44,32 @@ class LicenseInfo {
     this.daysRemaining = 0,
     this.errorMessage,
     this.isTrialMode = false,
+    this.graceDaysRemaining = 0,
   });
 
   bool get isValid => status == LicenseStatus.active;
-  bool get isPremium => (isValid && tier == LicenseTier.premium) || isTrialMode;
+
+  bool get isGraceMode =>
+      graceDaysRemaining > 0 && !isValid && !isTrialMode;
+
+  /// Ù‡Ù„ ÙŠØ³Ù…Ø­ Ø§Ù„Ø¨Ø±Ù†Ø§Ù…Ø¬ Ø¨Ø§Ù„Ø¹Ù…Ù„ Ø§Ù„Ø¢Ù† (ØªØ±Ø®ÙŠØµ Ø³Ø§Ø±ÙŠØŒ Ø£Ùˆ ØªØ¬Ø±Ø¨Ø©ØŒ Ø£Ùˆ Ù…Ù‡Ù„Ø© Ø§Ù†ØªÙ‚Ø§Ù„ÙŠØ©)ØŸ
+  bool get isUsable => isValid || isTrialMode || isGraceMode;
+
+  bool get isPremium =>
+      (isValid && tier == LicenseTier.premium) || isTrialMode || isGraceMode;
   bool get isStandard => isValid && tier == LicenseTier.standard && !isTrialMode;
+
   bool get isUnlicensed => status == LicenseStatus.unlicensed;
 
-  /// عرض سعر الاشتراك الشهري
+  /// Ø¹Ø±Ø¶ Ø³Ø¹Ø± Ø§Ù„Ø§Ø´ØªØ±Ø§Ùƒ Ø§Ù„Ø´Ù‡Ø±ÙŠ
   String get monthlyPrice {
-    if (isTrialMode) return 'مجاني (15 يوماً trial)';
-    return tier == LicenseTier.premium ? '300 ج.م/شهر 💎' : '200 ج.م/شهر 📊';
+    if (isTrialMode) return 'Ù…Ø¬Ø§Ù†ÙŠ (15 ÙŠÙˆÙ…Ø§Ù‹ trial)';
+    return tier == LicenseTier.premium ? '300 Ø¬.Ù…/Ø´Ù‡Ø± ðŸ’Ž' : '200 Ø¬.Ù…/Ø´Ù‡Ø± ðŸ“Š';
   }
 
   String get tierArabic {
-    if (isTrialMode) return 'النسخة التجريبية (15 يوماً) ⏳';
-    return tier == LicenseTier.premium ? 'الباقة الاحترافية (PRO 👑)' : 'الباقة الأساسية (Standard 🛡️)';
+    if (isTrialMode) return 'Ø§Ù„Ù†Ø³Ø®Ø© Ø§Ù„ØªØ¬Ø±ÙŠØ¨ÙŠØ© (15 ÙŠÙˆÙ…Ø§Ù‹) â³';
+    return tier == LicenseTier.premium ? 'Ø§Ù„Ø¨Ø§Ù‚Ø© Ø§Ù„Ø§Ø­ØªØ±Ø§ÙÙŠØ© (PRO ðŸ‘‘)' : 'Ø§Ù„Ø¨Ø§Ù‚Ø© Ø§Ù„Ø£Ø³Ø§Ø³ÙŠØ© (Standard ðŸ›¡ï¸)';
   }
 
   String get trialInfo {
@@ -64,25 +77,28 @@ class LicenseInfo {
       final days = daysRemaining > 0 ? daysRemaining : 0;
       return 'Days remaining in trial: $days';
     }
-    return 'لا يوجد trial نشط';
+    return 'Ù„Ø§ ÙŠÙˆØ¬Ø¯ trial Ù†Ø´Ø·';
   }
 
   String get statusArabic {
+    if (isGraceMode) {
+      return 'Ù…Ù‡Ù„Ø© Ø§Ù†ØªÙ‚Ø§Ù„ÙŠØ© Ù„Ù„Ø¹Ù…Ù„Ø§Ø¡ Ø§Ù„Ù‚Ø¯Ø§Ù…Ù‰: Ù…ØªØ¨Ù‚ÙŠ $graceDaysRemaining ÙŠÙˆÙ… â€” ÙØ¹Ù‘Ù„ ÙƒÙˆØ¯ Ø§Ù„ØªØ±Ø®ÙŠØµ Ø§Ù„Ø¬Ø¯ÙŠØ¯';
+    }
     if (isTrialMode) {
       final days = daysRemaining > 0 ? daysRemaining : 0;
-      return 'نسخة تجريبية مجانية متبقي منها $days يوم ⏳';
+      return 'Ù†Ø³Ø®Ø© ØªØ¬Ø±ÙŠØ¨ÙŠØ© Ù…Ø¬Ø§Ù†ÙŠØ© Ù…ØªØ¨Ù‚ÙŠ Ù…Ù†Ù‡Ø§ $days ÙŠÙˆÙ… â³';
     }
     switch (status) {
       case LicenseStatus.active:
-        return 'رخصة سارية ومفعلة ✅';
+        return 'Ø±Ø®ØµØ© Ø³Ø§Ø±ÙŠØ© ÙˆÙ…ÙØ¹Ù„Ø© âœ…';
       case LicenseStatus.expired:
-        return 'انتهت صلاحية رخصة البرنامج السنوية ❌';
+        return 'Ø§Ù†ØªÙ‡Øª ØµÙ„Ø§Ø­ÙŠØ© Ø±Ø®ØµØ© Ø§Ù„Ø¨Ø±Ù†Ø§Ù…Ø¬ Ø§Ù„Ø³Ù†ÙˆÙŠØ© âŒ';
       case LicenseStatus.machineMismatch:
-        return 'كود الترخيص مخصص لجهاز كمبيوتر آخر ⚠️';
+        return 'ÙƒÙˆØ¯ Ø§Ù„ØªØ±Ø®ÙŠØµ Ù…Ø®ØµØµ Ù„Ø¬Ù‡Ø§Ø² ÙƒÙ…Ø¨ÙŠÙˆØªØ± Ø¢Ø®Ø± âš ï¸';
       case LicenseStatus.invalidSignature:
-        return 'كود الترخيص غير صالح أو تالف ❌';
+        return 'ÙƒÙˆØ¯ Ø§Ù„ØªØ±Ø®ÙŠØµ ØºÙŠØ± ØµØ§Ù„Ø­ Ø£Ùˆ ØªØ§Ù„Ù âŒ';
       case LicenseStatus.unlicensed:
-        return 'البرنامج غير مفعل حالياً 🔒';
+        return 'Ø§Ù„Ø¨Ø±Ù†Ø§Ù…Ø¬ ØºÙŠØ± Ù…ÙØ¹Ù„ Ø­Ø§Ù„ÙŠØ§Ù‹ ðŸ”’';
     }
   }
 }
@@ -102,14 +118,15 @@ class _MachineTrialState {
 class LicensingService {
   final Database database;
   final SecureCryptoService _crypto;
+  final String _publicKeyPem;
   String? _cachedMachineId;
 
   late final ValueNotifier<LicenseInfo> licenseNotifier;
 
-  /// مدة النسخة التجريبية المجانية بالأيام (نصف شهر = 15 يوماً).
+  /// Ù…Ø¯Ø© Ø§Ù„Ù†Ø³Ø®Ø© Ø§Ù„ØªØ¬Ø±ÙŠØ¨ÙŠØ© Ø§Ù„Ù…Ø¬Ø§Ù†ÙŠØ© Ø¨Ø§Ù„Ø£ÙŠØ§Ù… (Ù†ØµÙ Ø´Ù‡Ø± = 15 ÙŠÙˆÙ…Ø§Ù‹).
   static const int trialDays = 15;
   
-  /// أسعار الاشتراكات الشهرية (بالجنيه المصري)
+  /// Ø£Ø³Ø¹Ø§Ø± Ø§Ù„Ø§Ø´ØªØ±Ø§ÙƒØ§Øª Ø§Ù„Ø´Ù‡Ø±ÙŠØ© (Ø¨Ø§Ù„Ø¬Ù†ÙŠÙ‡ Ø§Ù„Ù…ØµØ±ÙŠ)
   static const int standardMonthlyPrice = 200;
   static const int premiumMonthlyPrice = 300;
   static const String trialSettingKey = 'license_trial_started_at';
@@ -117,7 +134,13 @@ class LicensingService {
   static const String trialSignatureKey = 'license_trial_sig';
   static const String registryTrialKey = r'HKCU\Software\RaqeemGym';
 
-  static const String publicKeyPem = '''-----BEGIN PUBLIC KEY-----
+  /// Ù…Ù‡Ù„Ø© Ø§Ù†ØªÙ‚Ø§Ù„ÙŠØ© Ù„Ù…Ø±Ø© ÙˆØ§Ø­Ø¯Ø© Ù„Ù„Ø¹Ù…Ù„Ø§Ø¡ Ø§Ù„Ù‚Ø¯Ø§Ù…Ù‰ Ø¹Ù†Ø¯ Ø£ÙˆÙ„ ØªØ´ØºÙŠÙ„ Ù„Ù‡Ø°Ø§ Ø§Ù„Ø¥ØµØ¯Ø§Ø±.
+  static const int graceDays = 30;
+  static const String enforcementMarkerKey = 'license_enforcement_v1_at';
+  static const String graceStartedKey = 'license_grace_started_at';
+  static const String graceSignatureKey = 'license_grace_sig';
+
+  static const String publicKeyPemDefault = '''-----BEGIN PUBLIC KEY-----
 MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAvGNahTeBEIiQnV7q7tyP
 Onxu8hMjNYR1ZKHQ5XX/8O2xYI3MYz6BVuCCnzyF9Qf/t5cCILTXakDUl9qTGDb7
 vl3JJLbUVndBVAiB7t6dZ90ySTmBT5NrLVH1zqLQO1AuQpMLdNx6+jK+4attmM5x
@@ -127,8 +150,12 @@ ztPu30P+yRKiR05IRNvKR35tssqCSrZVkfS7ZQMqBa29LlZ1PyfWUEpWW54LFNEV
 XQIDAQAB
 -----END PUBLIC KEY-----''';
 
-  LicensingService({required this.database, SecureCryptoService? crypto})
-      : _crypto = crypto ?? SecureCryptoService() {
+  LicensingService({
+    required this.database,
+    SecureCryptoService? crypto,
+    String? publicKeyPem,
+  })  : _crypto = crypto ?? SecureCryptoService(),
+        _publicKeyPem = publicKeyPem ?? publicKeyPemDefault {
     licenseNotifier = ValueNotifier<LicenseInfo>(
       const LicenseInfo(
         status: LicenseStatus.unlicensed,
@@ -226,10 +253,13 @@ XQIDAQAB
           licenseNotifier.value = trial;
           return trial;
         }
-        final info = LicenseInfo(
-          status: LicenseStatus.unlicensed,
-          machineId: machineId,
-          errorMessage: 'لم يتم تفعيل البرنامج بعد. يرجى إدخال كود الترخيص.',
+        final info = await _applyGrace(
+          LicenseInfo(
+            status: LicenseStatus.unlicensed,
+            machineId: machineId,
+            errorMessage: 'Ù„Ù… ÙŠØªÙ… ØªÙØ¹ÙŠÙ„ Ø§Ù„Ø¨Ø±Ù†Ø§Ù…Ø¬ Ø¨Ø¹Ø¯. ÙŠØ±Ø¬Ù‰ Ø¥Ø¯Ø®Ø§Ù„ ÙƒÙˆØ¯ Ø§Ù„ØªØ±Ø®ÙŠØµ.',
+          ),
+          machineId,
         );
         licenseNotifier.value = info;
         return info;
@@ -243,33 +273,33 @@ XQIDAQAB
           return trial;
         }
       }
-      final info = _verifyToken(token, machineId);
+      final info = await _applyGrace(verifyToken(token, machineId), machineId);
       licenseNotifier.value = info;
       return info;
     } catch (e) {
       final info = LicenseInfo(
         status: LicenseStatus.invalidSignature,
         machineId: machineId,
-        errorMessage: 'خطأ أثناء قراءة الترخيص: $e',
+        errorMessage: 'Ø®Ø·Ø£ Ø£Ø«Ù†Ø§Ø¡ Ù‚Ø±Ø§Ø¡Ø© Ø§Ù„ØªØ±Ø®ÙŠØµ: $e',
       );
       licenseNotifier.value = info;
       return info;
     }
   }
 
-  /// مسار ملف القفل العتادي الدائم للنسخة التجريبية على مستوى نظام التشغيل
+  /// Ù…Ø³Ø§Ø± Ù…Ù„Ù Ø§Ù„Ù‚ÙÙ„ Ø§Ù„Ø¹ØªØ§Ø¯ÙŠ Ø§Ù„Ø¯Ø§Ø¦Ù… Ù„Ù„Ù†Ø³Ø®Ø© Ø§Ù„ØªØ¬Ø±ÙŠØ¨ÙŠØ© Ø¹Ù„Ù‰ Ù…Ø³ØªÙˆÙ‰ Ù†Ø¸Ø§Ù… Ø§Ù„ØªØ´ØºÙŠÙ„
   Future<File> _getHardwareTrialFile() async {
     late String dirPath;
     if (Platform.isWindows) {
-      // احتفظ بمسار الويندوز الحالي عشان ملفات التجربة القديمة تفضل مقروءة.
+      // Ø§Ø­ØªÙØ¸ Ø¨Ù…Ø³Ø§Ø± Ø§Ù„ÙˆÙŠÙ†Ø¯ÙˆØ² Ø§Ù„Ø­Ø§Ù„ÙŠ Ø¹Ø´Ø§Ù† Ù…Ù„ÙØ§Øª Ø§Ù„ØªØ¬Ø±Ø¨Ø© Ø§Ù„Ù‚Ø¯ÙŠÙ…Ø© ØªÙØ¶Ù„ Ù…Ù‚Ø±ÙˆØ¡Ø©.
       final localAppData = Platform.environment['LOCALAPPDATA'] ??
           Platform.environment['APPDATA'] ??
           r'C:\ProgramData';
       dirPath = '$localAppData\\RaqeemGym';
     } else {
-      // macOS/Linux: احتفظ بالمسار القديم ~/.raqeem_gym عشان ملفات التجربة
-      // القديمة تفضل مقروءة. أندرويد/iOS: HOME غالبًا مش متاح أو للقراءة فقط،
-      // فنرجع لمجلد التطبيق المضمون.
+      // macOS/Linux: Ø§Ø­ØªÙØ¸ Ø¨Ø§Ù„Ù…Ø³Ø§Ø± Ø§Ù„Ù‚Ø¯ÙŠÙ… ~/.raqeem_gym Ø¹Ø´Ø§Ù† Ù…Ù„ÙØ§Øª Ø§Ù„ØªØ¬Ø±Ø¨Ø©
+      // Ø§Ù„Ù‚Ø¯ÙŠÙ…Ø© ØªÙØ¶Ù„ Ù…Ù‚Ø±ÙˆØ¡Ø©. Ø£Ù†Ø¯Ø±ÙˆÙŠØ¯/iOS: HOME ØºØ§Ù„Ø¨Ù‹Ø§ Ù…Ø´ Ù…ØªØ§Ø­ Ø£Ùˆ Ù„Ù„Ù‚Ø±Ø§Ø¡Ø© ÙÙ‚Ø·ØŒ
+      // ÙÙ†Ø±Ø¬Ø¹ Ù„Ù…Ø¬Ù„Ø¯ Ø§Ù„ØªØ·Ø¨ÙŠÙ‚ Ø§Ù„Ù…Ø¶Ù…ÙˆÙ†.
       final home = Platform.environment['HOME'];
       final legacy =
           home != null && home.isNotEmpty ? Directory('$home/.raqeem_gym') : null;
@@ -293,11 +323,140 @@ XQIDAQAB
     return File('${dir.path}${Platform.pathSeparator}.hw_trial_lock');
   }
 
-  Future<String> _trialSignature(String iso, String machineId) async {
-    final key = await _crypto.exportKeyBase64();
-    return Hmac(sha256, utf8.encode(key))
+  Future<String> _trialSignature(
+    String iso,
+    String machineId, {
+    bool legacy = false,
+  }) async {
+    final key = legacy
+        ? await _crypto.exportKeyBase64()
+        : await _crypto.derivedKeyBase64('trial-hmac-v1');
+    final mac = Hmac(sha256, utf8.encode(key))
         .convert(utf8.encode('$iso|$machineId'))
         .toString();
+    return legacy ? mac : 'v2:$mac';
+  }
+
+  /// Ù…Ù‡Ù„Ø© Ø§Ù†ØªÙ‚Ø§Ù„ÙŠØ© Ù„Ù…Ø±Ø© ÙˆØ§Ø­Ø¯Ø© (30 ÙŠÙˆÙ…Ø§Ù‹) Ù„Ù„ØªØ«Ø¨ÙŠØªØ§Øª Ø§Ù„Ù‚Ø¯ÙŠÙ…Ø© ÙÙ‚Ø·:
+  /// ØªÙÙ…Ù†Ø­ Ø¹Ù†Ø¯ Ø£ÙˆÙ„ ØªØ´ØºÙŠÙ„ Ù„Ù‡Ø°Ø§ Ø§Ù„Ø¥ØµØ¯Ø§Ø± Ù„Ùˆ ÙƒØ§Ù† Ø§Ù„Ø¬Ù‡Ø§Ø² ÙÙŠÙ‡ Ù…Ø³ØªØ®Ø¯Ù…ÙˆÙ† Ø¨Ø§Ù„ÙØ¹Ù„
+  /// ÙˆØªØ±Ø®ÙŠØµÙ‡ ØºÙŠØ± ØµØ§Ù„Ø­ (Ø¨Ø¹Ø¯ ØªØ¯ÙˆÙŠØ± Ø§Ù„Ù…ÙØªØ§Ø­). Ø§Ù„ØªØ«Ø¨ÙŠØªØ§Øª Ø§Ù„Ø¬Ø¯ÙŠØ¯Ø© Ù„Ø§ ØªØ­ØµÙ„ Ø¹Ù„ÙŠÙ‡Ø§.
+  Future<LicenseInfo> _applyGrace(LicenseInfo info, String machineId) async {
+    if (info.isUsable) return info;
+    try {
+      final marker = await _readSetting(enforcementMarkerKey);
+
+      if (marker == null) {
+        // Ø£ÙˆÙ„ ØªØ´ØºÙŠÙ„ Ù„Ù‡Ø°Ø§ Ø§Ù„Ø¥ØµØ¯Ø§Ø± Ø¹Ù„Ù‰ Ù‡Ø°Ø§ Ø§Ù„Ø¬Ù‡Ø§Ø².
+        final now = DateTime.now();
+        await _writeSetting(enforcementMarkerKey, now.toIso8601String());
+        final count = await database.rawQuery('SELECT COUNT(*) AS c FROM users');
+        final users = (count.first['c'] as num?)?.toInt() ?? 0;
+        if (users == 0) return info;
+
+        final iso = now.toIso8601String();
+        final signature = await _graceSignature(iso, machineId);
+        await _writeSetting(graceStartedKey, iso);
+        await _writeSetting(graceSignatureKey, signature);
+        if (Platform.isWindows) {
+          try {
+            await Process.run('reg', ['add', registryTrialKey, '/v', 'GraceStartedAt', '/d', iso, '/f']);
+            await Process.run('reg', ['add', registryTrialKey, '/v', 'GraceSig', '/d', signature, '/f']);
+          } catch (_) {}
+        }
+        return _graceInfo(machineId, now, info);
+      }
+
+      final startedIso = await _readSetting(graceStartedKey) ??
+          await _readGraceFromRegistry();
+      if (startedIso == null) return info;
+      final started = DateTime.tryParse(startedIso);
+      if (started == null) return info;
+
+      final signature = await _readSetting(graceSignatureKey) ??
+          await _readGraceSignatureFromRegistry();
+      final expected = await _graceSignature(startedIso, machineId);
+      if (signature == null || !_constantTimeEquals(expected, signature)) {
+        return info;
+      }
+      return _graceInfo(machineId, started, info);
+    } catch (e) {
+      debugPrint('[LicensingService] Grace check error: $e');
+      return info;
+    }
+  }
+
+  Future<String> _graceSignature(String iso, String machineId) async {
+    final key = await _crypto.derivedKeyBase64('grace-hmac-v1');
+    return Hmac(sha256, utf8.encode(key))
+        .convert(utf8.encode('grace|$iso|$machineId'))
+        .toString();
+  }
+
+  LicenseInfo _graceInfo(String machineId, DateTime started, LicenseInfo fallback) {
+    final elapsed = DateTime.now().difference(started).inDays;
+    final remaining = graceDays - elapsed;
+    if (remaining <= 0) return fallback;
+    return LicenseInfo(
+      status: LicenseStatus.unlicensed,
+      tier: LicenseTier.premium,
+      machineId: machineId,
+      daysRemaining: remaining,
+      graceDaysRemaining: remaining,
+      errorMessage:
+          'Ù…Ù‡Ù„Ø© Ø§Ù†ØªÙ‚Ø§Ù„ÙŠØ© Ù„Ù„Ø¹Ù…Ù„Ø§Ø¡ Ø§Ù„Ù‚Ø¯Ø§Ù…Ù‰ â€” Ù…ØªØ¨Ù‚ÙŠ $remaining ÙŠÙˆÙ…. ÙØ¹Ù‘Ù„ ÙƒÙˆØ¯ Ø§Ù„ØªØ±Ø®ÙŠØµ Ø§Ù„Ø¬Ø¯ÙŠØ¯ Ù‚Ø¨Ù„ Ø§Ù†ØªÙ‡Ø§Ø¦Ù‡Ø§.',
+    );
+  }
+
+  Future<String?> _readSetting(String key) async {
+    try {
+      final rows = await database.query(
+        'app_settings',
+        columns: ['value'],
+        where: 'key = ?',
+        whereArgs: [key],
+        limit: 1,
+      );
+      final value = rows.isEmpty ? null : (rows.first['value'] as String?)?.trim();
+      return (value == null || value.isEmpty) ? null : value;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _writeSetting(String key, String value) async {
+    try {
+      await database.insert(
+        'app_settings',
+        {'key': key, 'value': value},
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+    } catch (_) {}
+  }
+
+  Future<String?> _readGraceFromRegistry() async {
+    if (!Platform.isWindows) return null;
+    try {
+      final res = await Process.run('reg', ['query', registryTrialKey]);
+      if (res.exitCode != 0) return null;
+      final match = RegExp(r'GraceStartedAt\s+REG_SZ\s+([^\r\n]+)')
+          .firstMatch(res.stdout.toString());
+      return match?.group(1)?.trim();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<String?> _readGraceSignatureFromRegistry() async {
+    if (!Platform.isWindows) return null;
+    try {
+      final res = await Process.run('reg', ['query', registryTrialKey]);
+      if (res.exitCode != 0) return null;
+      final match =
+          RegExp(r'GraceSig\s+REG_SZ\s+([^\r\n]+)').firstMatch(res.stdout.toString());
+      return match?.group(1)?.trim();
+    } catch (_) {
+      return null;
+    }
   }
 
   bool _constantTimeEquals(String a, String b) {
@@ -309,13 +468,13 @@ XQIDAQAB
     return diff == 0;
   }
 
-  /// قراءة سجل التجربة العتادي من جميع المصادر (قاعدة البيانات + Registry + ملف النظام المخفي)
+  /// Ù‚Ø±Ø§Ø¡Ø© Ø³Ø¬Ù„ Ø§Ù„ØªØ¬Ø±Ø¨Ø© Ø§Ù„Ø¹ØªØ§Ø¯ÙŠ Ù…Ù† Ø¬Ù…ÙŠØ¹ Ø§Ù„Ù…ØµØ§Ø¯Ø± (Ù‚Ø§Ø¹Ø¯Ø© Ø§Ù„Ø¨ÙŠØ§Ù†Ø§Øª + Registry + Ù…Ù„Ù Ø§Ù„Ù†Ø¸Ø§Ù… Ø§Ù„Ù…Ø®ÙÙŠ)
   Future<_MachineTrialState?> _readMachineTrialRecord(String machineId) async {
     DateTime? earliestStartedAt;
     bool isConsumed = false;
     String? storedSig;
 
-    // 1. فحص قاعدة البيانات SQLite
+    // 1. ÙØ­Øµ Ù‚Ø§Ø¹Ø¯Ø© Ø§Ù„Ø¨ÙŠØ§Ù†Ø§Øª SQLite
     try {
       final rows = await database.query('app_settings',
           where: 'key IN (?, ?, ?)',
@@ -338,7 +497,7 @@ XQIDAQAB
       debugPrint('[LicensingService] DB read trial error: $e');
     }
 
-    // 2. فحص Windows Registry
+    // 2. ÙØ­Øµ Windows Registry
     if (Platform.isWindows) {
       try {
         final res = await Process.run('reg', ['query', registryTrialKey]);
@@ -365,7 +524,7 @@ XQIDAQAB
       }
     }
 
-    // 3. فحص ملف القفل العتادي المخفي
+    // 3. ÙØ­Øµ Ù…Ù„Ù Ø§Ù„Ù‚ÙÙ„ Ø§Ù„Ø¹ØªØ§Ø¯ÙŠ Ø§Ù„Ù…Ø®ÙÙŠ
     try {
       final file = await _getHardwareTrialFile();
       if (file.existsSync()) {
@@ -392,24 +551,27 @@ XQIDAQAB
       return null;
     }
 
-    // أي تعديل على تاريخ البداية يكسر التوقيع → نعتبر التجربة مستهلكة.
+    // Ø£ÙŠ ØªØ¹Ø¯ÙŠÙ„ Ø¹Ù„Ù‰ ØªØ§Ø±ÙŠØ® Ø§Ù„Ø¨Ø¯Ø§ÙŠØ© ÙŠÙƒØ³Ø± Ø§Ù„ØªÙˆÙ‚ÙŠØ¹ â†’ Ù†Ø¹ØªØ¨Ø± Ø§Ù„ØªØ¬Ø±Ø¨Ø© Ù…Ø³ØªÙ‡Ù„ÙƒØ©.
     if (storedSig != null && storedSig.isNotEmpty) {
-      final expected = await _trialSignature(
-        earliestStartedAt.toIso8601String(),
-        machineId,
-      );
+      final expected = storedSig.startsWith('v2:')
+          ? await _trialSignature(earliestStartedAt.toIso8601String(), machineId)
+          : await _trialSignature(
+              earliestStartedAt.toIso8601String(),
+              machineId,
+              legacy: true,
+            );
       if (!_constantTimeEquals(expected, storedSig)) {
         isConsumed = true;
       }
     }
 
-    // فحص التلاعب بساعة وتاريخ النظام إلى الخلف (Anti Clock-Rollback)
+    // ÙØ­Øµ Ø§Ù„ØªÙ„Ø§Ø¹Ø¨ Ø¨Ø³Ø§Ø¹Ø© ÙˆØªØ§Ø±ÙŠØ® Ø§Ù„Ù†Ø¸Ø§Ù… Ø¥Ù„Ù‰ Ø§Ù„Ø®Ù„Ù (Anti Clock-Rollback)
     final now = DateTime.now();
     if (now.isBefore(earliestStartedAt)) {
       isConsumed = true;
     }
 
-    // إذا مر 15 يوماً تعتبر مستهلكة نهائياً وقطعية
+    // Ø¥Ø°Ø§ Ù…Ø± 15 ÙŠÙˆÙ…Ø§Ù‹ ØªØ¹ØªØ¨Ø± Ù…Ø³ØªÙ‡Ù„ÙƒØ© Ù†Ù‡Ø§Ø¦ÙŠØ§Ù‹ ÙˆÙ‚Ø·Ø¹ÙŠØ©
     if (now.difference(earliestStartedAt).inDays >= trialDays) {
       isConsumed = true;
     }
@@ -420,18 +582,18 @@ XQIDAQAB
       machineId: machineId,
     );
 
-    // مزامنة فورية للقفل العتادي عبر جميع الطبقات لضمان عدم إمكانية الالتفاف عليه
+    // Ù…Ø²Ø§Ù…Ù†Ø© ÙÙˆØ±ÙŠØ© Ù„Ù„Ù‚ÙÙ„ Ø§Ù„Ø¹ØªØ§Ø¯ÙŠ Ø¹Ø¨Ø± Ø¬Ù…ÙŠØ¹ Ø§Ù„Ø·Ø¨Ù‚Ø§Øª Ù„Ø¶Ù…Ø§Ù† Ø¹Ø¯Ù… Ø¥Ù…ÙƒØ§Ù†ÙŠØ© Ø§Ù„Ø§Ù„ØªÙØ§Ù Ø¹Ù„ÙŠÙ‡
     await _syncTrialRecordAcrossStores(state);
 
     return state;
   }
 
-  /// مزامنة وتأمين حفظ سجل التجربة على جميع المستويات
+  /// Ù…Ø²Ø§Ù…Ù†Ø© ÙˆØªØ£Ù…ÙŠÙ† Ø­ÙØ¸ Ø³Ø¬Ù„ Ø§Ù„ØªØ¬Ø±Ø¨Ø© Ø¹Ù„Ù‰ Ø¬Ù…ÙŠØ¹ Ø§Ù„Ù…Ø³ØªÙˆÙŠØ§Øª
   Future<void> _syncTrialRecordAcrossStores(_MachineTrialState state) async {
     final iso = state.startedAt.toIso8601String();
     final signature = await _trialSignature(iso, state.machineId);
 
-    // 1. حفظ في قاعدة بيانات SQLite
+    // 1. Ø­ÙØ¸ ÙÙŠ Ù‚Ø§Ø¹Ø¯Ø© Ø¨ÙŠØ§Ù†Ø§Øª SQLite
     try {
       await database.insert(
         'app_settings',
@@ -452,7 +614,7 @@ XQIDAQAB
       }
     } catch (_) {}
 
-    // 2. تثبيت في Windows Registry (مستقل عن ملفات التطبيق وقاعدة البيانات)
+    // 2. ØªØ«Ø¨ÙŠØª ÙÙŠ Windows Registry (Ù…Ø³ØªÙ‚Ù„ Ø¹Ù† Ù…Ù„ÙØ§Øª Ø§Ù„ØªØ·Ø¨ÙŠÙ‚ ÙˆÙ‚Ø§Ø¹Ø¯Ø© Ø§Ù„Ø¨ÙŠØ§Ù†Ø§Øª)
     if (Platform.isWindows) {
       try {
         await Process.run('reg', ['add', registryTrialKey, '/v', 'TrialStartedAt', '/d', iso, '/f']);
@@ -465,7 +627,7 @@ XQIDAQAB
       } catch (_) {}
     }
 
-    // 3. تثبيت في ملف القفل العتادي المخفي لنظام التشغيل
+    // 3. ØªØ«Ø¨ÙŠØª ÙÙŠ Ù…Ù„Ù Ø§Ù„Ù‚ÙÙ„ Ø§Ù„Ø¹ØªØ§Ø¯ÙŠ Ø§Ù„Ù…Ø®ÙÙŠ Ù„Ù†Ø¸Ø§Ù… Ø§Ù„ØªØ´ØºÙŠÙ„
     try {
       final file = await _getHardwareTrialFile();
       final content = '$iso|${state.isConsumed ? 'CONSUMED' : 'ACTIVE'}|${state.machineId}|$signature';
@@ -473,7 +635,7 @@ XQIDAQAB
     } catch (_) {}
   }
 
-  /// هل الفترة التجريبية متاحة حالياً للتشغيل على هذا الجهاز؟
+  /// Ù‡Ù„ Ø§Ù„ÙØªØ±Ø© Ø§Ù„ØªØ¬Ø±ÙŠØ¨ÙŠØ© Ù…ØªØ§Ø­Ø© Ø­Ø§Ù„ÙŠØ§Ù‹ Ù„Ù„ØªØ´ØºÙŠÙ„ Ø¹Ù„Ù‰ Ù‡Ø°Ø§ Ø§Ù„Ø¬Ù‡Ø§Ø²ØŸ
   Future<bool> isTrialAvailable() async {
     final machineId = await getMachineId();
     final trial = await _readMachineTrialRecord(machineId);
@@ -483,16 +645,16 @@ XQIDAQAB
     return elapsed.inDays < trialDays;
   }
 
-  /// يفعّل النسخة التجريبية المجانية (15 يوماً) مرة واحدة فقط وقطعية لكل جهاز
+  /// ÙŠÙØ¹Ù‘Ù„ Ø§Ù„Ù†Ø³Ø®Ø© Ø§Ù„ØªØ¬Ø±ÙŠØ¨ÙŠØ© Ø§Ù„Ù…Ø¬Ø§Ù†ÙŠØ© (15 ÙŠÙˆÙ…Ø§Ù‹) Ù…Ø±Ø© ÙˆØ§Ø­Ø¯Ø© ÙÙ‚Ø· ÙˆÙ‚Ø·Ø¹ÙŠØ© Ù„ÙƒÙ„ Ø¬Ù‡Ø§Ø²
   Future<LicenseInfo> startTrial() async {
     final machineId = await getMachineId();
     
-    // منع تكرار أو إعادة بدء التجربة على نفس الجهاز
+    // Ù…Ù†Ø¹ ØªÙƒØ±Ø§Ø± Ø£Ùˆ Ø¥Ø¹Ø§Ø¯Ø© Ø¨Ø¯Ø¡ Ø§Ù„ØªØ¬Ø±Ø¨Ø© Ø¹Ù„Ù‰ Ù†ÙØ³ Ø§Ù„Ø¬Ù‡Ø§Ø²
     final existing = await _readMachineTrialRecord(machineId);
     if (existing != null) {
       final elapsed = DateTime.now().difference(existing.startedAt);
       if (existing.isConsumed || elapsed.inDays >= trialDays) {
-        const errorMsg = 'لقد تم استهلاك الفترة التجريبية المجانية (15 يوماً) بالكامل على هذا الجهاز سابقاً. لا يمكن بدء فترة تجريبية جديدة، يلزم تفعيل كود الاشتراك الرسمي للاستمرار.';
+        const errorMsg = 'Ù„Ù‚Ø¯ ØªÙ… Ø§Ø³ØªÙ‡Ù„Ø§Ùƒ Ø§Ù„ÙØªØ±Ø© Ø§Ù„ØªØ¬Ø±ÙŠØ¨ÙŠØ© Ø§Ù„Ù…Ø¬Ø§Ù†ÙŠØ© (15 ÙŠÙˆÙ…Ø§Ù‹) Ø¨Ø§Ù„ÙƒØ§Ù…Ù„ Ø¹Ù„Ù‰ Ù‡Ø°Ø§ Ø§Ù„Ø¬Ù‡Ø§Ø² Ø³Ø§Ø¨Ù‚Ø§Ù‹. Ù„Ø§ ÙŠÙ…ÙƒÙ† Ø¨Ø¯Ø¡ ÙØªØ±Ø© ØªØ¬Ø±ÙŠØ¨ÙŠØ© Ø¬Ø¯ÙŠØ¯Ø©ØŒ ÙŠÙ„Ø²Ù… ØªÙØ¹ÙŠÙ„ ÙƒÙˆØ¯ Ø§Ù„Ø§Ø´ØªØ±Ø§Ùƒ Ø§Ù„Ø±Ø³Ù…ÙŠ Ù„Ù„Ø§Ø³ØªÙ…Ø±Ø§Ø±.';
         final unlicensed = LicenseInfo(
           status: LicenseStatus.unlicensed,
           machineId: machineId,
@@ -503,7 +665,7 @@ XQIDAQAB
         throw Exception(errorMsg);
       }
 
-      // إذا كانت التجربة ما زالت سارية ضمن مدة الـ 15 يوماً
+      // Ø¥Ø°Ø§ ÙƒØ§Ù†Øª Ø§Ù„ØªØ¬Ø±Ø¨Ø© Ù…Ø§ Ø²Ø§Ù„Øª Ø³Ø§Ø±ÙŠØ© Ø¶Ù…Ù† Ù…Ø¯Ø© Ø§Ù„Ù€ 15 ÙŠÙˆÙ…Ø§Ù‹
       final currentTrial = await _getTrialInfo(machineId);
       if (currentTrial != null && currentTrial.isTrialMode) {
         licenseNotifier.value = currentTrial;
@@ -511,7 +673,7 @@ XQIDAQAB
       }
     }
     
-    // تشغيل التجربة لأول مرة قطعية على هذا الجهاز
+    // ØªØ´ØºÙŠÙ„ Ø§Ù„ØªØ¬Ø±Ø¨Ø© Ù„Ø£ÙˆÙ„ Ù…Ø±Ø© Ù‚Ø·Ø¹ÙŠØ© Ø¹Ù„Ù‰ Ù‡Ø°Ø§ Ø§Ù„Ø¬Ù‡Ø§Ø²
     final now = DateTime.now();
     final newState = _MachineTrialState(
       startedAt: now,
@@ -527,13 +689,13 @@ XQIDAQAB
       expiryDate: now.add(const Duration(days: trialDays)),
       daysRemaining: trialDays,
       isTrialMode: true,
-      errorMessage: 'أنت الآن في النسخة التجريبية المجانية لمدة $trialDays يوماً.',
+      errorMessage: 'Ø£Ù†Øª Ø§Ù„Ø¢Ù† ÙÙŠ Ø§Ù„Ù†Ø³Ø®Ø© Ø§Ù„ØªØ¬Ø±ÙŠØ¨ÙŠØ© Ø§Ù„Ù…Ø¬Ø§Ù†ÙŠØ© Ù„Ù…Ø¯Ø© $trialDays ÙŠÙˆÙ…Ø§Ù‹.',
     );
     licenseNotifier.value = info;
     return info;
   }
 
-  /// معلومات النسخة التجريبية إن كانت ما زالت سارية، وإلا null.
+  /// Ù…Ø¹Ù„ÙˆÙ…Ø§Øª Ø§Ù„Ù†Ø³Ø®Ø© Ø§Ù„ØªØ¬Ø±ÙŠØ¨ÙŠØ© Ø¥Ù† ÙƒØ§Ù†Øª Ù…Ø§ Ø²Ø§Ù„Øª Ø³Ø§Ø±ÙŠØ©ØŒ ÙˆØ¥Ù„Ø§ null.
   Future<LicenseInfo?> _getTrialInfo(String machineId) async {
     try {
       final state = await _readMachineTrialRecord(machineId);
@@ -560,8 +722,9 @@ XQIDAQAB
     }
   }
 
-  /// Internal token verification
-  LicenseInfo _verifyToken(String token, String currentMachineId) {
+  /// Internal token verification â€” public so tests can exercise the exact
+  /// signature / app-binding / machine / tier path used in production.
+  LicenseInfo verifyToken(String token, String currentMachineId) {
     if (token.isEmpty) {
       return LicenseInfo(
         status: LicenseStatus.unlicensed,
@@ -572,7 +735,7 @@ XQIDAQAB
     try {
       final jwt = JWT.verify(
         token,
-        RSAPublicKey(publicKeyPem),
+        RSAPublicKey(_publicKeyPem),
         checkExpiresIn: false, // We check exp manually for precise messaging
       );
 
@@ -581,7 +744,7 @@ XQIDAQAB
         return LicenseInfo(
           status: LicenseStatus.invalidSignature,
           machineId: currentMachineId,
-          errorMessage: 'بنية كود الترخيص غير صالحة',
+          errorMessage: 'Ø¨Ù†ÙŠØ© ÙƒÙˆØ¯ Ø§Ù„ØªØ±Ø®ÙŠØµ ØºÙŠØ± ØµØ§Ù„Ø­Ø©',
         );
       }
 
@@ -589,7 +752,7 @@ XQIDAQAB
         return LicenseInfo(
           status: LicenseStatus.invalidSignature,
           machineId: currentMachineId,
-          errorMessage: 'هذا الكود مخصص لتطبيق آخر',
+          errorMessage: 'Ù‡Ø°Ø§ Ø§Ù„ÙƒÙˆØ¯ Ù…Ø®ØµØµ Ù„ØªØ·Ø¨ÙŠÙ‚ Ø¢Ø®Ø±',
         );
       }
 
@@ -603,7 +766,7 @@ XQIDAQAB
           status: LicenseStatus.machineMismatch,
           machineId: currentMachineId,
           clientName: clientName,
-          errorMessage: 'كود الترخيص هذا مخصص لجهاز كمبيوتر آخر.\n(كود هذا الجهاز: $currentMachineId)',
+          errorMessage: 'ÙƒÙˆØ¯ Ø§Ù„ØªØ±Ø®ÙŠØµ Ù‡Ø°Ø§ Ù…Ø®ØµØµ Ù„Ø¬Ù‡Ø§Ø² ÙƒÙ…Ø¨ÙŠÙˆØªØ± Ø¢Ø®Ø±.\n(ÙƒÙˆØ¯ Ù‡Ø°Ø§ Ø§Ù„Ø¬Ù‡Ø§Ø²: $currentMachineId)',
         );
       }
 
@@ -618,13 +781,25 @@ XQIDAQAB
           clientName: clientName,
           expiryDate: expiryDate,
           daysRemaining: 0,
-          errorMessage: 'انتهت صلاحية هذا الترخيص بتاريخ ${expiryDate.toLocal().toString().split(" ").first}. يرجى التجديد.',
+          errorMessage: 'Ø§Ù†ØªÙ‡Øª ØµÙ„Ø§Ø­ÙŠØ© Ù‡Ø°Ø§ Ø§Ù„ØªØ±Ø®ÙŠØµ Ø¨ØªØ§Ø±ÙŠØ® ${expiryDate.toLocal().toString().split(" ").first}. ÙŠØ±Ø¬Ù‰ Ø§Ù„ØªØ¬Ø¯ÙŠØ¯.',
         );
       }
 
       final daysRemaining = expiryDate.difference(now).inDays;
-      final tierStr = (payload['tier'] as String? ?? 'premium').trim().toLowerCase();
-      final tier = (tierStr == 'standard') ? LicenseTier.standard : LicenseTier.premium;
+      final tierStr = (payload['tier'] as String? ??
+              payload['plan'] as String? ??
+              'premium')
+          .trim()
+          .toLowerCase();
+      if (tierStr != 'standard' && tierStr != 'premium' && tierStr != 'pro') {
+        return LicenseInfo(
+          status: LicenseStatus.invalidSignature,
+          machineId: currentMachineId,
+          errorMessage: 'Ø¨Ø§Ù‚Ø© ØºÙŠØ± Ù…Ø¹Ø±ÙˆÙØ© Ø¯Ø§Ø®Ù„ ÙƒÙˆØ¯ Ø§Ù„ØªØ±Ø®ÙŠØµ ($tierStr)',
+        );
+      }
+      final tier =
+          (tierStr == 'standard') ? LicenseTier.standard : LicenseTier.premium;
 
       return LicenseInfo(
         status: LicenseStatus.active,
@@ -638,13 +813,13 @@ XQIDAQAB
       return LicenseInfo(
         status: LicenseStatus.invalidSignature,
         machineId: currentMachineId,
-        errorMessage: 'توقيع كود الترخيص غير صالح: ${e.message}',
+        errorMessage: 'ØªÙˆÙ‚ÙŠØ¹ ÙƒÙˆØ¯ Ø§Ù„ØªØ±Ø®ÙŠØµ ØºÙŠØ± ØµØ§Ù„Ø­: ${e.message}',
       );
     } catch (e) {
       return LicenseInfo(
         status: LicenseStatus.invalidSignature,
         machineId: currentMachineId,
-        errorMessage: 'كود ترخيص غير صالح: $e',
+        errorMessage: 'ÙƒÙˆØ¯ ØªØ±Ø®ÙŠØµ ØºÙŠØ± ØµØ§Ù„Ø­: $e',
       );
     }
   }
@@ -653,7 +828,7 @@ XQIDAQAB
   Future<LicenseInfo> activateLicense(String rawToken) async {
     final cleanToken = rawToken.trim();
     final machineId = await getMachineId();
-    final result = _verifyToken(cleanToken, machineId);
+    final result = verifyToken(cleanToken, machineId);
 
     if (result.status == LicenseStatus.active) {
       await database.insert(

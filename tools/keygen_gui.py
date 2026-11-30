@@ -15,27 +15,23 @@ import jwt
 
 try:
     from key_loader import load_private_key_pem, PrivateKeyNotFound
+    from license_core import build_payload, sign_payload, verify_license
 
     PRIVATE_KEY_PEM = load_private_key_pem()
 except PrivateKeyNotFound as error:
     messagebox.showerror("مفتاح التوقيع مفقود", str(error))
     sys.exit(1)
+except ImportError as error:
+    messagebox.showerror("ملفات التوليد ناقصة", str(error))
+    sys.exit(1)
 
 
 def generate_license(machine_id: str, days_valid: int, client_name: str = "", tier: str = "premium") -> str:
-    clean_id = machine_id.strip().upper()
-    now_utc = datetime.datetime.now(datetime.timezone.utc)
-    expiry = now_utc + datetime.timedelta(days=days_valid)
-    
-    payload = {
-        'machine_id': clean_id,
-        'client': client_name.strip(),
-        'tier': tier.strip().lower(),
-        'exp': int(expiry.timestamp()),
-        'iat': int(now_utc.timestamp()),
-    }
-    
-    return jwt.encode(payload, PRIVATE_KEY_PEM, algorithm='RS256')
+    payload = build_payload(machine_id, days_valid, client_name, tier)
+    token = sign_payload(payload, PRIVATE_KEY_PEM)
+    # تحقق طرف لطرف بنفس المفتاح العام المضمّن في التطبيق (يشمل حقل app).
+    verify_license(token, machine_id=machine_id)
+    return token
 
 class KeygenApp(tk.Tk):
     def __init__(self):

@@ -78,15 +78,19 @@ void main() {
     expect(await auth.lockRemaining('user:admin'), isNull);
   });
 
-  test('قفل الـ PIN منفصل عن قفل اسم المستخدم', () async {
+  test('قفل الـ PIN على مستوى الجهاز ومنفصل عن قفل اسم المستخدم', () async {
     final auth = AuthService(database: db);
     await _seedAdmin(auth);
 
+    // العدّاد مربوط بالجهاز (pin:device) لا بقيمة PIN مُخمَّنة، وإلا استطاع
+    // المهاجم تجربة كل الأرقام بلا قفل.
     for (var i = 0; i < 5; i++) {
       expect(await auth.loginWithPin('0000'), isFalse);
     }
-    expect(await auth.lockRemaining('pin:0000'), isNotNull);
-    // اسم المستخدم لا يزال متاحاً
+    expect(await auth.lockRemaining('pin:device'), isNotNull);
+    // حتى PIN الصحيح لا يفتح أثناء القفل.
+    expect(await auth.loginWithPin('123456'), isFalse);
+    // اسم المستخدم لا يزال متاحاً (القفلان منفصلان).
     expect(await auth.login(username: 'admin', password: 'Admin@12345'), isTrue);
   });
 

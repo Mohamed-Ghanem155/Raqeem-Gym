@@ -3,10 +3,15 @@ import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// قائمة صريحة بالأجهزة المسموحة للقراءة (COM / Bluetooth).
-/// القائمة الفارغة تعني «السماح للكل» للتوافق مع التثبيتات القديمة.
+///
+/// الوضع المتشدد (الافتراضي للتثبيتات الجديدة): لا يُقرأ إلا من الأجهزة
+/// المكتوبة صراحةً. التثبيتات القديمة تبقى على «القائمة الفارغة = السماح
+/// للكل» حتى لا تتعطل أجهزتها بعد التحديث، مع إمكانية تفعيل التشدد من شاشة
+/// تشخيص الأجهزة.
 class DeviceAllowlistService {
   static const String _comKey = 'allowed_com_ports';
   static const String _btKey = 'allowed_bluetooth_addresses';
+  static const String _strictKey = 'device_allowlist_strict';
 
   Future<Set<String>> allowedComPorts() async {
     final prefs = await SharedPreferences.getInstance();
@@ -30,5 +35,24 @@ class DeviceAllowlistService {
   Future<void> setAllowedBluetoothAddresses(Set<String> addresses) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_btKey, jsonEncode(addresses.toList()));
+  }
+
+  /// هل نرفض أي جهاز غير مذكور صراحةً؟
+  Future<bool> strictMode() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getBool(_strictKey) ?? true;
+  }
+
+  Future<void> setStrictMode(bool strict) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_strictKey, strict);
+  }
+
+  /// تُستدعى مرة واحدة عند الإقلاع: تثبيت الوضع المتشدد للتثبيتات الجديدة،
+  /// وإبقاء التثبيتات القديمة مرنة حتى يضبط المدير قائمته.
+  Future<void> configureDefaults({required bool existingInstallation}) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (prefs.containsKey(_strictKey)) return;
+    await prefs.setBool(_strictKey, !existingInstallation);
   }
 }

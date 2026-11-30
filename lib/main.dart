@@ -12,6 +12,10 @@ import 'core/services/subscription_status_service.dart';
 import 'core/services/backup_service.dart';
 import 'core/services/thermal_printer_service.dart';
 import 'core/services/external_scanner_service.dart';
+import 'core/services/licensing_service.dart';
+import 'core/services/audit_log_service.dart';
+import 'core/services/auth_service.dart';
+import 'core/services/device_allowlist_service.dart';
 import 'core/utils/platform_utils.dart';
 
 Future<void> initializeApp() async {
@@ -59,6 +63,40 @@ Future<void> initializeApp() async {
   }
 
   await di.init();
+
+  // الترخيص يُفحص قبل رسم أي شاشة: الشاشة الأولى إما تفعيل أو دخول.
+  try {
+    await di.sl<LicensingService>().validateLicense();
+  } catch (e) {
+    debugPrint('[Main] License validation failed: $e');
+  }
+
+  // فحص سلسلة سجل التدقيق — أي عبث يُسجَّل ويظهر في شاشة التدقيق.
+  try {
+    final audit = di.sl<AuditLogService>();
+    final intact = await audit.verifyChain();
+    if (!intact) {
+      debugPrint('[Main] AUDIT CHAIN BROKEN — sensitive log may be tampered.');
+      await audit.log(
+        action: 'كسر سلسلة سجل التدقيق',
+        entityType: 'audit_log',
+        details: 'فشل التحقق من سلسلة الهاش عند بدء التشغيل',
+      );
+    }
+  } catch (e) {
+    debugPrint('[Main] Audit chain verification failed: $e');
+  }
+
+  // الأجهزة الخارجية: التثبيتات الجديدة تبدأ بقائمة سماح مغلقة، والقديمة
+  // تحتفظ بالسلوك المرن حتى يضبط المدير قائمته من شاشة التشخيص.
+  try {
+    final hasUsers = await di.sl<AuthService>().hasAnyUsers();
+    await di
+        .sl<DeviceAllowlistService>()
+        .configureDefaults(existingInstallation: hasUsers);
+  } catch (e) {
+    debugPrint('[Main] Device allowlist defaults failed: $e');
+  }
 
   // External scanner/scale bridge: Windows COM / Android Bluetooth SPP.
   await di.sl<ExternalScannerService>().start();

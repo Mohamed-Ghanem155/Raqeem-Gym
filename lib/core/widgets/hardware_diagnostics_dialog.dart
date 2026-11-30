@@ -102,8 +102,17 @@ class _HardwareDiagnosticsDialogState extends State<HardwareDiagnosticsDialog> {
     final btIds = comIds.isEmpty ? ids.toSet() : <String>{};
     final allowedCom = await service.allowedComPorts();
     final allowedBt = await service.allowedBluetoothAddresses();
-    final selectedCom = comIds.where((id) => allowedCom.isEmpty || allowedCom.contains(id.toUpperCase())).toSet();
-    final selectedBt = btIds.where((id) => allowedBt.isEmpty || allowedBt.contains(id.toUpperCase())).toSet();
+    var strict = await service.strictMode();
+    final selectedCom = strict
+        ? comIds.where((id) => allowedCom.contains(id.toUpperCase())).toSet()
+        : comIds
+            .where((id) => allowedCom.isEmpty || allowedCom.contains(id.toUpperCase()))
+            .toSet();
+    final selectedBt = strict
+        ? btIds.where((id) => allowedBt.contains(id.toUpperCase())).toSet()
+        : btIds
+            .where((id) => allowedBt.isEmpty || allowedBt.contains(id.toUpperCase()))
+            .toSet();
 
     if (!mounted) return;
     showDialog(
@@ -118,6 +127,17 @@ class _HardwareDiagnosticsDialogState extends State<HardwareDiagnosticsDialog> {
                 : SingleChildScrollView(
                     child: Column(
                       children: [
+                        SwitchListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: const Text('الوضع المتشدد', style: TextStyle(fontSize: 13)),
+                          subtitle: const Text(
+                            'عند التشغيل: لا يُقرأ إلا من الأجهزة المحددة أدناه.',
+                            style: TextStyle(fontSize: 11),
+                          ),
+                          value: strict,
+                          onChanged: (v) => setDialogState(() => strict = v),
+                        ),
+                        const Divider(height: 8),
                         for (final id in ids)
                           CheckboxListTile(
                             title: Text(id),
@@ -154,6 +174,7 @@ class _HardwareDiagnosticsDialogState extends State<HardwareDiagnosticsDialog> {
                 await service.setAllowedBluetoothAddresses(
                   selectedBt.map((e) => e.toUpperCase()).toSet(),
                 );
+                await service.setStrictMode(strict);
                 if (context.mounted) Navigator.pop(ctx);
               },
               child: const Text('حفظ'),

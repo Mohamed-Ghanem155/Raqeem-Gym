@@ -28,6 +28,12 @@ class AuthService {
   /// مدة القفل المؤقت بعد تجاوز الحد.
   static const Duration lockoutDuration = Duration(minutes: 5);
 
+  /// بعد هذا التاريخ لا تُقبل صيغ التجزئة القديمة (SHA-256 / PIN نصي).
+  /// الحساب الخامل يجب أن يُعاد تعيين كلمة مروره من شاشة المستخدمين.
+  static final DateTime legacyHashCutoff = DateTime(2027, 6, 30);
+
+  static bool get legacyHashesExpired => DateTime.now().isAfter(legacyHashCutoff);
+
   /// مرجع اختياضي لخدمة سلامة الساعة (لاستخدام الوقت الموثوق الذي لا يتراجع).
   ClockIntegrityService? clockIntegrity;
 
@@ -217,6 +223,19 @@ class AuthService {
       final storedSalt = userRow['salt'] as String?;
       final storedPin = userRow['pin'] as String?;
 
+      if (_legacyHashBlocked(storedHash) || _legacyHashBlocked(storedPin)) {
+        lastLoginError =
+            'هذا الحساب ما زال يستخدم صيغة تجزئة قديمة غير آمنة، وانتهت مهلة '
+            'الترقية. اطلب من مدير النظام إعادة تعيين كلمة المرور ورمز PIN.';
+        await _log(
+          'محاولة دخول بصيغة قديمة منتهية المهلة',
+          'user',
+          '${userRow['id']}',
+          cleanUsername,
+        );
+        return false;
+      }
+
       final passwordCheck =
           _verifyPasswordResult(storedHash, storedSalt, cleanPassword);
       final pinCheck = _verifyPinResult(storedPin, cleanPassword);
@@ -254,6 +273,13 @@ class AuthService {
     }
   }
 
+  /// هل الحساب محبوس بسبب صيغة تجزئة قديمة انتهت مهلتها؟
+  bool _legacyHashBlocked(String? stored) {
+    if (stored == null || stored.isEmpty) return false;
+    if (stored.startsWith(PasswordHasher.prefix)) return false;
+    return legacyHashesExpired;
+  }
+
   /// تحقق يدعم PBKDF2 الجديد وصيغ SHA-256 القديمة (لترقية الحسابات القديمة).
   ({bool matches, bool needsUpgrade}) _verifyPasswordResult(
       String? storedHash, String? storedSalt, String password) {
@@ -285,7 +311,9 @@ class AuthService {
     try {
       final cleanPin = pin.trim();
       if (cleanPin.isEmpty) return false;
-      final identifier = 'pin:$cleanPin';
+      // العدّاد مربوط بالجهاز لا بقيمة الـ PIN: أي تخمين خاطئ يستهلك محاولة،
+      // فلا يستطيع المهاجم تجربة كل الأرقام بلا قفل.
+      const identifier = 'pin:device';
 
       final locked = await lockRemaining(identifier);
       if (locked != null) {
@@ -298,6 +326,7 @@ class AuthService {
       Map<String, dynamic>? matched;
       ({bool matches, bool needsUpgrade})? check;
       for (final row in rows) {
+        if (_legacyHashBlocked(row['pin'] as String?)) continue;
         final result = _verifyPinResult(row['pin'] as String?, cleanPin);
         if (result.matches) {
           matched = row;
@@ -308,6 +337,14 @@ class AuthService {
 
       if (matched == null) {
         await _registerFailure(identifier);
+        if (await lockRemaining(identifier) != null) {
+          await _log(
+            'قفل الدخول بـ PIN بعد محاولات فاشلة',
+            'user',
+            null,
+            'تم قفل الجهاز مؤقتاً بعد $maxFailedAttempts محاولات',
+          );
+        }
         return false;
       }
 
@@ -342,7 +379,14 @@ class AuthService {
   }
 
   /// كتابة عملية في سجل التدقيق (بدون إيقاف العملية الأصلية عند الفشل).
-  Future<void> _log(String action, String entityType, String? entityId, String? details) async {
+  Future<void> _log(
+    String action,
+    String entityType,
+    String? entityId,
+    String? details, {
+    String? beforeValue,
+    String? afterValue,
+  }) async {
     try {
       await AuditLogService(database: database).log(
         action: action,
@@ -350,8 +394,20 @@ class AuthService {
         entityId: entityId,
         details: details,
         username: currentUser?.username,
+        beforeValue: beforeValue,
+        afterValue: afterValue,
       );
     } catch (_) {}
+  }
+
+  /// ملخص آمن لحالة المستخدم (بدون أي هاش أو PIN) قبل/بعد التعديل.
+  String _userStateSummary(Map<String, dynamic>? row) {
+    if (row == null) return 'غير موجود';
+    final role = row['role']?.toString() ?? '?';
+    final active = (row['isActive'] as num?)?.toInt() == 1 ? 'نشط' : 'معطّل';
+    final mustChange =
+        (row['mustChangePassword'] as num?)?.toInt() == 1 ? 'تغيير إجباري' : 'عادي';
+    return '$role — $active — كلمة المرور: $mustChange';
   }
 
   /// قائمة كل المستخدمين (للإدارة).
@@ -418,6 +474,14 @@ class AuthService {
   Future<void> updateUser(AppUser user, {String? newPassword}) async {
     if (user.id == null) return;
 
+    final oldRows = await database.query(
+      'users',
+      where: 'id = ?',
+      whereArgs: [user.id],
+      limit: 1,
+    );
+    final before = _userStateSummary(oldRows.isEmpty ? null : oldRows.first);
+
     // حراسة آخر مدير نشط: لا يمكن تنزيل صلاحية أو تعطيل آخر مدير في النظام.
     final isLosingAdmin = user.role != UserRole.admin || !user.isActive;
     if (isLosingAdmin) {
@@ -453,12 +517,19 @@ class AuthService {
       currentUserNotifier.value = user;
     }
 
+    final passwordChanged = newPassword != null && newPassword.trim().isNotEmpty;
     await _log(
       'تعديل مستخدم',
       'user',
       '${user.id}',
       '${user.username} — الدور: ${user.role.name} — نشط: ${user.isActive}'
-          '${newPassword != null && newPassword.trim().isNotEmpty ? ' — تم تغيير كلمة المرور' : ''}',
+          '${passwordChanged ? ' — تم تغيير كلمة المرور' : ''}',
+      beforeValue: before,
+      afterValue: _userStateSummary({
+        'role': user.role.name,
+        'isActive': user.isActive ? 1 : 0,
+        'mustChangePassword': passwordChanged ? 0 : 0,
+      }),
     );
   }
 
@@ -490,6 +561,16 @@ class AuthService {
     if (refreshed.isNotEmpty && currentUser?.id == userId) {
       currentUserNotifier.value = AppUser.fromMap(refreshed.first);
     }
+    await _log(
+      'تغيير كلمة المرور/PIN',
+      'user',
+      '$userId',
+      newPin == null || newPin.trim().isEmpty
+          ? 'كلمة المرور فقط'
+          : 'كلمة المرور ورمز PIN',
+      beforeValue: 'بيانات دخول قديمة (مشفّرة)',
+      afterValue: 'بيانات دخول جديدة (مشفّرة)',
+    );
   }
 
   Future<void> deleteUser(int userId) async {
@@ -501,7 +582,15 @@ class AuthService {
         throw Exception('لا يمكن حذف حساب المدير الرئيسي للنظام (لا يوجد مدير نشط آخر)');
       }
     }
+    final before = userRow.isEmpty ? null : userRow.first;
     await database.delete('users', where: 'id = ?', whereArgs: [userId]);
-    await _log('حذف مستخدم', 'user', '$userId', userRow.isNotEmpty ? '${userRow.first['username']}' : null);
+    await _log(
+      'حذف مستخدم',
+      'user',
+      '$userId',
+      before == null ? null : '${before['username']}',
+      beforeValue: _userStateSummary(before),
+      afterValue: 'محذوف',
+    );
   }
 }

@@ -361,7 +361,12 @@ CREATE TABLE subscriptions (
     }
 
     if (oldVersion < 3) {
-      await db.execute('ALTER TABLE members ADD COLUMN code TEXT UNIQUE');
+      // SQLite لا يسمح بإضافة عمود UNIQUE عبر ALTER TABLE. نضيف العمود ثم
+      // نفرّد القيم بمؤشر مستقل (NULL مسموح له أكثر من صف في SQLite).
+      await _addColumnIfMissing(db, 'members', 'code', 'TEXT');
+      await db.execute(
+        'CREATE UNIQUE INDEX IF NOT EXISTS idx_members_code ON members(code)',
+      );
       await db.execute('ALTER TABLE members ADD COLUMN height REAL');
       await db.execute('ALTER TABLE members ADD COLUMN weight REAL');
       await db.execute('ALTER TABLE members ADD COLUMN trainingProgram TEXT');
@@ -401,11 +406,17 @@ CREATE TABLE IF NOT EXISTS audit_log (
   entityId TEXT,
   details TEXT,
   rowHash TEXT,
-  prevHash TEXT
+  prevHash TEXT,
+  hashVersion INTEGER,
+  beforeValue TEXT,
+  afterValue TEXT
 )
 ''');
     await _addColumnIfMissing(db, 'audit_log', 'rowHash', 'TEXT');
     await _addColumnIfMissing(db, 'audit_log', 'prevHash', 'TEXT');
+    await _addColumnIfMissing(db, 'audit_log', 'hashVersion', 'INTEGER');
+    await _addColumnIfMissing(db, 'audit_log', 'beforeValue', 'TEXT');
+    await _addColumnIfMissing(db, 'audit_log', 'afterValue', 'TEXT');
   }
 
   /// محاولات الدخول الفاشلة — تُحفظ بشكل دائم حتى لا يُصفّر العدّاد

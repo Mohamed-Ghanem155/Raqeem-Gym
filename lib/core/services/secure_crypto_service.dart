@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:pointycastle/export.dart';
 
@@ -46,6 +47,26 @@ class SecureCryptoService {
     return base64.encode(await _loadOrCreateKey());
   }
 
+  /// اشتقاق مفتاح مستقل لكل غرض (HKDF-SHA256) حتى لا يفتح تسرّب مفتاح
+  /// واحد كل شيء: النسخ، سلسلة التدقيق، والتجربة.
+  Future<Uint8List> derivedKey(String purpose) async {
+    final master = await _loadOrCreateKey();
+    // HKDF-Extract ثم HKDF-Expand لبلوك واحد بطول 32 بايت.
+    final prk = Hmac(sha256, utf8.encode('raqeem-gym-hkdf-v1'))
+        .convert(master)
+        .bytes;
+    final okm = Hmac(sha256, prk)
+        .convert([...utf8.encode(purpose), 0x01])
+        .bytes;
+    return Uint8List.fromList(okm);
+  }
+
+  Future<String> derivedKeyBase64(String purpose) async =>
+      base64.encode(await derivedKey(purpose));
+
+  Future<Uint8List> _keyForPurpose(String? purpose) async =>
+      purpose == null ? _loadOrCreateKey() : derivedKey(purpose);
+
   /// استيراد مفتاح محفوظ من جهاز سابق — لازم يكون 32 بايت بالضبط.
   Future<void> importKeyBase64(String encoded) async {
     final decoded = base64.decode(encoded.trim());
@@ -66,30 +87,33 @@ class SecureCryptoService {
   }
 
   /// يُرجع: IV (12 بايت) + ciphertext + GCM tag.
-  Future<Uint8List> encrypt(Uint8List plain) async {
+  Future<Uint8List> encrypt(Uint8List plain, {String? purpose}) async {
     final random = Random.secure();
     final iv = Uint8List.fromList(
       List<int>.generate(_ivLength, (_) => random.nextInt(256)),
     );
-    final processed = _cipher(true, await _loadOrCreateKey(), iv).process(plain);
+    final processed =
+        _cipher(true, await _keyForPurpose(purpose), iv).process(plain);
     return Uint8List.fromList([...iv, ...processed]);
   }
 
-  Future<Uint8List> decrypt(Uint8List payload) async {
+  Future<Uint8List> decrypt(Uint8List payload, {String? purpose}) async {
     if (payload.length <= _ivLength + 16) {
       throw const FormatException('بيانات النسخة المشفرة غير صالحة');
     }
     final iv = payload.sublist(0, _ivLength);
     final ciphertext = payload.sublist(_ivLength);
-    return _cipher(false, await _loadOrCreateKey(), iv).process(ciphertext);
+    return _cipher(false, await _keyForPurpose(purpose), iv).process(ciphertext);
   }
 
   static final List<int> _magic = utf8.encode('RQENC1');
+  static const String backupKeyPurpose = 'backup-aes-v1';
 
   /// تشفير مع رأس يحدد الجهاز المالك — يمنع استعادة نسخة من جهاز آخر.
   Future<Uint8List> encryptWithOwner(Uint8List plain, String owner) async {
-    final headerBytes = utf8.encode(jsonEncode({'v': 1, 'owner': owner}));
-    final cipher = await encrypt(plain);
+    final headerBytes =
+        utf8.encode(jsonEncode({'v': 2, 'owner': owner, 'kdf': 'v2'}));
+    final cipher = await encrypt(plain, purpose: backupKeyPurpose);
     return Uint8List.fromList([
       ..._magic,
       headerBytes.length & 0xFF,
@@ -118,7 +142,8 @@ class SecureCryptoService {
     if (header['owner'] != expectedOwner) {
       throw StateError('هذه النسخة الاحتياطية مخصصة لجهاز آخر — لا يمكن استعادتها هنا.');
     }
-    return decrypt(payload.sublist(offset + len));
+    final purpose = header['kdf'] == 'v2' ? backupKeyPurpose : null;
+    return decrypt(payload.sublist(offset + len), purpose: purpose);
   }
 
   static bool _bytesEqual(List<int> a, List<int> b) {
