@@ -86,11 +86,13 @@ class ShiftService {
 
     try {
       final branchId = shift.branchId;
-      final payments = await _db.query(
-        'payments',
-        where: 'branchId = ?',
-        whereArgs: [branchId],
-      );
+      // فرع واحد (branchId null): المدفوعات بلا فرع فقط.
+      // فروع متعددة: المدفوعات المشتركة (بلا فرع) + مدفوعات فرع الوردية.
+      // مدفوعات الفروع التانية مستبعدة في الحالتين.
+      where: branchId == null
+          ? 'branchId IS NULL'
+          : '(branchId IS NULL OR branchId = ?)',
+      whereArgs: branchId == null ? [] : [branchId],
       final shiftStart = DateTime.tryParse(shift.openedAt) ?? DateTime.now();
       final shiftDay = shift.openedAt.length >= 10 ? shift.openedAt.substring(0, 10) : '';
       final shiftClose = shift.closedAt != null ? DateTime.tryParse(shift.closedAt!) : null;
