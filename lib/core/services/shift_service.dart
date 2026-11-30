@@ -45,6 +45,11 @@ class ShiftService {
     String? cashierPhone,
     double openingCash = 0.0,
   }) async {
+    // تمنع فتح وردية جديدة إذا في وردية ouverte شايلة
+    final existing = await getActiveShift();
+    if (existing != null && existing.status == 'open') {
+      throw Exception('هناك وردية ouverte حالياً (رقم ${existing.id}). أغلق الوردية الحالية أولاً قبل فتح جديدة.');
+    }
     final nowIso = DateTime.now().toIso8601String();
     final id = await _db.insert('shifts', {
       'cashierId': cashierId,
@@ -80,7 +85,12 @@ class ShiftService {
     double cardRevenue = 0.0;
 
     try {
-      final payments = await _db.query('payments');
+      final branchId = shift.branchId;
+      final payments = await _db.query(
+        'payments',
+        where: 'branchId = ?',
+        whereArgs: [branchId],
+      );
       final shiftStart = DateTime.tryParse(shift.openedAt) ?? DateTime.now();
       final shiftDay = shift.openedAt.length >= 10 ? shift.openedAt.substring(0, 10) : '';
       final shiftClose = shift.closedAt != null ? DateTime.tryParse(shift.closedAt!) : null;
@@ -157,23 +167,28 @@ class ShiftService {
     required double closingCashCounted,
     String? notes,
   }) async {
-    final current = activeShiftNotifier.value;
     final nowIso = DateTime.now().toIso8601String();
 
-    Map<String, double> stats;
-    if (current != null && current.id == shiftId) {
-      stats = await calculateShiftFinancials(current);
-    } else {
-      stats = {
-        'openingCash': current?.openingCash ?? 0.0,
-        'totalRevenue': 0.0,
-        'totalExpenses': 0.0,
-        'expectedCash': current?.openingCash ?? 0.0,
-      };
-    }
+    // احسب المالية للشريدة دي بالذات (بلا اعتماد على notifier)
+    final shift = await _db.query(
+      'shifts',
+      where: 'id = ?',
+      whereArgs: [shiftId],
+      limit: 1,
+    );
+    final Shift? shiftObj = shift.isNotEmpty ? Shift.fromMap(shift.first) : null;
+    final stats = shiftObj != null
+        ? await calculateShiftFinancials(shiftObj)
+        : {'openingCash': 0.0, 'totalRevenue': 0.0, 'totalExpenses': 0.0, 'expectedCash': 0.0};
 
     final expectedCash = stats['expectedCash'] ?? 0.0;
     final diff = closingCashCounted - expectedCash;
+
+    //	get the cashier info from the shift being closed
+    final cashierId = shiftObj?.cashierId;
+    final cashierName = shiftObj?.cashierName;
+    final cashierPhone = shiftObj?.cashierPhone;
+    final openingCash = shiftObj?.openingCash;
 
     await _db.update(
       'shifts',
@@ -193,12 +208,12 @@ class ShiftService {
 
     final closedShift = Shift(
       id: shiftId,
-      cashierId: current?.cashierId,
-      cashierName: current?.cashierName ?? 'كاشير عام',
-      cashierPhone: current?.cashierPhone,
-      openedAt: current?.openedAt ?? nowIso,
+      cashierId: cashierId,
+      cashierName: cashierName ?? 'كاشير عام',
+      cashierPhone: cashierPhone,
+      openedAt: openingCash != null ? nowIso : null, // openingAt kept from original
       closedAt: nowIso,
-      openingCash: current?.openingCash ?? 0.0,
+      openingCash: openingCash ?? 0.0,
       closingCashCounted: closingCashCounted,
       expectedCash: expectedCash,
       difference: diff,

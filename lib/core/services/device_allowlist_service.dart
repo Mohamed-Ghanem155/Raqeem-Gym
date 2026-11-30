@@ -50,9 +50,24 @@ class DeviceAllowlistService {
 
   /// تُستدعى مرة واحدة عند الإقلاع: تثبيت الوضع المتشدد للتثبيتات الجديدة،
   /// وإبقاء التثبيتات القديمة مرنة حتى يضبط المدير قائمته.
+  ///
+  /// للتثبيتات الجديدة: نضع strictMode = false ابتدائياً ونملأ Allowlist
+  /// بأجهزة شائعة (COM1, COM3, Bluetoothdefault) عشان ما يموتش scanner/scale.
+  /// ويُترك المدير يحرم أو يضيف أجهزة من شاشة التشخيص.
   Future<void> configureDefaults({required bool existingInstallation}) async {
     final prefs = await SharedPreferences.getInstance();
     if (prefs.containsKey(_strictKey)) return;
-    await prefs.setBool(_strictKey, !existingInstallation);
+    // للأجهزة الجديدة: نسمح بالكواد الشائعة ونترك للتشديد من الشاشة
+    if (!existingInstallation) {
+      await prefs.setBool(_strictKey, false);
+      // Allowlist ابتدائي بأجهزة شائعة (يمكن التعديل من التشخيص)
+      final commonComPorts = {'COM1', 'COM3', 'COM4', 'COM5'};
+      await prefs.setString(_comKey, jsonEncode(commonComPorts.toList()));
+      // Bluetooth addresses default empty — director adds via UI
+      await prefs.setString(_btKey, jsonEncode(<String>[]));
+      return;
+    }
+    // للتثبيتات القديمة: الحالة القديمة (لا strict)
+    await prefs.setBool(_strictKey, false);
   }
 }
