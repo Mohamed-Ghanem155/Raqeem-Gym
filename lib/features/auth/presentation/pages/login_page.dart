@@ -24,6 +24,13 @@ import '../widgets/password_form_widget.dart';
 import '../widgets/pin_display_dots_widget.dart';
 import '../widgets/pin_keypad_widget.dart';
 
+/// زر «دخول» اليدوي يُفعَّل فقط مع PIN قديم أقصر من 6 أرقام (4 أو 5):
+/// الـ PIN الجديد 6 أرقام ويُرسَل تلقائياً عند إدخال الرقم السادس، أما
+/// القديم فلا يصل لشرط الإرسال التلقائي أبداً، وبدون هذا الزر لا توجد
+/// أي وسيلة لإرساله.
+bool isPinManualSubmitEnabled(int pinLength) =>
+    pinLength >= 4 && pinLength < 6;
+
 class LoginPage extends StatelessWidget {
   const LoginPage({super.key});
 
@@ -117,6 +124,13 @@ class _LoginPageViewState extends State<_LoginPageView> with WindowListener {
       _enteredPin = '';
       _localError = null;
     });
+  }
+
+  /// إرسال يدوي للـ PIN القديم (4 أو 5 أرقام) عبر زر «دخول».
+  void _onPinSubmit() {
+    if (!isPinManualSubmitEnabled(_enteredPin.length)) return;
+    setState(() => _localError = null);
+    context.read<AuthBloc>().add(LoginWithPinSubmitted(_enteredPin));
   }
 
   void _onPasswordSubmit() {
@@ -308,13 +322,54 @@ class _LoginPageViewState extends State<_LoginPageView> with WindowListener {
                                 // PIN mode
                                 if (_usePinMode) ...[
                                   PinDisplayDotsWidget(
-                                      pinLength: _enteredPin.length),
+                                    pinLength: _enteredPin.length,
+                                    // الـ PIN الحالي 6 أرقام؛ الافتراضي في
+                                    // الويدجت 4 خانات فقط، فكانت الخانات
+                                    // تمتلئ عند الرقم الرابع ويبدو الإدخال
+                                    // مكتملاً رغم أن الإرسال عند السادس.
+                                    totalDigits: 6,
+                                  ),
                                   SizedBox(height: gap20),
                                   PinKeypadWidget(
                                     isEnabled: !isLoading,
                                     onDigit: _onPinDigit,
                                     onClear: _onPinClear,
                                     onBackspace: _onPinBackspace,
+                                  ),
+                                  SizedBox(height: gap16),
+                                  // زر إرسال يدوي للـ PIN القديم (4 أو 5
+                                  // أرقام)؛ الـ PIN الجديد (6) يُرسَل
+                                  // تلقائياً ولا يحتاج الزر.
+                                  SizedBox(
+                                    width: double.infinity,
+                                    height: isMobile ? 50.h : 48,
+                                    child: ElevatedButton(
+                                      onPressed: !isLoading &&
+                                              isPinManualSubmitEnabled(
+                                                  _enteredPin.length)
+                                          ? _onPinSubmit
+                                          : null,
+                                      style: ElevatedButton.styleFrom(
+                                        backgroundColor:
+                                            AppTheme.accentColor,
+                                        foregroundColor: Colors.white,
+                                        disabledBackgroundColor: Colors.white
+                                            .withValues(alpha: 0.08),
+                                        disabledForegroundColor:
+                                            Colors.white38,
+                                        shape: RoundedRectangleBorder(
+                                          borderRadius: BorderRadius.circular(
+                                              isMobile ? 14.r : 12),
+                                        ),
+                                      ),
+                                      child: Text(
+                                        'دخول',
+                                        style: TextStyle(
+                                          fontWeight: FontWeight.bold,
+                                          fontSize: isMobile ? 15.sp : 15,
+                                        ),
+                                      ),
+                                    ),
                                   ),
                                 ] else ...[
                                   // Password mode
