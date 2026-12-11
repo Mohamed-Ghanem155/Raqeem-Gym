@@ -25,7 +25,7 @@ class AppRouter {
       final isLoggingIn = location == AppRoutes.login;
       final isRecovering = location == AdminRecoveryPage.routePath;
 
-      // 1) لا عمل بدون ترخيص ساري / تجربة / مهلة انتقالية.
+      // 1) لا عمل بدون ترخيص ساري أو تجربة نشطة.
       if (!licensing.current.isUsable) {
         return isLicenseScreen ? null : AppRoutes.license;
       }

@@ -67,7 +67,6 @@ class _MainLayoutPageState extends State<MainLayoutPage> with WindowListener {
     }
     HardwareKeyboard.instance.addHandler(_globalKeyHandler);
     WidgetsBinding.instance.addPostFrameCallback((_) async {
-      _checkLicenseOnStartup();
       _checkClockIntegrity();
       if (PlatformUtils.isDesktop) {
         try {
@@ -152,20 +151,6 @@ class _MainLayoutPageState extends State<MainLayoutPage> with WindowListener {
         onOpenMembersTab: (_) => _handleNavigation(1),
       ),
     );
-  }
-
-  Future<void> _checkLicenseOnStartup() async {
-    try {
-      final licenseService = di.sl<LicensingService>();
-      final info = await licenseService.validateLicense();
-      if (!info.isValid && !info.isTrialMode && mounted) {
-        // الحوار قابل للإغلاق: يمكن المتابعة في الوضع الأساسي أو تشغيل النسخة التجريبية.
-        await LicenseActivationDialog.show(context, isDismissible: true);
-        if (mounted) setState(() {});
-      }
-    } catch (e) {
-      debugPrint('[MainLayout] License check on startup error: $e');
-    }
   }
 
   /// فحص سلامة ساعة النظام عند الإقلاع (يكشف التلاعب بالرجوع/القفز).
@@ -845,42 +830,6 @@ class _MainLayoutPageState extends State<MainLayoutPage> with WindowListener {
                                 'نسخة تجريبية - ${info.daysRemaining} يوم ⏳',
                                 style: const TextStyle(
                                   color: Colors.deepOrange,
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      );
-                    }
-
-                    if (!info.isValid) {
-                      return InkWell(
-                        onTap: () => LicenseActivationDialog.show(context),
-                        borderRadius: BorderRadius.circular(6),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 4,
-                          ),
-                          decoration: BoxDecoration(
-                            color: Colors.red.shade50,
-                            borderRadius: BorderRadius.circular(6),
-                            border: Border.all(color: Colors.red.shade200),
-                          ),
-                          child: const Row(
-                            children: [
-                              Icon(
-                                Icons.lock_rounded,
-                                size: 14,
-                                color: Colors.red,
-                              ),
-                              SizedBox(width: 4),
-                              Text(
-                                'غير مفعل 🔒',
-                                style: TextStyle(
-                                  color: Colors.red,
                                   fontSize: 11,
                                   fontWeight: FontWeight.bold,
                                 ),

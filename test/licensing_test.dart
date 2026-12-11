@@ -324,4 +324,41 @@ void main() {
     expect(info.isValid, isFalse);
   });
 
+  test('حالة مهلة قديمة مخزنة لا تمنح الدخول بدون ترخيص أو تجربة', () async {
+    // بقايا إصدار سابق على جهاز العميل: مفاتيح المهلة الانتقالية في
+    // الإعدادات يجب أن تبقى خاملة تماماً ولا تجعل البرنامج قابلاً للعمل.
+    final now = DateTime.now().toIso8601String();
+    await db.insert('app_settings',
+        {'key': 'license_enforcement_v1_at', 'value': now});
+    await db.insert('app_settings',
+        {'key': 'license_grace_started_at', 'value': now});
+    await db.insert('app_settings',
+        {'key': 'license_grace_sig', 'value': 'legacy-signature'});
+    await db.insert('app_license', {
+      'id': 1,
+      'licenseToken': sign(validPayload(days: -1)),
+      'activatedAt': now,
+    });
+
+    final info = await service.validateLicense();
+    expect(info.status, LicenseStatus.expired);
+    expect(info.isUsable, isFalse);
+    expect(info.isPremium, isFalse);
+  });
+
+  test('بدون ترخيص وبدون تجربة: غير قابل للعمل وغير PRO', () {
+    const info = LicenseInfo(
+      status: LicenseStatus.unlicensed,
+      machineId: machineId,
+    );
+    expect(info.isUsable, isFalse);
+    expect(info.isPremium, isFalse);
+
+    const trial = LicenseInfo(
+      status: LicenseStatus.unlicensed,
+      machineId: machineId,
+      isTrialMode: true,
+    );
+    expect(trial.isUsable, isTrue);
+  });
 }

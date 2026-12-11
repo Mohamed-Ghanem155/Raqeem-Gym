@@ -32,9 +32,6 @@ class LicenseInfo {
   final String? errorMessage;
   final bool isTrialMode;
 
-  /// Ø£ÙŠØ§Ù… Ø§Ù„Ù…Ù‡Ù„Ø© Ø§Ù„Ø§Ù†ØªÙ‚Ø§Ù„ÙŠØ© Ø§Ù„Ù…ØªØ¨Ù‚ÙŠØ© Ù„Ù„Ø¹Ù…Ù„Ø§Ø¡ Ø§Ù„Ù‚Ø¯Ø§Ù…Ù‰ (0 = Ù„Ø§ ØªÙˆØ¬Ø¯ Ù…Ù‡Ù„Ø©).
-  final int graceDaysRemaining;
-
   const LicenseInfo({
     required this.status,
     this.tier = LicenseTier.standard,
@@ -44,19 +41,15 @@ class LicenseInfo {
     this.daysRemaining = 0,
     this.errorMessage,
     this.isTrialMode = false,
-    this.graceDaysRemaining = 0,
   });
 
   bool get isValid => status == LicenseStatus.active;
 
-  bool get isGraceMode =>
-      graceDaysRemaining > 0 && !isValid && !isTrialMode;
-
-  /// Ù‡Ù„ ÙŠØ³Ù…Ø­ Ø§Ù„Ø¨Ø±Ù†Ø§Ù…Ø¬ Ø¨Ø§Ù„Ø¹Ù…Ù„ Ø§Ù„Ø¢Ù† (ØªØ±Ø®ÙŠØµ Ø³Ø§Ø±ÙŠØŒ Ø£Ùˆ ØªØ¬Ø±Ø¨Ø©ØŒ Ø£Ùˆ Ù…Ù‡Ù„Ø© Ø§Ù†ØªÙ‚Ø§Ù„ÙŠØ©)ØŸ
-  bool get isUsable => isValid || isTrialMode || isGraceMode;
+  /// هل يسمح البرنامج بالعمل الآن (ترخيص ساري أو تجربة نشطة فقط)؟
+  bool get isUsable => isValid || isTrialMode;
 
   bool get isPremium =>
-      (isValid && tier == LicenseTier.premium) || isTrialMode || isGraceMode;
+      (isValid && tier == LicenseTier.premium) || isTrialMode;
   bool get isStandard => isValid && tier == LicenseTier.standard && !isTrialMode;
 
   bool get isUnlicensed => status == LicenseStatus.unlicensed;
@@ -81,9 +74,6 @@ class LicenseInfo {
   }
 
   String get statusArabic {
-    if (isGraceMode) {
-      return 'Ù…Ù‡Ù„Ø© Ø§Ù†ØªÙ‚Ø§Ù„ÙŠØ© Ù„Ù„Ø¹Ù…Ù„Ø§Ø¡ Ø§Ù„Ù‚Ø¯Ø§Ù…Ù‰: Ù…ØªØ¨Ù‚ÙŠ $graceDaysRemaining ÙŠÙˆÙ… â€” ÙØ¹Ù‘Ù„ ÙƒÙˆØ¯ Ø§Ù„ØªØ±Ø®ÙŠØµ Ø§Ù„Ø¬Ø¯ÙŠØ¯';
-    }
     if (isTrialMode) {
       final days = daysRemaining > 0 ? daysRemaining : 0;
       return 'Ù†Ø³Ø®Ø© ØªØ¬Ø±ÙŠØ¨ÙŠØ© Ù…Ø¬Ø§Ù†ÙŠØ© Ù…ØªØ¨Ù‚ÙŠ Ù…Ù†Ù‡Ø§ $days ÙŠÙˆÙ… â³';
@@ -133,12 +123,6 @@ class LicensingService {
   static const String trialConsumedKey = 'license_trial_consumed';
   static const String trialSignatureKey = 'license_trial_sig';
   static const String registryTrialKey = r'HKCU\Software\RaqeemGym';
-
-  /// Ù…Ù‡Ù„Ø© Ø§Ù†ØªÙ‚Ø§Ù„ÙŠØ© Ù„Ù…Ø±Ø© ÙˆØ§Ø­Ø¯Ø© Ù„Ù„Ø¹Ù…Ù„Ø§Ø¡ Ø§Ù„Ù‚Ø¯Ø§Ù…Ù‰ Ø¹Ù†Ø¯ Ø£ÙˆÙ„ ØªØ´ØºÙŠÙ„ Ù„Ù‡Ø°Ø§ Ø§Ù„Ø¥ØµØ¯Ø§Ø±.
-  static const int graceDays = 30;
-  static const String enforcementMarkerKey = 'license_enforcement_v1_at';
-  static const String graceStartedKey = 'license_grace_started_at';
-  static const String graceSignatureKey = 'license_grace_sig';
 
   static const String publicKeyPemDefault = '''-----BEGIN PUBLIC KEY-----
 MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAvGNahTeBEIiQnV7q7tyP
@@ -253,13 +237,10 @@ XQIDAQAB
           licenseNotifier.value = trial;
           return trial;
         }
-        final info = await _applyGrace(
-          LicenseInfo(
-            status: LicenseStatus.unlicensed,
-            machineId: machineId,
-            errorMessage: 'Ù„Ù… ÙŠØªÙ… ØªÙØ¹ÙŠÙ„ Ø§Ù„Ø¨Ø±Ù†Ø§Ù…Ø¬ Ø¨Ø¹Ø¯. ÙŠØ±Ø¬Ù‰ Ø¥Ø¯Ø®Ø§Ù„ ÙƒÙˆØ¯ Ø§Ù„ØªØ±Ø®ÙŠØµ.',
-          ),
-          machineId,
+        final info = LicenseInfo(
+          status: LicenseStatus.unlicensed,
+          machineId: machineId,
+          errorMessage: 'Ù„Ù… ÙŠØªÙ… ØªÙØ¹ÙŠÙ„ Ø§Ù„Ø¨Ø±Ù†Ø§Ù…Ø¬ Ø¨Ø¹Ø¯. ÙŠØ±Ø¬Ù‰ Ø¥Ø¯Ø®Ø§Ù„ ÙƒÙˆØ¯ Ø§Ù„ØªØ±Ø®ÙŠØµ.',
         );
         licenseNotifier.value = info;
         return info;
@@ -273,7 +254,7 @@ XQIDAQAB
           return trial;
         }
       }
-      final info = await _applyGrace(verifyToken(token, machineId), machineId);
+      final info = verifyToken(token, machineId);
       licenseNotifier.value = info;
       return info;
     } catch (e) {
@@ -335,128 +316,6 @@ XQIDAQAB
         .convert(utf8.encode('$iso|$machineId'))
         .toString();
     return legacy ? mac : 'v2:$mac';
-  }
-
-  /// Ù…Ù‡Ù„Ø© Ø§Ù†ØªÙ‚Ø§Ù„ÙŠØ© Ù„Ù…Ø±Ø© ÙˆØ§Ø­Ø¯Ø© (30 ÙŠÙˆÙ…Ø§Ù‹) Ù„Ù„ØªØ«Ø¨ÙŠØªØ§Øª Ø§Ù„Ù‚Ø¯ÙŠÙ…Ø© ÙÙ‚Ø·:
-  /// ØªÙÙ…Ù†Ø­ Ø¹Ù†Ø¯ Ø£ÙˆÙ„ ØªØ´ØºÙŠÙ„ Ù„Ù‡Ø°Ø§ Ø§Ù„Ø¥ØµØ¯Ø§Ø± Ù„Ùˆ ÙƒØ§Ù† Ø§Ù„Ø¬Ù‡Ø§Ø² ÙÙŠÙ‡ Ù…Ø³ØªØ®Ø¯Ù…ÙˆÙ† Ø¨Ø§Ù„ÙØ¹Ù„
-  /// ÙˆØªØ±Ø®ÙŠØµÙ‡ ØºÙŠØ± ØµØ§Ù„Ø­ (Ø¨Ø¹Ø¯ ØªØ¯ÙˆÙŠØ± Ø§Ù„Ù…ÙØªØ§Ø­). Ø§Ù„ØªØ«Ø¨ÙŠØªØ§Øª Ø§Ù„Ø¬Ø¯ÙŠØ¯Ø© Ù„Ø§ ØªØ­ØµÙ„ Ø¹Ù„ÙŠÙ‡Ø§.
-  Future<LicenseInfo> _applyGrace(LicenseInfo info, String machineId) async {
-    if (info.isUsable) return info;
-    try {
-      final marker = await _readSetting(enforcementMarkerKey);
-
-      if (marker == null) {
-        // Ø£ÙˆÙ„ ØªØ´ØºÙŠÙ„ Ù„Ù‡Ø°Ø§ Ø§Ù„Ø¥ØµØ¯Ø§Ø± Ø¹Ù„Ù‰ Ù‡Ø°Ø§ Ø§Ù„Ø¬Ù‡Ø§Ø².
-        final now = DateTime.now();
-        await _writeSetting(enforcementMarkerKey, now.toIso8601String());
-        final count = await database.rawQuery('SELECT COUNT(*) AS c FROM users');
-        final users = (count.first['c'] as num?)?.toInt() ?? 0;
-        if (users == 0) return info;
-
-        final iso = now.toIso8601String();
-        final signature = await _graceSignature(iso, machineId);
-        await _writeSetting(graceStartedKey, iso);
-        await _writeSetting(graceSignatureKey, signature);
-        if (Platform.isWindows) {
-          try {
-            await Process.run('reg', ['add', registryTrialKey, '/v', 'GraceStartedAt', '/d', iso, '/f']);
-            await Process.run('reg', ['add', registryTrialKey, '/v', 'GraceSig', '/d', signature, '/f']);
-          } catch (_) {}
-        }
-        return _graceInfo(machineId, now, info);
-      }
-
-      final startedIso = await _readSetting(graceStartedKey) ??
-          await _readGraceFromRegistry();
-      if (startedIso == null) return info;
-      final started = DateTime.tryParse(startedIso);
-      if (started == null) return info;
-
-      final signature = await _readSetting(graceSignatureKey) ??
-          await _readGraceSignatureFromRegistry();
-      final expected = await _graceSignature(startedIso, machineId);
-      if (signature == null || !_constantTimeEquals(expected, signature)) {
-        return info;
-      }
-      return _graceInfo(machineId, started, info);
-    } catch (e) {
-      debugPrint('[LicensingService] Grace check error: $e');
-      return info;
-    }
-  }
-
-  Future<String> _graceSignature(String iso, String machineId) async {
-    final key = await _crypto.derivedKeyBase64('grace-hmac-v1');
-    return Hmac(sha256, utf8.encode(key))
-        .convert(utf8.encode('grace|$iso|$machineId'))
-        .toString();
-  }
-
-  LicenseInfo _graceInfo(String machineId, DateTime started, LicenseInfo fallback) {
-    final elapsed = DateTime.now().difference(started).inDays;
-    final remaining = graceDays - elapsed;
-    if (remaining <= 0) return fallback;
-    return LicenseInfo(
-      status: LicenseStatus.unlicensed,
-      tier: LicenseTier.premium,
-      machineId: machineId,
-      daysRemaining: remaining,
-      graceDaysRemaining: remaining,
-      errorMessage:
-          'Ù…Ù‡Ù„Ø© Ø§Ù†ØªÙ‚Ø§Ù„ÙŠØ© Ù„Ù„Ø¹Ù…Ù„Ø§Ø¡ Ø§Ù„Ù‚Ø¯Ø§Ù…Ù‰ â€” Ù…ØªØ¨Ù‚ÙŠ $remaining ÙŠÙˆÙ…. ÙØ¹Ù‘Ù„ ÙƒÙˆØ¯ Ø§Ù„ØªØ±Ø®ÙŠØµ Ø§Ù„Ø¬Ø¯ÙŠØ¯ Ù‚Ø¨Ù„ Ø§Ù†ØªÙ‡Ø§Ø¦Ù‡Ø§.',
-    );
-  }
-
-  Future<String?> _readSetting(String key) async {
-    try {
-      final rows = await database.query(
-        'app_settings',
-        columns: ['value'],
-        where: 'key = ?',
-        whereArgs: [key],
-        limit: 1,
-      );
-      final value = rows.isEmpty ? null : (rows.first['value'] as String?)?.trim();
-      return (value == null || value.isEmpty) ? null : value;
-    } catch (_) {
-      return null;
-    }
-  }
-
-  Future<void> _writeSetting(String key, String value) async {
-    try {
-      await database.insert(
-        'app_settings',
-        {'key': key, 'value': value},
-        conflictAlgorithm: ConflictAlgorithm.replace,
-      );
-    } catch (_) {}
-  }
-
-  Future<String?> _readGraceFromRegistry() async {
-    if (!Platform.isWindows) return null;
-    try {
-      final res = await Process.run('reg', ['query', registryTrialKey]);
-      if (res.exitCode != 0) return null;
-      final match = RegExp(r'GraceStartedAt\s+REG_SZ\s+([^\r\n]+)')
-          .firstMatch(res.stdout.toString());
-      return match?.group(1)?.trim();
-    } catch (_) {
-      return null;
-    }
-  }
-
-  Future<String?> _readGraceSignatureFromRegistry() async {
-    if (!Platform.isWindows) return null;
-    try {
-      final res = await Process.run('reg', ['query', registryTrialKey]);
-      if (res.exitCode != 0) return null;
-      final match =
-          RegExp(r'GraceSig\s+REG_SZ\s+([^\r\n]+)').firstMatch(res.stdout.toString());
-      return match?.group(1)?.trim();
-    } catch (_) {
-      return null;
-    }
   }
 
   bool _constantTimeEquals(String a, String b) {

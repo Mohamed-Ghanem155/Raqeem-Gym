@@ -8,7 +8,7 @@ import '../../../../core/theme/app_theme.dart';
 import '../../../../injection_container.dart';
 
 /// شاشة إلزامية تظهر قبل الدخول لأي شاشة أخرى عندما لا يوجد ترخيص ساري
-/// ولا تجربة نشطة ولا مهلة انتقالية. لا يمكن تجاوزها بالرجوع أو بإغلاق حوار.
+/// ولا تجربة نشطة. لا يمكن تجاوزها بالرجوع أو بإغلاق حوار.
 class LicenseGatePage extends StatefulWidget {
   const LicenseGatePage({super.key});
 
@@ -252,7 +252,7 @@ class _LicenseGatePageState extends State<LicenseGatePage> {
                     ],
                     const SizedBox(height: 16),
                     Text(
-                      'التجربة والمهلة تُمنح مرة واحدة لكل جهاز. بعد انتهائهما يتوقف '
+                      'التجربة تُمنح مرة واحدة لكل جهاز. بعد انتهائها يتوقف '
                       'البرنامج على هذه الشاشة حتى يتم إدخال كود ترخيص ساري.',
                       style: TextStyle(
                         color: Colors.white.withValues(alpha: 0.45),

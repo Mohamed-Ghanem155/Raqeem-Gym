@@ -6,21 +6,15 @@ import '../../../../core/services/audio_feedback_service.dart';
 import '../../../../injection_container.dart' as di;
 
 class LicenseActivationDialog extends StatefulWidget {
-  final bool isDismissible;
+  const LicenseActivationDialog({super.key});
 
-  const LicenseActivationDialog({
-    super.key,
-    this.isDismissible = true,
-  });
-
-  static Future<bool?> show(BuildContext context, {bool isDismissible = true}) {
+  /// يُفتح من داخل التطبيق فقط (تفعيل أثناء التجربة / تجديد / ترقية)؛
+  /// الدخول بدون ترخيص ساري أو تجربة نشطة محظور أصلاً ببوابة الترخيص
+  /// في الراوتر، فلا توجد «متابعة بدون ترخيص».
+  static Future<bool?> show(BuildContext context) {
     return showDialog<bool>(
       context: context,
-      barrierDismissible: isDismissible,
-      builder: (_) => PopScope(
-        canPop: isDismissible,
-        child: LicenseActivationDialog(isDismissible: isDismissible),
-      ),
+      builder: (_) => const LicenseActivationDialog(),
     );
   }
 
@@ -215,11 +209,10 @@ class _LicenseActivationDialogState extends State<LicenseActivationDialog> {
                         ],
                       ),
                     ),
-                    if (widget.isDismissible)
-                      IconButton(
-                        onPressed: () => Navigator.pop(context, false),
-                        icon: const Icon(Icons.close, color: Colors.white70),
-                      ),
+                    IconButton(
+                      onPressed: () => Navigator.pop(context, false),
+                      icon: const Icon(Icons.close, color: Colors.white70),
+                    ),
                   ],
                 ),
               ),
@@ -372,34 +365,16 @@ class _LicenseActivationDialogState extends State<LicenseActivationDialog> {
                       spacing: 10,
                       runSpacing: 8,
                       children: [
-                        if (!widget.isDismissible)
-                          OutlinedButton.icon(
-                            style: OutlinedButton.styleFrom(
-                              foregroundColor: Colors.red,
-                              side: const BorderSide(color: Colors.red),
-                              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                            ),
-                            icon: const Icon(Icons.exit_to_app, size: 18),
-                            label: const Text('إغلاق التطبيق'),
-                            onPressed: () {
-                              if (Platform.isAndroid || Platform.isIOS) {
-                                SystemNavigator.pop();
-                              } else {
-                                exit(0);
-                              }
-                            },
+                        OutlinedButton.icon(
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: Colors.blueGrey,
+                            side: const BorderSide(color: Colors.blueGrey),
+                            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
                           ),
-                        if (widget.isDismissible)
-                          OutlinedButton.icon(
-                            style: OutlinedButton.styleFrom(
-                              foregroundColor: Colors.blueGrey,
-                              side: const BorderSide(color: Colors.blueGrey),
-                              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                            ),
-                            icon: const Icon(Icons.arrow_back, size: 18),
-                            label: const Text('متابعة بدون ترخيص'),
-                            onPressed: () => Navigator.pop(context, false),
-                          ),
+                          icon: const Icon(Icons.arrow_back, size: 18),
+                          label: const Text('إغلاق'),
+                          onPressed: () => Navigator.pop(context, false),
+                        ),
                         OutlinedButton.icon(
                           style: OutlinedButton.styleFrom(
                             foregroundColor: _isTrialAvailable ? Colors.amber.shade900 : Colors.grey,
