@@ -748,6 +748,16 @@ XQIDAQAB
         );
       }
 
+      // أكواد إعادة تعيين كلمة المرور ليست تراخيص أبداً، حتى لو كانت
+      // موقعة بنفس المفتاح ومربوطة بنفس الجهاز.
+      if (payload.containsKey('purpose')) {
+        return LicenseInfo(
+          status: LicenseStatus.invalidSignature,
+          machineId: currentMachineId,
+          errorMessage: 'هذا الكود ليس كود ترخيص',
+        );
+      }
+
       if (payload['app'] != 'gym') {
         return LicenseInfo(
           status: LicenseStatus.invalidSignature,
@@ -822,6 +832,92 @@ XQIDAQAB
         errorMessage: 'ÙƒÙˆØ¯ ØªØ±Ø®ÙŠØµ ØºÙŠØ± ØµØ§Ù„Ø­: $e',
       );
     }
+  }
+
+  /// التحقق من كود إعادة تعيين كلمة مرور المدير الصادر من المورّد.
+  ///
+  /// العقد المشترك بين كل التطبيقات ومُصدر التراخيص:
+  /// `app`, `machine_id`, `mid`, `iat`, `exp`, `jti`, `purpose` فقط،
+  /// مع `purpose=password_reset` وتوقيع RS256 بنفس مفتاح التراخيص.
+  /// تُرجع `jti` عند النجاح حتى يتحقق المستدعي من عدم إعادة استخدامه،
+  /// وتُرجع null لأي رفض دون كشف سبب تفصيلي في واجهة الاسترداد.
+  String? verifyPasswordResetToken(
+    String token,
+    String currentMachineId, {
+    DateTime? now,
+  }) {
+    if (token.trim().isEmpty) return null;
+    try {
+      final jwt = JWT.verify(
+        token.trim(),
+        RSAPublicKey(_publicKeyPem),
+        checkExpiresIn: false, // نتحقق من exp/iat يدوياً بنفس أسلوب الترخيص.
+      );
+      final payload = jwt.payload;
+      if (payload is! Map<String, dynamic>) return null;
+
+      const expectedClaims = {
+        'app',
+        'machine_id',
+        'mid',
+        'iat',
+        'exp',
+        'jti',
+        'purpose',
+      };
+      if (payload.length != expectedClaims.length ||
+          !payload.keys.toSet().containsAll(expectedClaims)) {
+        return null;
+      }
+      if (payload['app'] != 'gym' ||
+          payload['purpose'] != 'password_reset') {
+        return null;
+      }
+
+      final machineIdClaim = payload['machine_id'];
+      final midClaim = payload['mid'];
+      if (machineIdClaim is! String || midClaim is! String) return null;
+      final normalizedMachineId = machineIdClaim.trim().toUpperCase();
+      final normalizedMid = midClaim.trim().toUpperCase();
+      final normalizedCurrent = currentMachineId.trim().toUpperCase();
+      if (normalizedMachineId.isEmpty ||
+          normalizedMachineId != normalizedMid ||
+          normalizedMachineId != normalizedCurrent) {
+        return null;
+      }
+
+      final iat = _epochSeconds(payload['iat']);
+      final exp = _epochSeconds(payload['exp']);
+      if (iat == null || exp == null) return null;
+      final nowSeconds =
+          (now ?? DateTime.now()).millisecondsSinceEpoch ~/ 1000;
+      const clockSkewSeconds = 5 * 60;
+      const maxLifetimeSeconds = 7 * 24 * 60 * 60;
+      if (exp <= nowSeconds ||
+          iat > nowSeconds + clockSkewSeconds ||
+          exp <= iat ||
+          exp - iat > maxLifetimeSeconds + clockSkewSeconds) {
+        return null;
+      }
+
+      final jti = payload['jti'];
+      if (jti is! String) return null;
+      final uuidV4 = RegExp(
+        r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$',
+      );
+      if (!uuidV4.hasMatch(jti.trim())) return null;
+      return jti.trim();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static int? _epochSeconds(Object? value) {
+    if (value is int) return value;
+    if (value is num && value == value.roundToDouble()) {
+      return value.toInt();
+    }
+    return null;
   }
 
   /// Activates the software with a newly entered license token

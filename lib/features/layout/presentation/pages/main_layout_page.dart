@@ -30,6 +30,7 @@ import '../../../branches/presentation/pages/branches_page.dart';
 import '../../../erp/presentation/pages/erp_page.dart';
 import '../../../shifts/presentation/pages/shifts_page.dart';
 import '../../../settings/presentation/pages/settings_page.dart';
+import '../../../auth/presentation/widgets/admin_recovery_widgets.dart';
 import '../../../../core/services/licensing_service.dart';
 import '../../../../core/services/clock_integrity_service.dart';
 import '../../../../core/services/auth_service.dart';
@@ -264,7 +265,7 @@ class _MainLayoutPageState extends State<MainLayoutPage> with WindowListener {
     BiPage(onNavigate: _handleNavigation), // 10: Business Intelligence (BI) 👑
     const CrmPage(), // 11: Smart CRM & WhatsApp Auto-Bot 🤖 👑
     const BranchesPage(), // 12: Branches & Halls 🏢
-    const SettingsPage(), // 13: Settings
+    const AdminRecoverySettingsSection(child: SettingsPage()), // 13: Settings
     const ErpPage(), // 14: ERP 💼
     const ShiftsPage(), // 15: Shifts 🕒
   ];

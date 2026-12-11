@@ -20,6 +20,7 @@ import '../../../bi/presentation/pages/bi_page.dart';
 import '../../../crm/presentation/pages/crm_page.dart';
 import '../../../branches/presentation/pages/branches_page.dart';
 import '../../../settings/presentation/pages/settings_page.dart';
+import '../../../auth/presentation/widgets/admin_recovery_widgets.dart';
 import '../../../erp/presentation/pages/erp_page.dart';
 import '../../../shifts/presentation/pages/shifts_page.dart';
 import '../../../dashboard/presentation/widgets/mobile_dashboard_widget.dart';
@@ -60,7 +61,7 @@ class _MobileLayoutPageState extends State<MobileLayoutPage> {
         BiPage(onNavigate: _handleNavigation),
         const CrmPage(),
         const BranchesPage(),
-        const SettingsPage(),
+        const AdminRecoverySettingsSection(child: SettingsPage()),
         const ErpPage(),
         const ShiftsPage(),
       ];

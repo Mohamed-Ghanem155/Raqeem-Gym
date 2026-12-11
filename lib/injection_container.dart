@@ -109,6 +109,7 @@ import 'core/services/whatsapp_cloud_api_service.dart';
 import 'core/services/gym_profile_service.dart';
 import 'core/services/gym_branches_service.dart';
 import 'core/services/licensing_service.dart';
+import 'core/services/admin_recovery_service.dart';
 import 'core/services/auth_service.dart';
 import 'core/services/body_measurements_service.dart';
 import 'core/services/shift_service.dart';
@@ -207,6 +208,15 @@ Future<void> init() async {
   final authService = AuthService(database: sl());
   authService.clockIntegrity = sl<ClockIntegrityService>();
   sl.registerSingleton<AuthService>(authService);
+
+  // Register AdminRecoveryService (كود الاسترداد + كود إعادة تعيين المورّد)
+  sl.registerLazySingleton<AdminRecoveryService>(
+    () => AdminRecoveryService(
+      authService: sl(),
+      licensingService: sl(),
+      auditLogService: sl(),
+    ),
+  );
 
   // Register BodyMeasurementsService (InBody)
   sl.registerLazySingleton<BodyMeasurementsService>(

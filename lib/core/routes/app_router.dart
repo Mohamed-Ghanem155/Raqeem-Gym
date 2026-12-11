@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../features/auth/presentation/pages/admin_recovery_page.dart';
 import '../../features/auth/presentation/pages/login_page.dart';
 import '../../features/layout/presentation/pages/main_layout_page.dart';
 import '../../features/licensing/presentation/pages/license_gate_page.dart';
@@ -22,6 +23,7 @@ class AppRouter {
       final location = state.matchedLocation;
       final isLicenseScreen = location == AppRoutes.license;
       final isLoggingIn = location == AppRoutes.login;
+      final isRecovering = location == AdminRecoveryPage.routePath;
 
       // 1) لا عمل بدون ترخيص ساري / تجربة / مهلة انتقالية.
       if (!licensing.current.isUsable) {
@@ -35,11 +37,12 @@ class AppRouter {
             : AppRoutes.login;
       }
 
-      // 3) قواعد الدخول المعتادة.
-      if (!authService.isAuthenticated && !isLoggingIn) {
+      // 3) قواعد الدخول المعتادة. الاسترداد متاح دون جلسة فقط، وبعد
+      // اجتياز بوابة الترخيص أعلاه؛ لا يتجاوز الترخيص أبداً.
+      if (!authService.isAuthenticated && !isLoggingIn && !isRecovering) {
         return AppRoutes.login;
       }
-      if (authService.isAuthenticated && isLoggingIn) {
+      if (authService.isAuthenticated && (isLoggingIn || isRecovering)) {
         return AppRoutes.mainLayout;
       }
       return null;
@@ -52,6 +55,10 @@ class AppRouter {
       GoRoute(
         path: AppRoutes.login,
         builder: (context, state) => const LoginPage(),
+      ),
+      GoRoute(
+        path: AdminRecoveryPage.routePath,
+        builder: (context, state) => const AdminRecoveryPage(),
       ),
       GoRoute(
         path: AppRoutes.mainLayout,

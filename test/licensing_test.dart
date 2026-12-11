@@ -232,4 +232,96 @@ void main() {
     expect(info.isValid, isFalse);
     expect(await db.query('app_license'), isEmpty);
   });
+  Map<String, dynamic> resetPayload({
+    String app = 'gym',
+    String machine = machineId,
+    String? mid,
+    String purpose = 'password_reset',
+    int lifetimeDays = 3,
+    String jti = '123e4567-e89b-42d3-a456-426614174000',
+  }) {
+    final now = DateTime.now();
+    return {
+      'app': app,
+      'machine_id': machine,
+      'mid': mid ?? machine,
+      'iat': now.millisecondsSinceEpoch ~/ 1000,
+      'exp': now.add(Duration(days: lifetimeDays)).millisecondsSinceEpoch ~/ 1000,
+      'jti': jti,
+      'purpose': purpose,
+    };
+  }
+
+  test('كود إعادة تعيين المورّد الصالح يُقبل ويعيد jti', () {
+    final token = sign(resetPayload());
+    expect(service.verifyPasswordResetToken(token, machineId),
+        '123e4567-e89b-42d3-a456-426614174000');
+  });
+
+  test('كود إعادة تعيين منتهٍ أو طويل العمر مرفوض', () {
+    expect(
+      service.verifyPasswordResetToken(
+        sign(resetPayload(lifetimeDays: -1)),
+        machineId,
+      ),
+      isNull,
+    );
+    expect(
+      service.verifyPasswordResetToken(
+        sign(resetPayload(lifetimeDays: 8)),
+        machineId,
+      ),
+      isNull,
+    );
+  });
+
+  test('كود إعادة تعيين لجهاز آخر أو mid مختلف مرفوض', () {
+    expect(
+      service.verifyPasswordResetToken(
+        sign(resetPayload(machine: 'OTHER-MACHINE')),
+        machineId,
+      ),
+      isNull,
+    );
+    expect(
+      service.verifyPasswordResetToken(
+        sign(resetPayload(mid: 'OTHER-MACHINE')),
+        machineId,
+      ),
+      isNull,
+    );
+  });
+
+  test('غرض خاطئ أو تطبيق خاطئ أو claims ترخيص إضافية مرفوضة', () {
+    expect(
+      service.verifyPasswordResetToken(
+        sign(resetPayload(purpose: 'license')),
+        machineId,
+      ),
+      isNull,
+    );
+    expect(
+      service.verifyPasswordResetToken(
+        sign(resetPayload(app: 'pharmacy')),
+        machineId,
+      ),
+      isNull,
+    );
+    final withTier = resetPayload()..['tier'] = 'premium';
+    expect(service.verifyPasswordResetToken(sign(withTier), machineId), isNull);
+  });
+
+  test('توكن الترخيص لا يعمل ككود إعادة تعيين', () {
+    expect(
+      service.verifyPasswordResetToken(sign(validPayload()), machineId),
+      isNull,
+    );
+  });
+
+  test('كود إعادة التعيين لا يعمل كترخيص', () {
+    final info = service.verifyToken(sign(resetPayload()), machineId);
+    expect(info.status, LicenseStatus.invalidSignature);
+    expect(info.isValid, isFalse);
+  });
+
 }

@@ -40,6 +40,13 @@ class AuthService {
   /// آخر رسالة خطأ (تُعرض في شاشة الدخول).
   String? lastLoginError;
 
+  /// آخر رسالة خطأ استرداد (عدّاد منفصل تماماً عن عدّاد الدخول).
+  String? lastRecoveryError;
+
+  /// يُضبط عند إنشاء أول مدير في هذه الجلسة حتى تعرض بوابة الاسترداد
+  /// الكود في حوار إلزامي حتى لو تأخر فحص وجود مستخدمين عند بدء التطبيق.
+  bool firstAdminJustCreated = false;
+
   /// هل المعرّف مقفل حالياً؟ ويُرجع المتبقي من زمن القفل.
   ///
   /// يعتمد على **الوقت الموثوق** (max بين ساعة النظام وآخر وقت موثّق)،
@@ -55,6 +62,83 @@ class AuthService {
     return remaining;
   }
 
+  static String _recoveryIdentifier(String username) =>
+      'recovery:${username.trim().toLowerCase()}';
+
+  /// قفل الاسترداد منفصل عن قفل الدخول وقفل PIN، لكنه يستخدم نفس
+  /// جدول المحاولات ونفس التصعيد والوقت الموثوق.
+  Future<Duration?> recoveryLockRemaining(String username) =>
+      lockRemaining(_recoveryIdentifier(username));
+
+  Future<void> registerRecoveryFailure(String username) =>
+      _registerFailure(_recoveryIdentifier(username), recovery: true);
+
+  /// هل يوجد مدير بهذا الاسم (نشطاً كان أو معطّلاً)؟
+  ///
+  /// لا تُرجع أي هاش؛ تُستخدم فقط لمنع الاسترداد لحساب غير مدير أو غير موجود.
+  Future<bool> isExistingAdminUsername(String username) async {
+    final rows = await database.query(
+      'users',
+      columns: ['id'],
+      where: 'username = ? AND role = ?',
+      whereArgs: [username.trim().toLowerCase(), 'admin'],
+      limit: 1,
+    );
+    return rows.isNotEmpty;
+  }
+
+  /// إعادة تعيين كلمة مرور مدير موجود بعد إثبات الاسترداد خارج هذه الدالة.
+  ///
+  /// لا تنشئ مستخدماً ولا تغيّر الدور ولا تسجّل الدخول. تعيد تفعيل المدير
+  /// وتمسح قفلي الدخول والاسترداد لهذا الاسم فقط (قفل PIN يبقى كما هو).
+  Future<bool> resetAdminPasswordForRecovery({
+    required String username,
+    required String newPassword,
+  }) async {
+    if (currentUser != null) return false;
+    final cleanUsername = username.trim().toLowerCase();
+    if (newPassword.trim().length < 8) return false;
+
+    var updated = false;
+    await database.transaction((txn) async {
+      final rows = await txn.query(
+        'users',
+        columns: ['id'],
+        where: 'username = ? AND role = ?',
+        whereArgs: [cleanUsername, 'admin'],
+        limit: 1,
+      );
+      if (rows.isEmpty) return;
+
+      final salt = generateSalt();
+      final count = await txn.update(
+        'users',
+        {
+          'passwordHash': hashPassword(newPassword, salt),
+          'salt': salt,
+          'isActive': 1,
+          'mustChangePassword': 0,
+        },
+        where: 'id = ? AND role = ?',
+        whereArgs: [rows.first['id'], 'admin'],
+      );
+      if (count != 1) return;
+
+      await txn.delete(
+        'login_attempts',
+        where: 'identifier IN (?, ?)',
+        whereArgs: ['user:$cleanUsername', _recoveryIdentifier(cleanUsername)],
+      );
+      updated = true;
+    });
+
+    if (updated) {
+      lastLoginError = null;
+      lastRecoveryError = null;
+    }
+    return updated;
+  }
+
   /// الوقت الفعّال المستخدم في القيود الزمنية (لا يتراجع مع رجوع الساعة).
   DateTime _effectiveNow() {
     final now = DateTime.now();
@@ -63,7 +147,7 @@ class AuthService {
     return now;
   }
 
-  Future<void> _registerFailure(String identifier) async {
+  Future<void> _registerFailure(String identifier, {bool recovery = false}) async {
     final row = await _readAttempt(identifier);
     var count = (row?['failCount'] as num?)?.toInt() ?? 0;
     var lockLevel = (row?['lockLevel'] as num?)?.toInt() ?? 0;
@@ -81,9 +165,19 @@ class AuthService {
       final duration = Duration(minutes: lockoutDuration.inMinutes * multiplier);
       newLock = _effectiveNow().add(duration);
       lockLevel++;
-      lastLoginError =
-          'تم إيقاف الدخول مؤقتاً بعد $maxFailedAttempts محاولات فاشلة.\n'
-          'حاول مرة أخرى بعد ${duration.inMinutes} دقيقة.';
+      final message = recovery
+          ? 'تم إيقاف الاسترداد مؤقتاً بعد $maxFailedAttempts محاولات فاشلة.\n'
+              'حاول مرة أخرى بعد ${duration.inMinutes} دقيقة.'
+          : 'تم إيقاف الدخول مؤقتاً بعد $maxFailedAttempts محاولات فاشلة.\n'
+              'حاول مرة أخرى بعد ${duration.inMinutes} دقيقة.';
+      if (recovery) {
+        lastRecoveryError = message;
+      } else {
+        lastLoginError = message;
+      }
+    } else if (recovery) {
+      // رسالة عامة واحدة: لا تكشف هل اسم المستخدم موجود أم لا.
+      lastRecoveryError = 'اسم المستخدم أو كود الاسترداد غير صحيح';
     } else {
       final left = maxFailedAttempts - count;
       lastLoginError = 'بيانات الدخول غير صحيحة. المحاولات المتبقية: $left';
@@ -187,6 +281,7 @@ class AuthService {
       limit: 1,
     );
     final user = AppUser.fromMap(row.first);
+    firstAdminJustCreated = true;
     currentUserNotifier.value = user;
     await _log('إنشاء حساب المدير', 'user', '$id', user.username);
     return user;

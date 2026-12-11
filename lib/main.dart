@@ -4,6 +4,8 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'core/theme/app_theme.dart';
 import 'core/routes/app_router.dart';
+import 'core/routes/app_routes.dart';
+import 'features/auth/presentation/widgets/admin_recovery_widgets.dart';
 import 'dart:io';
 import 'package:screen_retriever/screen_retriever.dart';
 import 'package:window_manager/window_manager.dart';
@@ -173,6 +175,16 @@ class GymApp extends StatelessWidget {
           ],
           locale: const Locale('ar', 'AE'),
           routerConfig: AppRouter.router,
+          builder: (context, child) => AdminRecoveryGate(
+            routeListenable: AppRouter.router.routeInformationProvider,
+            currentPath: () =>
+                AppRouter.router.routeInformationProvider.value.uri.path,
+            loginPath: AppRoutes.login,
+            navigatorKey: AppRouter.router.routerDelegate.navigatorKey,
+            onForgotPassword: () =>
+                AppRouter.router.go(adminRecoveryRoutePath),
+            child: child ?? const SizedBox.shrink(),
+          ),
         ),
       ),
     );
