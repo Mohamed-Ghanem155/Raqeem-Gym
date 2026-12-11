@@ -409,7 +409,7 @@ void main() {
       final admin = (await auth.getAllUsers()).firstWhere((u) => u.username == 'admin');
       expect(await auth.hasDefaultPassword(admin.id!), isFalse,
           reason: 'لا توجد كلمة مرور افتراضية في النظام الجديد');
-    });
+    }, timeout: const Timeout(Duration(minutes: 3)));
 
     test('لا يمكن تعطيل آخر مدير نشط', () async {
       final auth = AuthService(database: db);
@@ -424,7 +424,7 @@ void main() {
         () => auth.updateUser(admin.copyWith(role: UserRole.receptionist)),
         throwsA(anything),
       );
-    });
+    }, timeout: const Timeout(Duration(minutes: 3)));
 
     test('تسجيل الدخول بالـ PIN وكلمة المرور salted', () async {
       final auth = AuthService(database: db);
@@ -438,8 +438,8 @@ void main() {
       expect(await auth.login(username: 'admin', password: 'NewPass123'), isTrue);
       expect(await auth.login(username: 'admin', password: 'Admin@12345'), isFalse);
       expect(await auth.hasDefaultPassword(auth.currentUser!.id!), isFalse);
-    });
-  }, timeout: const Timeout(Duration(minutes: 3)));
+    }, timeout: const Timeout(Duration(minutes: 3)));
+  });
 
   group('إصلاح النسخ الاحتياطي', () {
     test('إنشاء نسخة والتحقق من سلامتها', () async {

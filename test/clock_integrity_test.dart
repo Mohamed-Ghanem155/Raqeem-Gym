@@ -141,7 +141,7 @@ void main() {
       expect(await auth2.lockRemaining('user:admin'), isNotNull,
           reason: 'العدّاد يجب أن يبقى بعد إعادة التشغيل');
       expect(await auth2.login(username: 'admin', password: 'Admin@12345'), isFalse);
-    });
+    }, timeout: const Timeout(Duration(minutes: 3)));
 
     test('رجاع الساعة لا يُلغي القفل', () async {
       // نضبط الوقت الموثوق في المستقبل (أي أن ساعة الجهاز متأخرة عنه)
@@ -167,7 +167,7 @@ void main() {
           reason: 'القفل يبقى فعّالاً رغم تأخر ساعة الجهاز');
       expect(await auth.login(username: 'admin', password: 'Admin@12345'), isFalse,
           reason: 'كلمة المرور الصحيحة لا تعمل أثناء القفل');
-    });
+    }, timeout: const Timeout(Duration(minutes: 3)));
 
     test('القفزة الأمامية تُعيد القفل بمدة أطول (تصعيد متدرّج)', () async {
       final clock = ClockIntegrityService(database: db);
@@ -208,6 +208,6 @@ void main() {
       expect(secondDuration, greaterThan(firstDuration),
           reason: 'القفل يجب أن يتصاعد (5 دقائق ← 10 دقائق) ولا يُلغى بالقفزة');
       expect((rows2.first['lockLevel'] as num).toInt(), greaterThanOrEqualTo(1));
-    });
-  }, timeout: const Timeout(Duration(minutes: 3)));
+    }, timeout: const Timeout(Duration(minutes: 3)));
+  });
 }

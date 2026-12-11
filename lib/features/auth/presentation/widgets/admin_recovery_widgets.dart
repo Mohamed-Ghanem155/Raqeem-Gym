@@ -3,10 +3,10 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import '../../../core/services/admin_recovery_service.dart';
-import '../../../core/services/auth_service.dart';
-import '../../../core/services/licensing_service.dart';
-import '../../../injection_container.dart' as di;
+import '../../../../core/services/admin_recovery_service.dart';
+import '../../../../core/services/auth_service.dart';
+import '../../../../core/services/licensing_service.dart';
+import '../../../../injection_container.dart' as di;
 
 const String adminRecoveryRoutePath = '/admin-recovery';
 
