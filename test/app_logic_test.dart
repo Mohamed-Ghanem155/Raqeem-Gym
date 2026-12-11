@@ -21,7 +21,7 @@ Future<void> _seedAdmin(AuthService auth) async {
     username: 'admin',
     displayName: 'Test Admin',
     password: 'Admin@12345',
-    pin: '123456',
+    pin: '1234',
   );
   auth.logout();
 }
@@ -403,8 +403,8 @@ void main() {
       final auth = AuthService(database: db);
       await _seedAdmin(auth);
 
-      expect(await auth.isPinAvailable('123456'), isFalse);
-      expect(await auth.isPinAvailable('999999'), isTrue);
+      expect(await auth.isPinAvailable('1234'), isFalse);
+      expect(await auth.isPinAvailable('9999'), isTrue);
 
       final admin = (await auth.getAllUsers()).firstWhere((u) => u.username == 'admin');
       expect(await auth.hasDefaultPassword(admin.id!), isFalse,
@@ -430,7 +430,7 @@ void main() {
       final auth = AuthService(database: db);
       await _seedAdmin(auth);
 
-      expect(await auth.loginWithPin('123456'), isTrue);
+      expect(await auth.loginWithPin('1234'), isTrue);
       expect(await auth.login(username: 'admin', password: 'Admin@12345'), isTrue);
 
       await auth.changeOwnPassword(auth.currentUser!.id!, 'NewPass123');

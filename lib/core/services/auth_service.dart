@@ -256,8 +256,8 @@ class AuthService {
     if (password.trim().length < 8) {
       throw Exception('كلمة المرور يجب ألا تقل عن 8 أحرف');
     }
-    if (pin.trim().length < 6) {
-      throw Exception('رمز PIN يجب ألا يقل عن 6 أرقام');
+    if (!RegExp(r'^\d{4}$').hasMatch(pin.trim())) {
+      throw Exception('رمز PIN يجب أن يكون 4 أرقام');
     }
 
     final now = DateTime.now().toIso8601String();
@@ -342,7 +342,7 @@ class AuthService {
           upgrades['passwordHash'] = hashPassword(cleanPassword);
           upgrades['salt'] = '';
         }
-        if (pinCheck.matches && pinCheck.needsUpgrade && cleanPassword.length == 6) {
+        if (pinCheck.matches && pinCheck.needsUpgrade && cleanPassword.length == 4) {
           upgrades['pin'] = hashPin(cleanPassword);
         }
         await database.update(
@@ -519,7 +519,7 @@ class AuthService {
   /// يتحقق من أن الـ PIN غير مستخدم في حساب آخر (تفرّد PIN).
   Future<bool> isPinAvailable(String pin, {int? excludeUserId}) async {
     final clean = pin.trim();
-    if (clean.length < 6) return false;
+    if (!RegExp(r'^\d{4}$').hasMatch(clean)) return false;
     final rows = await database.query('users');
     for (final row in rows) {
       if (row['id'] == excludeUserId) continue;
@@ -557,6 +557,9 @@ class AuthService {
     final userMap = user.toMap(passwordHash: hashPassword(password, salt), salt: salt);
     final rawPin = userMap['pin'] as String?;
     if (rawPin != null && rawPin.isNotEmpty && !rawPin.startsWith(PasswordHasher.prefix)) {
+      if (!RegExp(r'^\d{4}$').hasMatch(rawPin.trim())) {
+        throw Exception('رمز PIN يجب أن يكون 4 أرقام');
+      }
       userMap['pin'] = hashPin(rawPin);
     }
     userMap['createdAt'] = now;
@@ -591,6 +594,9 @@ class AuthService {
     if (rawPin != null &&
         rawPin.isNotEmpty &&
         !rawPin.startsWith(PasswordHasher.prefix)) {
+      if (!RegExp(r'^\d{4}$').hasMatch(rawPin.trim())) {
+        throw Exception('رمز PIN يجب أن يكون 4 أرقام');
+      }
       userMap['pin'] = hashPin(rawPin);
     }
     if (newPassword != null && newPassword.trim().isNotEmpty) {
@@ -641,8 +647,8 @@ class AuthService {
     };
 
     if (newPin != null && newPin.trim().isNotEmpty) {
-      if (newPin.trim().length < 6) {
-        throw Exception('رمز PIN يجب ألا يقل عن 6 أرقام');
+      if (!RegExp(r'^\d{4}$').hasMatch(newPin.trim())) {
+        throw Exception('رمز PIN يجب أن يكون 4 أرقام');
       }
       if (!await isPinAvailable(newPin, excludeUserId: userId)) {
         throw Exception('رمز PIN مستخدم بالفعل في حساب آخر');

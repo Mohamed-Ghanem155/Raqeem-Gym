@@ -99,8 +99,8 @@ class _FirstAdminSetupWidgetState extends State<FirstAdminSetupWidget> {
         TextField(
           controller: _pin,
           keyboardType: TextInputType.number,
-          maxLength: 6,
-          decoration: _decoration('رمز PIN (6 أرقام)', Icons.dialpad),
+          maxLength: 4,
+          decoration: _decoration('رمز PIN (4 أرقام)', Icons.dialpad),
         ),
         const SizedBox(height: 6),
         ElevatedButton.icon(

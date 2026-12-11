@@ -12,7 +12,7 @@ Future<void> _seedAdmin(AuthService auth) async {
     username: 'admin',
     displayName: 'Test Admin',
     password: 'Admin@12345',
-    pin: '123456',
+    pin: '1234',
   );
   auth.logout();
 }
@@ -91,7 +91,7 @@ void main() {
     }
     expect(await auth.lockRemaining('pin:device'), isNotNull);
     // حتى PIN الصحيح لا يفتح أثناء القفل.
-    expect(await auth.loginWithPin('123456'), isFalse);
+    expect(await auth.loginWithPin('1234'), isFalse);
     // اسم المستخدم لا يزال متاحاً (القفلان منفصلان).
     expect(await auth.login(username: 'admin', password: 'Admin@12345'), isTrue);
   }, timeout: const Timeout(Duration(minutes: 3)));

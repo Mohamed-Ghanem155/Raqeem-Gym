@@ -100,7 +100,7 @@ void main() {
       username: 'admin',
       displayName: 'Test Admin',
       password: 'Initial@123',
-      pin: '123456',
+      pin: '1234',
     );
   });
 
@@ -360,7 +360,7 @@ void main() {
       'displayName': 'Reception',
       'passwordHash': 'unused',
       'salt': '',
-      'pin': '654321',
+      'pin': '4321',
       'role': 'receptionist',
       'isActive': 1,
       'mustChangePassword': 0,

@@ -13,7 +13,7 @@ Future<void> _seedAdmin(AuthService auth) async {
     username: 'admin',
     displayName: 'Test Admin',
     password: 'Admin@12345',
-    pin: '123456',
+    pin: '1234',
   );
   auth.logout();
 }
