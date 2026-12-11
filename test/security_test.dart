@@ -46,6 +46,8 @@ void main() {
     } catch (_) {}
   });
 
+  // مهلة موسّعة لكل اختبارات الملف: زرع مدير + عمليات دخول متعددة،
+  // وكل تحقق PBKDF2-120k؛ تحت حمل التشغيل المتوازي تتجاوز المهلة الافتراضية 30 ثانية.
   test('يُقفل الدخول بعد 5 محاولات فاشلة', () async {
     final auth = AuthService(database: db);
     await _seedAdmin(auth);
@@ -63,7 +65,7 @@ void main() {
 
     // حتى كلمة المرور الصحيحة لا تعمل أثناء القفل
     expect(await auth.login(username: 'admin', password: 'Admin@12345'), isFalse);
-  });
+  }, timeout: const Timeout(Duration(minutes: 3)));
 
   test('الدخول الصحيح يصفّر العدّاد', () async {
     final auth = AuthService(database: db);
@@ -76,7 +78,7 @@ void main() {
     expect(await auth.login(username: 'admin', password: 'Admin@12345'), isTrue);
     expect(auth.lastLoginError, isNull);
     expect(await auth.lockRemaining('user:admin'), isNull);
-  });
+  }, timeout: const Timeout(Duration(minutes: 3)));
 
   test('قفل الـ PIN على مستوى الجهاز ومنفصل عن قفل اسم المستخدم', () async {
     final auth = AuthService(database: db);
@@ -92,7 +94,7 @@ void main() {
     expect(await auth.loginWithPin('123456'), isFalse);
     // اسم المستخدم لا يزال متاحاً (القفلان منفصلان).
     expect(await auth.login(username: 'admin', password: 'Admin@12345'), isTrue);
-  });
+  }, timeout: const Timeout(Duration(minutes: 3)));
 
   test('تسجيل الدخول والخروج يُسجَّلان في سجل التدقيق', () async {
     final auth = AuthService(database: db);
@@ -105,5 +107,5 @@ void main() {
     final actions = logs.map((l) => l['action']).toList();
     expect(actions, contains('تسجيل دخول'));
     expect(actions, contains('تسجيل خروج'));
-  });
+  }, timeout: const Timeout(Duration(minutes: 3)));
 }

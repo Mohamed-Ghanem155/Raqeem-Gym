@@ -396,6 +396,8 @@ void main() {
     });
   });
 
+  // مهلة موسّعة: زرع مدير + عمليات دخول/تحقق متعددة (PBKDF2-120k لكل عملية)؛
+  // تحت حمل التشغيل المتوازي تتجاوز المهلة الافتراضية 30 ثانية.
   group('إصلاح الصلاحيات (PIN فريد + آخر مدير)', () {
     test('لا يمكن تكرار PIN بين الحسابات', () async {
       final auth = AuthService(database: db);
@@ -437,7 +439,7 @@ void main() {
       expect(await auth.login(username: 'admin', password: 'Admin@12345'), isFalse);
       expect(await auth.hasDefaultPassword(auth.currentUser!.id!), isFalse);
     });
-  });
+  }, timeout: const Timeout(Duration(minutes: 3)));
 
   group('إصلاح النسخ الاحتياطي', () {
     test('إنشاء نسخة والتحقق من سلامتها', () async {

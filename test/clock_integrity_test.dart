@@ -125,6 +125,8 @@ void main() {
     });
   });
 
+  // مهلة موسّعة: كل اختبار يزرع مديراً + 5-6 عمليات دخول، وكل عملية
+  // تحقق PBKDF2-120k؛ تحت حمل التشغيل المتوازي تتجاوز المهلة الافتراضية 30 ثانية.
   group('استحالة تجاوز قفل الدخول برجاع الساعة', () {
     test('محاولات الدخول الفاشلة تبقى محفوظة بعد إعادة تشغيل التطبيق', () async {
       final auth = AuthService(database: db);
@@ -207,5 +209,5 @@ void main() {
           reason: 'القفل يجب أن يتصاعد (5 دقائق ← 10 دقائق) ولا يُلغى بالقفزة');
       expect((rows2.first['lockLevel'] as num).toInt(), greaterThanOrEqualTo(1));
     });
-  });
+  }, timeout: const Timeout(Duration(minutes: 3)));
 }
