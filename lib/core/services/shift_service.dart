@@ -51,6 +51,7 @@ class ShiftService {
       throw Exception('هناك وردية ouverte حالياً (رقم ${existing.id}). أغلق الوردية الحالية أولاً قبل فتح جديدة.');
     }
     final nowIso = DateTime.now().toIso8601String();
+    final branchId = await BranchScopeService(database: _db).activeBranchId();
     final id = await _db.insert('shifts', {
       'cashierId': cashierId,
       'cashierName': cashierName.trim().isEmpty ? 'كاشير عام' : cashierName.trim(),
@@ -62,7 +63,7 @@ class ShiftService {
       'totalWallet': 0.0,
       'totalRevenue': 0.0,
       'totalExpenses': 0.0,
-      'branchId': await BranchScopeService(database: _db).activeBranchId(),
+      'branchId': branchId,
     });
 
     final newShift = Shift(
@@ -73,6 +74,7 @@ class ShiftService {
       openedAt: nowIso,
       openingCash: openingCash,
       status: 'open',
+      branchId: branchId,
     );
     activeShiftNotifier.value = newShift;
     return newShift;
@@ -216,7 +218,7 @@ class ShiftService {
       cashierId: cashierId,
       cashierName: cashierName ?? 'كاشير عام',
       cashierPhone: cashierPhone,
-      openedAt: openingCash != null ? nowIso : null, // openingAt kept from original
+      openedAt: shiftObj?.openedAt ?? nowIso, // openedAt kept from original
       closedAt: nowIso,
       openingCash: openingCash ?? 0.0,
       closingCashCounted: closingCashCounted,
@@ -226,6 +228,7 @@ class ShiftService {
       totalExpenses: stats['totalExpenses'] ?? 0.0,
       notes: notes,
       status: 'closed',
+      branchId: shiftObj?.branchId,
     );
 
     activeShiftNotifier.value = null;

@@ -15,6 +15,7 @@ class Shift {
   final double totalExpenses;
   final String? notes;
   final String status; // 'open' or 'closed'
+  final int? branchId; // null = single-branch / unscoped
 
   Shift({
     this.id,
@@ -33,6 +34,7 @@ class Shift {
     this.totalExpenses = 0.0,
     this.notes,
     this.status = 'open',
+    this.branchId,
   });
 
   bool get isOpen => status == 'open';
@@ -58,6 +60,7 @@ class Shift {
       'totalExpenses': totalExpenses,
       'notes': notes,
       'status': status,
+      'branchId': branchId,
     };
   }
 
@@ -79,6 +82,7 @@ class Shift {
       totalExpenses: (map['totalExpenses'] as num?)?.toDouble() ?? 0.0,
       notes: map['notes'] as String?,
       status: map['status'] as String? ?? 'open',
+      branchId: map['branchId'] as int?,
     );
   }
 }
