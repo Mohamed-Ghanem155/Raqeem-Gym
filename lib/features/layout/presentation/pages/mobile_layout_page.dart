@@ -159,11 +159,7 @@ class _MobileLayoutPageState extends State<MobileLayoutPage> {
                 size: 21.r,
                 color: MobileTheme.primary,
               ),
-              onPressed: () {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('الملف الشخصي من الإعدادات')),
-                );
-              },
+              onPressed: () => _handleNavigation(13),
             ),
             SizedBox(width: 4.w),
           ],

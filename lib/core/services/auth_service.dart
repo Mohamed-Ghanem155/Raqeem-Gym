@@ -552,9 +552,12 @@ class AuthService {
   }
 
   Future<int> createUser(AppUser user, String password) async {
+    if (password.trim().length < 8) {
+      throw Exception('كلمة المرور يجب أن تكون 8 أحرف على الأقل');
+    }
     final now = DateTime.now().toIso8601String();
     final salt = generateSalt();
-    final userMap = user.toMap(passwordHash: hashPassword(password, salt), salt: salt);
+    final userMap = user.toMap(passwordHash: hashPassword(password.trim(), salt), salt: salt);
     final rawPin = userMap['pin'] as String?;
     if (rawPin != null && rawPin.isNotEmpty && !rawPin.startsWith(PasswordHasher.prefix)) {
       if (!RegExp(r'^\d{4}$').hasMatch(rawPin.trim())) {
@@ -600,6 +603,9 @@ class AuthService {
       userMap['pin'] = hashPin(rawPin);
     }
     if (newPassword != null && newPassword.trim().isNotEmpty) {
+      if (newPassword.trim().length < 8) {
+        throw Exception('كلمة المرور يجب أن تكون 8 أحرف على الأقل');
+      }
       final salt = generateSalt();
       userMap['passwordHash'] = hashPassword(newPassword.trim(), salt);
       userMap['salt'] = salt;
@@ -636,6 +642,9 @@ class AuthService {
 
   /// تغيير كلمة المرور للحساب الحالي (مع salt جديد).
   Future<void> changeOwnPassword(int userId, String newPassword, {String? newPin}) async {
+    if (newPassword.trim().length < 8) {
+      throw Exception('كلمة المرور يجب أن تكون 8 أحرف على الأقل');
+    }
     final rows = await database.query('users', where: 'id = ?', whereArgs: [userId], limit: 1);
     if (rows.isEmpty) throw Exception('المستخدم غير موجود');
 

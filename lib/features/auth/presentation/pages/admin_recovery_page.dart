@@ -35,6 +35,7 @@ class _AdminRecoveryPageState extends State<AdminRecoveryPage> {
   bool _obscureConfirm = true;
   String? _error;
   String? _machineId;
+  bool _machineIdLoadFailed = false;
 
   AdminRecoveryService get _recovery => di.sl<AdminRecoveryService>();
 
@@ -58,7 +59,12 @@ class _AdminRecoveryPageState extends State<AdminRecoveryPage> {
       final machineId = await _recovery.machineId();
       if (mounted) setState(() => _machineId = machineId);
     } catch (_) {
-      if (mounted) setState(() => _machineId = null);
+      if (mounted) {
+        setState(() {
+          _machineId = null;
+          _machineIdLoadFailed = true;
+        });
+      }
     }
   }
 
@@ -171,7 +177,10 @@ class _AdminRecoveryPageState extends State<AdminRecoveryPage> {
                                         TextStyle(fontWeight: FontWeight.bold),
                                   ),
                                   SelectableText(
-                                    _machineId ?? 'جارٍ التحميل…',
+                                    _machineId ??
+                                        (_machineIdLoadFailed
+                                            ? 'تعذّر تحميل معرّف الجهاز'
+                                            : 'جارٍ التحميل…'),
                                     textDirection: TextDirection.ltr,
                                   ),
                                   const Text(

@@ -115,7 +115,7 @@ class _AttendancePageState extends State<AttendancePage> {
     AudioFeedbackService.playSuccess();
   }
 
-  void _showDuplicateDialog(String message) {
+  void _showDuplicateDialog(String message, String? identifier) {
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -139,9 +139,12 @@ class _AttendancePageState extends State<AttendancePage> {
             style: ElevatedButton.styleFrom(backgroundColor: Colors.orange.shade800, foregroundColor: Colors.white),
             onPressed: () {
               Navigator.pop(ctx);
-              final id = _lastIdentifier;
-              if (id != null) {
-                _bloc.add(RegisterAttendanceEvent(identifier: id, force: true));
+              // نستخدم كود العضو الذي ظهر له الحوار نفسه، لا آخر كود
+              // قد يصل من الماسح أثناء فتح الحوار.
+              if (identifier != null) {
+                _bloc.add(
+                  RegisterAttendanceEvent(identifier: identifier, force: true),
+                );
               }
             },
           ),
@@ -199,14 +202,25 @@ class _AttendancePageState extends State<AttendancePage> {
                 ),
                 onPressed: () async {
                   Navigator.pop(ctx);
-                  await ds.deductPtSession(ptEntity.id!, 'تم تسجيل الحصة عند الحضور بالاستقبال');
-                  if (mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text('تم خصم حصة PT بنجاح للعضو ${ptEntity.memberName} مع كابتن ${ptEntity.trainerName} 💪 (المتبقي: ${ptEntity.remainingSessions - 1} حصة)'),
-                        backgroundColor: Colors.deepPurple,
-                      ),
-                    );
+                  try {
+                    await ds.deductPtSession(ptEntity.id!, 'تم تسجيل الحصة عند الحضور بالاستقبال');
+                    if (mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text('تم خصم حصة PT بنجاح للعضو ${ptEntity.memberName} مع كابتن ${ptEntity.trainerName} 💪 (المتبقي: ${ptEntity.remainingSessions - 1} حصة)'),
+                          backgroundColor: Colors.deepPurple,
+                        ),
+                      );
+                    }
+                  } catch (_) {
+                    if (mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text('تعذّر خصم حصة التدريب الخاص — لم يتم خصمها، حاول من صفحة PT'),
+                          backgroundColor: Colors.red,
+                        ),
+                      );
+                    }
                   }
                 },
               ),
@@ -230,7 +244,7 @@ class _AttendancePageState extends State<AttendancePage> {
             _handleAttendanceAudio(state.message);
             final msg = state.message;
             if (_isDuplicateMessage(msg)) {
-              _showDuplicateDialog(msg); // دخول غير ممنوع — قرار الموظف فقط
+              _showDuplicateDialog(msg, _lastIdentifier); // دخول غير ممنوع — قرار الموظف فقط
               return;
             }
             debugPrint('[AttendancePage] attendance error: ${state.message}');

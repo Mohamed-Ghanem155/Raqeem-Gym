@@ -54,6 +54,8 @@ class _MainLayoutPageState extends State<MainLayoutPage> with WindowListener {
 
   /// عند F5: زد هذا الرقم ليُعاد بناء الشاشة الحالية (تحميل البيانات من جديد).
   int _refreshTick = 0;
+  Future<Map<String, dynamic>>? _branchInfoFuture;
+  int? _activeBranchOverride;
   bool _isMaximized = false;
 
   /// مفتاح Scaffold الخاص بتخطيط الموبايل (لفتح الـ Drawer من الشريط السفلي).
@@ -116,14 +118,20 @@ class _MainLayoutPageState extends State<MainLayoutPage> with WindowListener {
       }
       return false;
     }
+    // اختصارات F لا تعمل فوق حوار مفتوح حتى لا تتنقل الشاشة خلفه.
+    if (ModalRoute.of(context)?.isCurrent == false) return false;
     if (key == LogicalKeyboardKey.f1) {
       _showQuickSearch();
       return true;
     }
     if (key == LogicalKeyboardKey.f2) {
-      _handleNavigation(1); // تبويب الأعضاء
-      DialogBus()
-          .requestAddMember(); // تفتح صفحة الأعضاء نافذة الإضافة فور بناءها
+      () async {
+        final opened = await _handleNavigation(1); // تبويب الأعضاء
+        if (opened && mounted) {
+          DialogBus()
+              .requestAddMember(); // تفتح صفحة الأعضاء نافذة الإضافة فور بناءها
+        }
+      }();
       return true;
     }
     if (key == LogicalKeyboardKey.f3) {
@@ -213,27 +221,68 @@ class _MainLayoutPageState extends State<MainLayoutPage> with WindowListener {
     }
   }
 
-  Future<void> _handleNavigation(int index) async {
+  Future<bool> _handleNavigation(int index) async {
     final isPremium = di.sl<LicensingService>().current.isPremium;
     if (NavigationAccessService.isLockedByPlan(index, isPremium: isPremium)) {
       PremiumUpsellDialog.show(context, featureIndex: index);
-      return;
+      return false;
     }
 
     final permission = NavigationAccessService.permissionForIndex(index);
     if (permission != null) {
       final allowed = await di.sl<PermissionService>().has(permission);
-      if (!allowed && mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('لا تملك صلاحية الدخول لهذه الشاشة'),
-            backgroundColor: Colors.red,
-          ),
-        );
-        return;
+      if (!allowed) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('لا تملك صلاحية الدخول لهذه الشاشة'),
+              backgroundColor: Colors.red,
+            ),
+          );
+        }
+        return false;
       }
     }
+    if (!mounted) return false;
     setState(() => _selectedIndex = index);
+    return true;
+  }
+
+  /// فتح/إغلاق الوردية من الشارة العلوية يخضع لنفس بوابة صفحة
+  /// الورديات: PRO + صلاحية المدفوعات، في الديسكتوب والموبايل.
+  Future<void> _openShiftControl(Shift? activeShift) async {
+    final isPremium = di.sl<LicensingService>().current.isPremium;
+    if (!isPremium) {
+      PremiumUpsellDialog.show(
+        context,
+        featureName: 'نظام إدارة الورديات وتقفيل الخزينة 🔒',
+        featureDescription:
+            'مراقبة صندوق الكاش، كشف العجز والزيادة بالملّي، وتسليم واستلام النقدية اليومية بين موظفي الاستقبال.',
+      );
+      return;
+    }
+    final allowed = await di.sl<PermissionService>().has('payments');
+    if (!mounted) return;
+    if (!allowed) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('لا تملك صلاحية فتح أو إغلاق الوردية'),
+          backgroundColor: Colors.red,
+        ),
+      );
+      return;
+    }
+    if (activeShift != null) {
+      showDialog(
+        context: context,
+        builder: (_) => CloseShiftDialog(activeShift: activeShift),
+      );
+    } else {
+      showDialog(
+        context: context,
+        builder: (_) => const OpenShiftDialog(),
+      );
+    }
   }
 
   List<Widget> get _screens => [
@@ -351,19 +400,7 @@ class _MainLayoutPageState extends State<MainLayoutPage> with WindowListener {
                 builder: (context, shift, _) {
                   final isOpen = shift != null;
                   return InkWell(
-                    onTap: () {
-                      if (isOpen) {
-                        showDialog(
-                          context: context,
-                          builder: (_) => CloseShiftDialog(activeShift: shift),
-                        );
-                      } else {
-                        showDialog(
-                          context: context,
-                          builder: (_) => const OpenShiftDialog(),
-                        );
-                      }
-                    },
+                    onTap: () => _openShiftControl(shift),
                     borderRadius: BorderRadius.circular(8.r),
                     child: Container(
                       padding: EdgeInsets.symmetric(horizontal: 7.w, vertical: 3.h),
@@ -695,6 +732,8 @@ class _MainLayoutPageState extends State<MainLayoutPage> with WindowListener {
   }
 
   Future<Map<String, dynamic>> _loadBranchInfo() async {
+    final allowed = await di.sl<PermissionService>().has('branches');
+    if (!allowed) return {'branches': <Map<String, dynamic>>[], 'active': null};
     final scope = di.sl<BranchScopeService>();
     final branches = await scope.branches();
     final active = await scope.activeBranchId();
@@ -703,13 +742,13 @@ class _MainLayoutPageState extends State<MainLayoutPage> with WindowListener {
 
   Widget _buildBranchSelector() {
     return FutureBuilder<Map<String, dynamic>>(
-      future: _loadBranchInfo(),
+      future: _branchInfoFuture ??= _loadBranchInfo(),
       builder: (context, snapshot) {
         if (!snapshot.hasData) return const SizedBox(width: 8);
         final branches = snapshot.data!['branches'] as List<Map<String, dynamic>>;
         if (branches.isEmpty) return const SizedBox.shrink();
         final active = snapshot.data!['active'] as int?;
-        final value = active ?? (branches.first['id'] as num).toInt();
+        final value = _activeBranchOverride ?? active ?? (branches.first['id'] as num).toInt();
         return ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 190),
           child: DropdownButton<int>(
@@ -730,7 +769,12 @@ class _MainLayoutPageState extends State<MainLayoutPage> with WindowListener {
             onChanged: (next) async {
               if (next == null) return;
               await di.sl<BranchScopeService>().setActiveBranch(next);
-              if (mounted) setState(() => _refreshTick++);
+              if (mounted) {
+                setState(() {
+                  _activeBranchOverride = next;
+                  _refreshTick++;
+                });
+              }
             },
           ),
         );
@@ -942,34 +986,7 @@ class _MainLayoutPageState extends State<MainLayoutPage> with WindowListener {
                   builder: (context, activeShift, _) {
                     final isOpen = activeShift != null;
                     return InkWell(
-                      onTap: () {
-                        final isPremium = di
-                            .sl<LicensingService>()
-                            .current
-                            .isPremium;
-                        if (!isPremium) {
-                          PremiumUpsellDialog.show(
-                            context,
-                            featureName:
-                                'نظام إدارة الورديات وتقفيل الخزينة 🔒',
-                            featureDescription:
-                                'مراقبة صندوق الكاش، كشف العجز والزيادة بالملّي، وتسليم واستلام النقدية اليومية بين موظفي الاستقبال.',
-                          );
-                          return;
-                        }
-                        if (isOpen) {
-                          showDialog(
-                            context: context,
-                            builder: (_) =>
-                                CloseShiftDialog(activeShift: activeShift),
-                          );
-                        } else {
-                          showDialog(
-                            context: context,
-                            builder: (_) => const OpenShiftDialog(),
-                          );
-                        }
-                      },
+                      onTap: () => _openShiftControl(activeShift),
                       borderRadius: BorderRadius.circular(10),
                       child: Container(
                         padding: const EdgeInsets.symmetric(

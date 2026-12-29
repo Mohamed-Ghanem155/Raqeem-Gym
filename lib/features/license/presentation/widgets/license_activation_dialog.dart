@@ -88,7 +88,18 @@ class _LicenseActivationDialogState extends State<LicenseActivationDialog> {
       _errorMessage = null;
     });
 
-    final result = await _licensingService.activateLicense(token);
+    LicenseInfo result;
+    try {
+      result = await _licensingService.activateLicense(token);
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+          _errorMessage = 'تعذّر التحقق من كود الترخيص الآن — حاول مرة أخرى';
+        });
+      }
+      return;
+    }
 
     if (mounted) {
       setState(() => _isLoading = false);

@@ -56,7 +56,8 @@ class _PosPageState extends State<PosPage> with SingleTickerProviderStateMixin {
     // مستمع عالمي للماسح: يُسجل الصنف حتى لو المؤشر خارج حقل البحث
     _scanner = ScannerBurstDetector(
       onComplete: (code) {
-        if (!mounted) return;
+        // الماسح للكاشير فقط؛ مسح أثناء المخزون/الفواتير لا يضيف للسلة.
+        if (!mounted || _tabController.index != 0) return;
         _bloc.add(ScanBarcode(code));
         _searchController.clear();
         _bloc.add(const SearchProducts(''));
@@ -68,7 +69,7 @@ class _PosPageState extends State<PosPage> with SingleTickerProviderStateMixin {
 
     // ماسح Serial/Bluetooth الخارجي — نفس مسار الباركود.
     _externalSub = sl<ExternalScannerService>().codes.listen((code) {
-      if (!mounted) return;
+      if (!mounted || _tabController.index != 0) return;
       _bloc.add(ScanBarcode(code));
       _searchController.clear();
       _bloc.add(const SearchProducts(''));
@@ -96,6 +97,9 @@ class _PosPageState extends State<PosPage> with SingleTickerProviderStateMixin {
       child: BlocConsumer<PosBloc, PosState>(
         listener: (context, state) {
           if (state.errorMessage != null) {
+            // فشل البيع يلغي طلب الطباعة حتى لا تظهر فاتورة عملية لاحقة
+            // لم يطلب الموظف طباعتها.
+            _shouldPrintNextReceipt = false;
             ScaffoldMessenger.of(context).showSnackBar(
               SnackBar(
                 content: Text(state.errorMessage!),
@@ -431,7 +435,9 @@ class _PosPageState extends State<PosPage> with SingleTickerProviderStateMixin {
 
         // Products Grid
         Expanded(
-          child: state.products.isEmpty
+          child: state.isLoading && state.products.isEmpty
+              ? const Center(child: CircularProgressIndicator())
+              : state.products.isEmpty
               ? Center(
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,

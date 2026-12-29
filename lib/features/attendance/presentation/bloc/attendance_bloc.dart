@@ -59,10 +59,20 @@ class AttendanceBloc extends Bloc<AttendanceEvent, AttendanceState> {
   }
 
   Future<void> _onDeleteAttendance(DeleteAttendanceEvent event, Emitter<AttendanceState> emit) async {
+    final currentState = state;
     emit(AttendanceLoading());
     final failureOrUnit = await deleteAttendance(event.id);
     failureOrUnit.fold(
-      (failure) => emit(AttendanceError(message: failure.message)),
+      (failure) {
+        emit(AttendanceError(message: failure.message));
+        // فشل الحذف لا يمسح قائمة اليوم من الشاشة؛ نرجعها كما كانت
+        // (أو نعيد تحميلها لو لم تكن محمّلة أصلاً).
+        if (currentState is AttendanceLoaded) {
+          emit(currentState);
+        } else {
+          add(LoadTodayAttendanceEvent());
+        }
+      },
       (_) => add(LoadTodayAttendanceEvent()),
     );
   }

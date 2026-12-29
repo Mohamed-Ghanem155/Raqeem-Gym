@@ -65,8 +65,9 @@ class _ChangePasswordDialogState extends State<ChangePasswordDialog> {
 
       await _authService.changeOwnPassword(user.id!, _passwordController.text.trim(), newPin: pin);
       if (!mounted) return;
+      final messenger = ScaffoldMessenger.of(context);
       Navigator.of(context).pop(true);
-      ScaffoldMessenger.of(context).showSnackBar(
+      messenger.showSnackBar(
         const SnackBar(
           content: Text('✅ تم تغيير كلمة المرور بنجاح'),
           backgroundColor: Colors.green,
@@ -129,8 +130,8 @@ class _ChangePasswordDialogState extends State<ChangePasswordDialog> {
                     ),
                   ),
                   validator: (v) {
-                    if (v == null || v.trim().length < 6) {
-                      return 'كلمة المرور يجب أن تكون 6 أحرف على الأقل';
+                    if (v == null || v.trim().length < 8) {
+                      return 'كلمة المرور يجب أن تكون 8 أحرف على الأقل';
                     }
                     return null;
                   },

@@ -51,13 +51,21 @@ class _LicenseGatePageState extends State<LicenseGatePage> {
       _busy = true;
       _error = null;
     });
-    final info = await _service.activateLicense(token);
-    if (!mounted) return;
-    setState(() => _busy = false);
-    if (info.isValid) {
-      context.go(AppRoutes.login);
-    } else {
-      setState(() => _error = info.errorMessage ?? 'كود الترخيص غير صالح');
+    try {
+      final info = await _service.activateLicense(token);
+      if (!mounted) return;
+      setState(() => _busy = false);
+      if (info.isValid) {
+        context.go(AppRoutes.login);
+      } else {
+        setState(() => _error = info.errorMessage ?? 'كود الترخيص غير صالح');
+      }
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _error = 'تعذّر التحقق من كود الترخيص الآن — حاول مرة أخرى';
+      });
     }
   }
 

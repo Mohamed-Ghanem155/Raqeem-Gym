@@ -16,7 +16,6 @@ class _UserManagementCardState extends State<UserManagementCard> {
   final _authService = sl<AuthService>();
   List<AppUser> _users = [];
   bool _isLoading = true;
-  final Set<int> _revealedPins = <int>{};
 
   @override
   void initState() {
@@ -39,13 +38,15 @@ class _UserManagementCardState extends State<UserManagementCard> {
     final isEditing = userToEdit != null;
     final nameController = TextEditingController(text: userToEdit?.displayName ?? '');
     final usernameController = TextEditingController(text: userToEdit?.username ?? '');
-    final pinController = TextEditingController(text: userToEdit?.pin ?? '');
+    // PIN الحالي مخزّن كـ hash ولا يمكن عرضه أو إعادة استخدامه كنص.
+    // عند التعديل اترك الحقل فارغاً للإبقاء عليه، أو اكتب PIN جديداً.
+    final pinController = TextEditingController(text: isEditing ? '' : '');
     final passwordController = TextEditingController();
     final phoneController = TextEditingController(text: userToEdit?.phone ?? '');
     UserRole selectedRole = userToEdit?.role ?? UserRole.receptionist;
     bool isActive = userToEdit?.isActive ?? true;
 
-    showDialog(
+    showDialog<void>(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (context, setDialogState) {
@@ -119,9 +120,13 @@ class _UserManagementCardState extends State<UserManagementCard> {
                       controller: pinController,
                       keyboardType: TextInputType.number,
                       maxLength: 4,
-                      decoration: const InputDecoration(
-                        labelText: 'رمز PIN السريع (4 أرقام) *',
-                        hintText: 'مثال: 1234',
+                      decoration: InputDecoration(
+                        labelText: isEditing
+                            ? 'رمز PIN جديد (اختياري)'
+                            : 'رمز PIN السريع (4 أرقام) *',
+                        hintText: isEditing
+                            ? 'اتركه فارغاً للإبقاء على الحالي'
+                            : 'مثال: 1234',
                         prefixIcon: Icon(Icons.dialpad_rounded),
                         counterText: '',
                       ),
@@ -172,14 +177,14 @@ class _UserManagementCardState extends State<UserManagementCard> {
                   final pin = pinController.text.trim();
                   final pass = passwordController.text.trim();
 
-                  if (name.isEmpty || username.isEmpty || pin.isEmpty) {
+                  if (name.isEmpty || username.isEmpty || (!isEditing && pin.isEmpty)) {
                     messenger.showSnackBar(
                       const SnackBar(content: Text('يرجى ملء جميع الحقول المطلوبة')),
                     );
                     return;
                   }
 
-                  if (!RegExp(r'^\d{4}$').hasMatch(pin)) {
+                  if (pin.isNotEmpty && !RegExp(r'^\d{4}$').hasMatch(pin)) {
                     messenger.showSnackBar(
                       const SnackBar(content: Text('رمز PIN يجب أن يكون 4 أرقام')),
                     );
@@ -187,10 +192,11 @@ class _UserManagementCardState extends State<UserManagementCard> {
                   }
 
                   // تفرّد PIN بين الحسابات (يمنع الدخول بالخطأ إلى حساب آخر)
-                  final pinAvailable = await _authService.isPinAvailable(
-                    pin,
-                    excludeUserId: userToEdit?.id,
-                  );
+                  final pinAvailable = pin.isEmpty ||
+                      await _authService.isPinAvailable(
+                        pin,
+                        excludeUserId: userToEdit?.id,
+                      );
                   if (!pinAvailable) {
                     messenger.showSnackBar(
                       const SnackBar(
@@ -201,16 +207,9 @@ class _UserManagementCardState extends State<UserManagementCard> {
                     return;
                   }
 
-                  if (!isEditing && pass.isEmpty) {
+                  if ((!isEditing && pass.isEmpty) || (pass.isNotEmpty && pass.length < 8)) {
                     messenger.showSnackBar(
-                      const SnackBar(content: Text('يرجى إدخال كلمة مرور للمستخدم الجديد')),
-                    );
-                    return;
-                  }
-
-                  if (isEditing && pass.isNotEmpty && pass.trim().length < 6) {
-                    messenger.showSnackBar(
-                      const SnackBar(content: Text('كلمة المرور يجب أن تكون 6 أحرف على الأقل')),
+                      const SnackBar(content: Text('كلمة المرور يجب أن تكون 8 أحرف على الأقل')),
                     );
                     return;
                   }
@@ -220,7 +219,8 @@ class _UserManagementCardState extends State<UserManagementCard> {
                       final updated = userToEdit.copyWith(
                         displayName: name,
                         role: selectedRole,
-                        pin: pin,
+                        // فارغ = الإبقاء على PIN الحالي (hash كما هو).
+                        pin: pin.isEmpty ? userToEdit.pin : pin,
                         phone: phoneController.text.trim(),
                         isActive: isActive,
                       );
@@ -262,7 +262,13 @@ class _UserManagementCardState extends State<UserManagementCard> {
           );
         },
       ),
-    );
+    ).whenComplete(() {
+      nameController.dispose();
+      usernameController.dispose();
+      pinController.dispose();
+      passwordController.dispose();
+      phoneController.dispose();
+    });
   }
 
   void _confirmDeleteUser(AppUser user) {
@@ -457,39 +463,9 @@ class _UserManagementCardState extends State<UserManagementCard> {
                           const Icon(Icons.dialpad_rounded, size: 18, color: AppTheme.textLightColor),
                           const SizedBox(width: 4),
                           Text(
-                            user.pin != null
-                                ? (_revealedPins.contains(user.id) ? 'PIN: ${user.pin}' : 'PIN: ••••')
-                                : 'بدون PIN',
-                            style: const TextStyle(fontSize: 12, fontFamily: 'monospace', fontWeight: FontWeight.bold),
+                            user.pin != null ? 'PIN: محفوظ' : 'بدون PIN',
+                            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
                           ),
-                          if (user.pin != null)
-                            Semantics(
-                              label: _revealedPins.contains(user.id) ? 'إخفاء رمز PIN' : 'إظهار رمز PIN',
-                              button: true,
-                              child: IconButton(
-                                padding: const EdgeInsets.all(8),
-                                constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
-                                iconSize: 18,
-                                tooltip: 'إظهار/إخفاء رمز PIN',
-                                icon: Icon(
-                                  _revealedPins.contains(user.id)
-                                      ? Icons.visibility_off_rounded
-                                      : Icons.visibility_rounded,
-                                  color: AppTheme.textLightColor,
-                                ),
-                                onPressed: () {
-                                  final uid = user.id;
-                                  if (uid == null) return;
-                                  setState(() {
-                                    if (_revealedPins.contains(uid)) {
-                                      _revealedPins.remove(uid);
-                                    } else {
-                                      _revealedPins.add(uid);
-                                    }
-                                  });
-                                },
-                              ),
-                            ),
                         ],
                       ),
                     ),
