@@ -54,15 +54,15 @@ class LicenseInfo {
 
   bool get isUnlicensed => status == LicenseStatus.unlicensed;
 
-  /// Ø¹Ø±Ø¶ Ø³Ø¹Ø± Ø§Ù„Ø§Ø´ØªØ±Ø§Ùƒ Ø§Ù„Ø´Ù‡Ø±ÙŠ
+  /// عرض سعر الاشتراك الشهري
   String get monthlyPrice {
-    if (isTrialMode) return 'Ù…Ø¬Ø§Ù†ÙŠ (15 ÙŠÙˆÙ…Ø§Ù‹ trial)';
-    return tier == LicenseTier.premium ? '300 Ø¬.Ù…/Ø´Ù‡Ø± ðŸ’Ž' : '200 Ø¬.Ù…/Ø´Ù‡Ø± ðŸ“Š';
+    if (isTrialMode) return 'مجاني (15 يوماً trial)';
+    return tier == LicenseTier.premium ? '300 ج.م/شهر 💎' : '200 ج.م/شهر 📊';
   }
 
   String get tierArabic {
-    if (isTrialMode) return 'Ø§Ù„Ù†Ø³Ø®Ø© Ø§Ù„ØªØ¬Ø±ÙŠØ¨ÙŠØ© (15 ÙŠÙˆÙ…Ø§Ù‹) â³';
-    return tier == LicenseTier.premium ? 'Ø§Ù„Ø¨Ø§Ù‚Ø© Ø§Ù„Ø§Ø­ØªØ±Ø§ÙÙŠØ© (PRO ðŸ‘‘)' : 'Ø§Ù„Ø¨Ø§Ù‚Ø© Ø§Ù„Ø£Ø³Ø§Ø³ÙŠØ© (Standard ðŸ›¡ï¸)';
+    if (isTrialMode) return 'النسخة التجريبية (15 يوماً) ⏳';
+    return tier == LicenseTier.premium ? 'الباقة الاحترافية (PRO 👑)' : 'الباقة الأساسية (Standard 🛡️)';
   }
 
   String get trialInfo {
@@ -70,25 +70,25 @@ class LicenseInfo {
       final days = daysRemaining > 0 ? daysRemaining : 0;
       return 'Days remaining in trial: $days';
     }
-    return 'Ù„Ø§ ÙŠÙˆØ¬Ø¯ trial Ù†Ø´Ø·';
+    return 'لا يوجد trial نشط';
   }
 
   String get statusArabic {
     if (isTrialMode) {
       final days = daysRemaining > 0 ? daysRemaining : 0;
-      return 'Ù†Ø³Ø®Ø© ØªØ¬Ø±ÙŠØ¨ÙŠØ© Ù…Ø¬Ø§Ù†ÙŠØ© Ù…ØªØ¨Ù‚ÙŠ Ù…Ù†Ù‡Ø§ $days ÙŠÙˆÙ… â³';
+      return 'نسخة تجريبية مجانية متبقي منها $days يوم ⏳';
     }
     switch (status) {
       case LicenseStatus.active:
-        return 'Ø±Ø®ØµØ© Ø³Ø§Ø±ÙŠØ© ÙˆÙ…ÙØ¹Ù„Ø© âœ…';
+        return 'رخصة سارية ومفعلة ✅';
       case LicenseStatus.expired:
-        return 'Ø§Ù†ØªÙ‡Øª ØµÙ„Ø§Ø­ÙŠØ© Ø±Ø®ØµØ© Ø§Ù„Ø¨Ø±Ù†Ø§Ù…Ø¬ Ø§Ù„Ø³Ù†ÙˆÙŠØ© âŒ';
+        return 'انتهت صلاحية رخصة البرنامج السنوية ❌';
       case LicenseStatus.machineMismatch:
-        return 'ÙƒÙˆØ¯ Ø§Ù„ØªØ±Ø®ÙŠØµ Ù…Ø®ØµØµ Ù„Ø¬Ù‡Ø§Ø² ÙƒÙ…Ø¨ÙŠÙˆØªØ± Ø¢Ø®Ø± âš ï¸';
+        return 'كود الترخيص مخصص لجهاز كمبيوتر آخر ⚠️';
       case LicenseStatus.invalidSignature:
-        return 'ÙƒÙˆØ¯ Ø§Ù„ØªØ±Ø®ÙŠØµ ØºÙŠØ± ØµØ§Ù„Ø­ Ø£Ùˆ ØªØ§Ù„Ù âŒ';
+        return 'كود الترخيص غير صالح أو تالف ❌';
       case LicenseStatus.unlicensed:
-        return 'Ø§Ù„Ø¨Ø±Ù†Ø§Ù…Ø¬ ØºÙŠØ± Ù…ÙØ¹Ù„ Ø­Ø§Ù„ÙŠØ§Ù‹ ðŸ”’';
+        return 'البرنامج غير مفعل حالياً 🔒';
     }
   }
 }
@@ -113,10 +113,10 @@ class LicensingService {
 
   late final ValueNotifier<LicenseInfo> licenseNotifier;
 
-  /// Ù…Ø¯Ø© Ø§Ù„Ù†Ø³Ø®Ø© Ø§Ù„ØªØ¬Ø±ÙŠØ¨ÙŠØ© Ø§Ù„Ù…Ø¬Ø§Ù†ÙŠØ© Ø¨Ø§Ù„Ø£ÙŠØ§Ù… (Ù†ØµÙ Ø´Ù‡Ø± = 15 ÙŠÙˆÙ…Ø§Ù‹).
+  /// مدة النسخة التجريبية المجانية بالأيام (نصف شهر = 15 يوماً).
   static const int trialDays = 15;
   
-  /// Ø£Ø³Ø¹Ø§Ø± Ø§Ù„Ø§Ø´ØªØ±Ø§ÙƒØ§Øª Ø§Ù„Ø´Ù‡Ø±ÙŠØ© (Ø¨Ø§Ù„Ø¬Ù†ÙŠÙ‡ Ø§Ù„Ù…ØµØ±ÙŠ)
+  /// أسعار الاشتراكات الشهرية (بالجنيه المصري)
   static const int standardMonthlyPrice = 200;
   static const int premiumMonthlyPrice = 300;
   static const String trialSettingKey = 'license_trial_started_at';
@@ -240,7 +240,7 @@ XQIDAQAB
         final info = LicenseInfo(
           status: LicenseStatus.unlicensed,
           machineId: machineId,
-          errorMessage: 'Ù„Ù… ÙŠØªÙ… ØªÙØ¹ÙŠÙ„ Ø§Ù„Ø¨Ø±Ù†Ø§Ù…Ø¬ Ø¨Ø¹Ø¯. ÙŠØ±Ø¬Ù‰ Ø¥Ø¯Ø®Ø§Ù„ ÙƒÙˆØ¯ Ø§Ù„ØªØ±Ø®ÙŠØµ.',
+          errorMessage: 'لم يتم تفعيل البرنامج بعد. يرجى إدخال كود الترخيص.',
         );
         licenseNotifier.value = info;
         return info;
@@ -261,26 +261,26 @@ XQIDAQAB
       final info = LicenseInfo(
         status: LicenseStatus.invalidSignature,
         machineId: machineId,
-        errorMessage: 'Ø®Ø·Ø£ Ø£Ø«Ù†Ø§Ø¡ Ù‚Ø±Ø§Ø¡Ø© Ø§Ù„ØªØ±Ø®ÙŠØµ: $e',
+        errorMessage: 'خطأ أثناء قراءة الترخيص: $e',
       );
       licenseNotifier.value = info;
       return info;
     }
   }
 
-  /// Ù…Ø³Ø§Ø± Ù…Ù„Ù Ø§Ù„Ù‚ÙÙ„ Ø§Ù„Ø¹ØªØ§Ø¯ÙŠ Ø§Ù„Ø¯Ø§Ø¦Ù… Ù„Ù„Ù†Ø³Ø®Ø© Ø§Ù„ØªØ¬Ø±ÙŠØ¨ÙŠØ© Ø¹Ù„Ù‰ Ù…Ø³ØªÙˆÙ‰ Ù†Ø¸Ø§Ù… Ø§Ù„ØªØ´ØºÙŠÙ„
+  /// مسار ملف القفل العتادي الدائم للنسخة التجريبية على مستوى نظام التشغيل
   Future<File> _getHardwareTrialFile() async {
     late String dirPath;
     if (Platform.isWindows) {
-      // Ø§Ø­ØªÙØ¸ Ø¨Ù…Ø³Ø§Ø± Ø§Ù„ÙˆÙŠÙ†Ø¯ÙˆØ² Ø§Ù„Ø­Ø§Ù„ÙŠ Ø¹Ø´Ø§Ù† Ù…Ù„ÙØ§Øª Ø§Ù„ØªØ¬Ø±Ø¨Ø© Ø§Ù„Ù‚Ø¯ÙŠÙ…Ø© ØªÙØ¶Ù„ Ù…Ù‚Ø±ÙˆØ¡Ø©.
+      // احتفظ بمسار الويندوز الحالي عشان ملفات التجربة القديمة تفضل مقروءة.
       final localAppData = Platform.environment['LOCALAPPDATA'] ??
           Platform.environment['APPDATA'] ??
           r'C:\ProgramData';
       dirPath = '$localAppData\\RaqeemGym';
     } else {
-      // macOS/Linux: Ø§Ø­ØªÙØ¸ Ø¨Ø§Ù„Ù…Ø³Ø§Ø± Ø§Ù„Ù‚Ø¯ÙŠÙ… ~/.raqeem_gym Ø¹Ø´Ø§Ù† Ù…Ù„ÙØ§Øª Ø§Ù„ØªØ¬Ø±Ø¨Ø©
-      // Ø§Ù„Ù‚Ø¯ÙŠÙ…Ø© ØªÙØ¶Ù„ Ù…Ù‚Ø±ÙˆØ¡Ø©. Ø£Ù†Ø¯Ø±ÙˆÙŠØ¯/iOS: HOME ØºØ§Ù„Ø¨Ù‹Ø§ Ù…Ø´ Ù…ØªØ§Ø­ Ø£Ùˆ Ù„Ù„Ù‚Ø±Ø§Ø¡Ø© ÙÙ‚Ø·ØŒ
-      // ÙÙ†Ø±Ø¬Ø¹ Ù„Ù…Ø¬Ù„Ø¯ Ø§Ù„ØªØ·Ø¨ÙŠÙ‚ Ø§Ù„Ù…Ø¶Ù…ÙˆÙ†.
+      // macOS/Linux: احتفظ بالمسار القديم ~/.raqeem_gym عشان ملفات التجربة
+      // القديمة تفضل مقروءة. أندرويد/iOS: HOME غالبًا مش متاح أو للقراءة فقط،
+      // فنرجع لمجلد التطبيق المضمون.
       final home = Platform.environment['HOME'];
       final legacy =
           home != null && home.isNotEmpty ? Directory('$home/.raqeem_gym') : null;
@@ -327,13 +327,13 @@ XQIDAQAB
     return diff == 0;
   }
 
-  /// Ù‚Ø±Ø§Ø¡Ø© Ø³Ø¬Ù„ Ø§Ù„ØªØ¬Ø±Ø¨Ø© Ø§Ù„Ø¹ØªØ§Ø¯ÙŠ Ù…Ù† Ø¬Ù…ÙŠØ¹ Ø§Ù„Ù…ØµØ§Ø¯Ø± (Ù‚Ø§Ø¹Ø¯Ø© Ø§Ù„Ø¨ÙŠØ§Ù†Ø§Øª + Registry + Ù…Ù„Ù Ø§Ù„Ù†Ø¸Ø§Ù… Ø§Ù„Ù…Ø®ÙÙŠ)
+  /// قراءة سجل التجربة العتادي من جميع المصادر (قاعدة البيانات + Registry + ملف النظام المخفي)
   Future<_MachineTrialState?> _readMachineTrialRecord(String machineId) async {
     DateTime? earliestStartedAt;
     bool isConsumed = false;
     String? storedSig;
 
-    // 1. ÙØ­Øµ Ù‚Ø§Ø¹Ø¯Ø© Ø§Ù„Ø¨ÙŠØ§Ù†Ø§Øª SQLite
+    // 1. فحص قاعدة البيانات SQLite
     try {
       final rows = await database.query('app_settings',
           where: 'key IN (?, ?, ?)',
@@ -356,7 +356,7 @@ XQIDAQAB
       debugPrint('[LicensingService] DB read trial error: $e');
     }
 
-    // 2. ÙØ­Øµ Windows Registry
+    // 2. فحص Windows Registry
     if (Platform.isWindows) {
       try {
         final res = await Process.run('reg', ['query', registryTrialKey]);
@@ -383,7 +383,7 @@ XQIDAQAB
       }
     }
 
-    // 3. ÙØ­Øµ Ù…Ù„Ù Ø§Ù„Ù‚ÙÙ„ Ø§Ù„Ø¹ØªØ§Ø¯ÙŠ Ø§Ù„Ù…Ø®ÙÙŠ
+    // 3. فحص ملف القفل العتادي المخفي
     try {
       final file = await _getHardwareTrialFile();
       if (file.existsSync()) {
@@ -410,7 +410,7 @@ XQIDAQAB
       return null;
     }
 
-    // Ø£ÙŠ ØªØ¹Ø¯ÙŠÙ„ Ø¹Ù„Ù‰ ØªØ§Ø±ÙŠØ® Ø§Ù„Ø¨Ø¯Ø§ÙŠØ© ÙŠÙƒØ³Ø± Ø§Ù„ØªÙˆÙ‚ÙŠØ¹ â†’ Ù†Ø¹ØªØ¨Ø± Ø§Ù„ØªØ¬Ø±Ø¨Ø© Ù…Ø³ØªÙ‡Ù„ÙƒØ©.
+    // أي تعديل على تاريخ البداية يكسر التوقيع → نعتبر التجربة مستهلكة.
     if (storedSig != null && storedSig.isNotEmpty) {
       final expected = storedSig.startsWith('v2:')
           ? await _trialSignature(earliestStartedAt.toIso8601String(), machineId)
@@ -424,13 +424,13 @@ XQIDAQAB
       }
     }
 
-    // ÙØ­Øµ Ø§Ù„ØªÙ„Ø§Ø¹Ø¨ Ø¨Ø³Ø§Ø¹Ø© ÙˆØªØ§Ø±ÙŠØ® Ø§Ù„Ù†Ø¸Ø§Ù… Ø¥Ù„Ù‰ Ø§Ù„Ø®Ù„Ù (Anti Clock-Rollback)
+    // فحص التلاعب بساعة وتاريخ النظام إلى الخلف (Anti Clock-Rollback)
     final now = DateTime.now();
     if (now.isBefore(earliestStartedAt)) {
       isConsumed = true;
     }
 
-    // Ø¥Ø°Ø§ Ù…Ø± 15 ÙŠÙˆÙ…Ø§Ù‹ ØªØ¹ØªØ¨Ø± Ù…Ø³ØªÙ‡Ù„ÙƒØ© Ù†Ù‡Ø§Ø¦ÙŠØ§Ù‹ ÙˆÙ‚Ø·Ø¹ÙŠØ©
+    // إذا مر 15 يوماً تعتبر مستهلكة نهائياً وقطعية
     if (now.difference(earliestStartedAt).inDays >= trialDays) {
       isConsumed = true;
     }
@@ -441,18 +441,18 @@ XQIDAQAB
       machineId: machineId,
     );
 
-    // Ù…Ø²Ø§Ù…Ù†Ø© ÙÙˆØ±ÙŠØ© Ù„Ù„Ù‚ÙÙ„ Ø§Ù„Ø¹ØªØ§Ø¯ÙŠ Ø¹Ø¨Ø± Ø¬Ù…ÙŠØ¹ Ø§Ù„Ø·Ø¨Ù‚Ø§Øª Ù„Ø¶Ù…Ø§Ù† Ø¹Ø¯Ù… Ø¥Ù…ÙƒØ§Ù†ÙŠØ© Ø§Ù„Ø§Ù„ØªÙØ§Ù Ø¹Ù„ÙŠÙ‡
+    // مزامنة فورية للقفل العتادي عبر جميع الطبقات لضمان عدم إمكانية الالتفاف عليه
     await _syncTrialRecordAcrossStores(state);
 
     return state;
   }
 
-  /// Ù…Ø²Ø§Ù…Ù†Ø© ÙˆØªØ£Ù…ÙŠÙ† Ø­ÙØ¸ Ø³Ø¬Ù„ Ø§Ù„ØªØ¬Ø±Ø¨Ø© Ø¹Ù„Ù‰ Ø¬Ù…ÙŠØ¹ Ø§Ù„Ù…Ø³ØªÙˆÙŠØ§Øª
+  /// مزامنة وتأمين حفظ سجل التجربة على جميع المستويات
   Future<void> _syncTrialRecordAcrossStores(_MachineTrialState state) async {
     final iso = state.startedAt.toIso8601String();
     final signature = await _trialSignature(iso, state.machineId);
 
-    // 1. Ø­ÙØ¸ ÙÙŠ Ù‚Ø§Ø¹Ø¯Ø© Ø¨ÙŠØ§Ù†Ø§Øª SQLite
+    // 1. حفظ في قاعدة بيانات SQLite
     try {
       await database.insert(
         'app_settings',
@@ -473,7 +473,7 @@ XQIDAQAB
       }
     } catch (_) {}
 
-    // 2. ØªØ«Ø¨ÙŠØª ÙÙŠ Windows Registry (Ù…Ø³ØªÙ‚Ù„ Ø¹Ù† Ù…Ù„ÙØ§Øª Ø§Ù„ØªØ·Ø¨ÙŠÙ‚ ÙˆÙ‚Ø§Ø¹Ø¯Ø© Ø§Ù„Ø¨ÙŠØ§Ù†Ø§Øª)
+    // 2. تثبيت في Windows Registry (مستقل عن ملفات التطبيق وقاعدة البيانات)
     if (Platform.isWindows) {
       try {
         await Process.run('reg', ['add', registryTrialKey, '/v', 'TrialStartedAt', '/d', iso, '/f']);
@@ -486,7 +486,7 @@ XQIDAQAB
       } catch (_) {}
     }
 
-    // 3. ØªØ«Ø¨ÙŠØª ÙÙŠ Ù…Ù„Ù Ø§Ù„Ù‚ÙÙ„ Ø§Ù„Ø¹ØªØ§Ø¯ÙŠ Ø§Ù„Ù…Ø®ÙÙŠ Ù„Ù†Ø¸Ø§Ù… Ø§Ù„ØªØ´ØºÙŠÙ„
+    // 3. تثبيت في ملف القفل العتادي المخفي لنظام التشغيل
     try {
       final file = await _getHardwareTrialFile();
       final content = '$iso|${state.isConsumed ? 'CONSUMED' : 'ACTIVE'}|${state.machineId}|$signature';
@@ -494,7 +494,7 @@ XQIDAQAB
     } catch (_) {}
   }
 
-  /// Ù‡Ù„ Ø§Ù„ÙØªØ±Ø© Ø§Ù„ØªØ¬Ø±ÙŠØ¨ÙŠØ© Ù…ØªØ§Ø­Ø© Ø­Ø§Ù„ÙŠØ§Ù‹ Ù„Ù„ØªØ´ØºÙŠÙ„ Ø¹Ù„Ù‰ Ù‡Ø°Ø§ Ø§Ù„Ø¬Ù‡Ø§Ø²ØŸ
+  /// هل الفترة التجريبية متاحة حالياً للتشغيل على هذا الجهاز؟
   Future<bool> isTrialAvailable() async {
     final machineId = await getMachineId();
     final trial = await _readMachineTrialRecord(machineId);
@@ -504,16 +504,16 @@ XQIDAQAB
     return elapsed.inDays < trialDays;
   }
 
-  /// ÙŠÙØ¹Ù‘Ù„ Ø§Ù„Ù†Ø³Ø®Ø© Ø§Ù„ØªØ¬Ø±ÙŠØ¨ÙŠØ© Ø§Ù„Ù…Ø¬Ø§Ù†ÙŠØ© (15 ÙŠÙˆÙ…Ø§Ù‹) Ù…Ø±Ø© ÙˆØ§Ø­Ø¯Ø© ÙÙ‚Ø· ÙˆÙ‚Ø·Ø¹ÙŠØ© Ù„ÙƒÙ„ Ø¬Ù‡Ø§Ø²
+  /// يفعّل النسخة التجريبية المجانية (15 يوماً) مرة واحدة فقط وقطعية لكل جهاز
   Future<LicenseInfo> startTrial() async {
     final machineId = await getMachineId();
     
-    // Ù…Ù†Ø¹ ØªÙƒØ±Ø§Ø± Ø£Ùˆ Ø¥Ø¹Ø§Ø¯Ø© Ø¨Ø¯Ø¡ Ø§Ù„ØªØ¬Ø±Ø¨Ø© Ø¹Ù„Ù‰ Ù†ÙØ³ Ø§Ù„Ø¬Ù‡Ø§Ø²
+    // منع تكرار أو إعادة بدء التجربة على نفس الجهاز
     final existing = await _readMachineTrialRecord(machineId);
     if (existing != null) {
       final elapsed = DateTime.now().difference(existing.startedAt);
       if (existing.isConsumed || elapsed.inDays >= trialDays) {
-        const errorMsg = 'Ù„Ù‚Ø¯ ØªÙ… Ø§Ø³ØªÙ‡Ù„Ø§Ùƒ Ø§Ù„ÙØªØ±Ø© Ø§Ù„ØªØ¬Ø±ÙŠØ¨ÙŠØ© Ø§Ù„Ù…Ø¬Ø§Ù†ÙŠØ© (15 ÙŠÙˆÙ…Ø§Ù‹) Ø¨Ø§Ù„ÙƒØ§Ù…Ù„ Ø¹Ù„Ù‰ Ù‡Ø°Ø§ Ø§Ù„Ø¬Ù‡Ø§Ø² Ø³Ø§Ø¨Ù‚Ø§Ù‹. Ù„Ø§ ÙŠÙ…ÙƒÙ† Ø¨Ø¯Ø¡ ÙØªØ±Ø© ØªØ¬Ø±ÙŠØ¨ÙŠØ© Ø¬Ø¯ÙŠØ¯Ø©ØŒ ÙŠÙ„Ø²Ù… ØªÙØ¹ÙŠÙ„ ÙƒÙˆØ¯ Ø§Ù„Ø§Ø´ØªØ±Ø§Ùƒ Ø§Ù„Ø±Ø³Ù…ÙŠ Ù„Ù„Ø§Ø³ØªÙ…Ø±Ø§Ø±.';
+        const errorMsg = 'لقد تم استهلاك الفترة التجريبية المجانية (15 يوماً) بالكامل على هذا الجهاز سابقاً. لا يمكن بدء فترة تجريبية جديدة، يلزم تفعيل كود الاشتراك الرسمي للاستمرار.';
         final unlicensed = LicenseInfo(
           status: LicenseStatus.unlicensed,
           machineId: machineId,
@@ -524,7 +524,7 @@ XQIDAQAB
         throw Exception(errorMsg);
       }
 
-      // Ø¥Ø°Ø§ ÙƒØ§Ù†Øª Ø§Ù„ØªØ¬Ø±Ø¨Ø© Ù…Ø§ Ø²Ø§Ù„Øª Ø³Ø§Ø±ÙŠØ© Ø¶Ù…Ù† Ù…Ø¯Ø© Ø§Ù„Ù€ 15 ÙŠÙˆÙ…Ø§Ù‹
+      // إذا كانت التجربة ما زالت سارية ضمن مدة الـ 15 يوماً
       final currentTrial = await _getTrialInfo(machineId);
       if (currentTrial != null && currentTrial.isTrialMode) {
         licenseNotifier.value = currentTrial;
@@ -532,7 +532,7 @@ XQIDAQAB
       }
     }
     
-    // ØªØ´ØºÙŠÙ„ Ø§Ù„ØªØ¬Ø±Ø¨Ø© Ù„Ø£ÙˆÙ„ Ù…Ø±Ø© Ù‚Ø·Ø¹ÙŠØ© Ø¹Ù„Ù‰ Ù‡Ø°Ø§ Ø§Ù„Ø¬Ù‡Ø§Ø²
+    // تشغيل التجربة لأول مرة قطعية على هذا الجهاز
     final now = DateTime.now();
     final newState = _MachineTrialState(
       startedAt: now,
@@ -548,13 +548,13 @@ XQIDAQAB
       expiryDate: now.add(const Duration(days: trialDays)),
       daysRemaining: trialDays,
       isTrialMode: true,
-      errorMessage: 'Ø£Ù†Øª Ø§Ù„Ø¢Ù† ÙÙŠ Ø§Ù„Ù†Ø³Ø®Ø© Ø§Ù„ØªØ¬Ø±ÙŠØ¨ÙŠØ© Ø§Ù„Ù…Ø¬Ø§Ù†ÙŠØ© Ù„Ù…Ø¯Ø© $trialDays ÙŠÙˆÙ…Ø§Ù‹.',
+      errorMessage: 'أنت الآن في النسخة التجريبية المجانية لمدة $trialDays يوماً.',
     );
     licenseNotifier.value = info;
     return info;
   }
 
-  /// Ù…Ø¹Ù„ÙˆÙ…Ø§Øª Ø§Ù„Ù†Ø³Ø®Ø© Ø§Ù„ØªØ¬Ø±ÙŠØ¨ÙŠØ© Ø¥Ù† ÙƒØ§Ù†Øª Ù…Ø§ Ø²Ø§Ù„Øª Ø³Ø§Ø±ÙŠØ©ØŒ ÙˆØ¥Ù„Ø§ null.
+  /// معلومات النسخة التجريبية إن كانت ما زالت سارية، وإلا null.
   Future<LicenseInfo?> _getTrialInfo(String machineId) async {
     try {
       final state = await _readMachineTrialRecord(machineId);
@@ -603,7 +603,7 @@ XQIDAQAB
         return LicenseInfo(
           status: LicenseStatus.invalidSignature,
           machineId: currentMachineId,
-          errorMessage: 'Ø¨Ù†ÙŠØ© ÙƒÙˆØ¯ Ø§Ù„ØªØ±Ø®ÙŠØµ ØºÙŠØ± ØµØ§Ù„Ø­Ø©',
+          errorMessage: 'بنية كود الترخيص غير صالحة',
         );
       }
 
@@ -621,7 +621,7 @@ XQIDAQAB
         return LicenseInfo(
           status: LicenseStatus.invalidSignature,
           machineId: currentMachineId,
-          errorMessage: 'Ù‡Ø°Ø§ Ø§Ù„ÙƒÙˆØ¯ Ù…Ø®ØµØµ Ù„ØªØ·Ø¨ÙŠÙ‚ Ø¢Ø®Ø±',
+          errorMessage: 'هذا الكود مخصص لتطبيق آخر',
         );
       }
 
@@ -635,7 +635,7 @@ XQIDAQAB
           status: LicenseStatus.machineMismatch,
           machineId: currentMachineId,
           clientName: clientName,
-          errorMessage: 'ÙƒÙˆØ¯ Ø§Ù„ØªØ±Ø®ÙŠØµ Ù‡Ø°Ø§ Ù…Ø®ØµØµ Ù„Ø¬Ù‡Ø§Ø² ÙƒÙ…Ø¨ÙŠÙˆØªØ± Ø¢Ø®Ø±.\n(ÙƒÙˆØ¯ Ù‡Ø°Ø§ Ø§Ù„Ø¬Ù‡Ø§Ø²: $currentMachineId)',
+          errorMessage: 'كود الترخيص هذا مخصص لجهاز كمبيوتر آخر.\n(كود هذا الجهاز: $currentMachineId)',
         );
       }
 
@@ -650,7 +650,7 @@ XQIDAQAB
           clientName: clientName,
           expiryDate: expiryDate,
           daysRemaining: 0,
-          errorMessage: 'Ø§Ù†ØªÙ‡Øª ØµÙ„Ø§Ø­ÙŠØ© Ù‡Ø°Ø§ Ø§Ù„ØªØ±Ø®ÙŠØµ Ø¨ØªØ§Ø±ÙŠØ® ${expiryDate.toLocal().toString().split(" ").first}. ÙŠØ±Ø¬Ù‰ Ø§Ù„ØªØ¬Ø¯ÙŠØ¯.',
+          errorMessage: 'انتهت صلاحية هذا الترخيص بتاريخ ${expiryDate.toLocal().toString().split(" ").first}. يرجى التجديد.',
         );
       }
 
@@ -664,7 +664,7 @@ XQIDAQAB
         return LicenseInfo(
           status: LicenseStatus.invalidSignature,
           machineId: currentMachineId,
-          errorMessage: 'Ø¨Ø§Ù‚Ø© ØºÙŠØ± Ù…Ø¹Ø±ÙˆÙØ© Ø¯Ø§Ø®Ù„ ÙƒÙˆØ¯ Ø§Ù„ØªØ±Ø®ÙŠØµ ($tierStr)',
+          errorMessage: 'باقة غير معروفة داخل كود الترخيص ($tierStr)',
         );
       }
       final tier =
@@ -682,13 +682,13 @@ XQIDAQAB
       return LicenseInfo(
         status: LicenseStatus.invalidSignature,
         machineId: currentMachineId,
-        errorMessage: 'ØªÙˆÙ‚ÙŠØ¹ ÙƒÙˆØ¯ Ø§Ù„ØªØ±Ø®ÙŠØµ ØºÙŠØ± ØµØ§Ù„Ø­: ${e.message}',
+        errorMessage: 'توقيع كود الترخيص غير صالح: ${e.message}',
       );
     } catch (e) {
       return LicenseInfo(
         status: LicenseStatus.invalidSignature,
         machineId: currentMachineId,
-        errorMessage: 'ÙƒÙˆØ¯ ØªØ±Ø®ÙŠØµ ØºÙŠØ± ØµØ§Ù„Ø­: $e',
+        errorMessage: 'كود ترخيص غير صالح: $e',
       );
     }
   }
