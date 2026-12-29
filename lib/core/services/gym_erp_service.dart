@@ -268,15 +268,15 @@ class GymErpService {
     final where = <String>[];
     final args = <dynamic>[];
     if (branchId != null) {
-      where.add('branchId = ?');
+      where.add('e.branchId = ?');
       args.add(branchId);
     }
     if (from != null && from.isNotEmpty) {
-      where.add('expenseDate >= ?');
+      where.add('e.expenseDate >= ?');
       args.add(from);
     }
     if (to != null && to.isNotEmpty) {
-      where.add('expenseDate <= ?');
+      where.add('e.expenseDate <= ?');
       args.add(to);
     }
     final clause = where.isEmpty ? '' : 'WHERE ${where.join(' AND ')}';
