@@ -24,6 +24,8 @@ class _OpenShiftDialogState extends State<OpenShiftDialog> {
 
   int? _cashierId;
   AppUser? _currentUser;
+  List<AppUser> _users = [];
+  bool _manualName = false;
   bool _isLoading = false;
 
   @override
@@ -37,6 +39,34 @@ class _OpenShiftDialogState extends State<OpenShiftDialog> {
       text: _currentUser?.phone ?? '',
     );
     _cashierId = _currentUser?.id;
+    _loadUsers();
+  }
+
+  Future<void> _loadUsers() async {
+    try {
+      final users = await sl<AuthService>().getAllUsers();
+      if (!mounted) return;
+      setState(() {
+        _users = users.where((u) => u.isActive && u.id != null).toList();
+      });
+    } catch (_) {
+      // لو فشل التحميل يفضل الإدخال اليدوي شغال زي ما هو.
+    }
+  }
+
+  void _selectCashier(int? value) {
+    setState(() {
+      if (value == null || value == -1) {
+        _manualName = true;
+        _cashierId = null;
+        return;
+      }
+      _manualName = false;
+      final selected = _users.firstWhere((u) => u.id == value);
+      _cashierId = selected.id;
+      _cashierController.text = selected.displayName;
+      _phoneController.text = selected.phone ?? '';
+    });
   }
 
   @override
@@ -176,20 +206,61 @@ class _OpenShiftDialogState extends State<OpenShiftDialog> {
                 ),
               const SizedBox(height: 16),
 
-              // ─── Cashier name ─────────────────────────────────────────────
-              TextFormField(
-                controller: _cashierController,
-                decoration: const InputDecoration(
-                  labelText: 'اسم الكاشير أو مستلم الوردية *',
-                  prefixIcon: Icon(Icons.person),
-                  border: OutlineInputBorder(),
-                  helperText: 'مُعبَّأ تلقائياً من حسابك — يمكنك التعديل',
+              // ─── Cashier name (choices from system users) ─────────────────
+              if (_users.isNotEmpty) ...[
+                DropdownButtonFormField<int>(
+                  initialValue: _manualName ? -1 : _cashierId,
+                  decoration: const InputDecoration(
+                    labelText: 'اسم الكاشير أو مستلم الوردية *',
+                    prefixIcon: Icon(Icons.person),
+                    border: OutlineInputBorder(),
+                    helperText: 'اختار من مستخدمي النظام',
+                  ),
+                  items: [
+                    ..._users.map(
+                      (u) => DropdownMenuItem<int>(
+                        value: u.id,
+                        child: Text('${u.displayName} — ${u.roleText}'),
+                      ),
+                    ),
+                    const DropdownMenuItem<int>(
+                      value: -1,
+                      child: Text('اسم تاني (كتابة يدوية)'),
+                    ),
+                  ],
+                  onChanged: _selectCashier,
+                  validator: (v) =>
+                      v == null ? 'يرجى اختيار الكاشير' : null,
                 ),
-                validator: (v) =>
-                    (v == null || v.trim().isEmpty)
-                        ? 'يرجى إدخال اسم الكاشير'
-                        : null,
-              ),
+                if (_manualName) ...[
+                  const SizedBox(height: 14),
+                  TextFormField(
+                    controller: _cashierController,
+                    decoration: const InputDecoration(
+                      labelText: 'اكتب اسم الكاشير *',
+                      prefixIcon: Icon(Icons.edit),
+                      border: OutlineInputBorder(),
+                    ),
+                    validator: (v) =>
+                        (v == null || v.trim().isEmpty)
+                            ? 'يرجى إدخال اسم الكاشير'
+                            : null,
+                  ),
+                ],
+              ] else
+                TextFormField(
+                  controller: _cashierController,
+                  decoration: const InputDecoration(
+                    labelText: 'اسم الكاشير أو مستلم الوردية *',
+                    prefixIcon: Icon(Icons.person),
+                    border: OutlineInputBorder(),
+                    helperText: 'مُعبَّأ تلقائياً من حسابك — يمكنك التعديل',
+                  ),
+                  validator: (v) =>
+                      (v == null || v.trim().isEmpty)
+                          ? 'يرجى إدخال اسم الكاشير'
+                          : null,
+                ),
               const SizedBox(height: 14),
 
               // ─── Cashier phone ────────────────────────────────────────────
