@@ -1,0 +1,101 @@
+name: Build macOS App
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-macos-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  macos:
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.47.9'
+          cache: true
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Build macOS release
+        run: flutter build macos --release --no-pub
+
+      - name: Verify universal binary (Apple Silicon + Intel)
+        run: |
+          APP=$(find build/macos/Build/Products/Release -maxdepth 1 -name '*.app' | head -1)
+          echo "App: $APP"
+          BIN="$APP/Contents/MacOS/$(basename "$APP" .app)"
+          lipo -archs "$BIN"
+          lipo -archs "$BIN" | grep -q arm64
+          lipo -archs "$BIN" | grep -q x86_64
+          echo "UNIVERSAL_OK"
+
+      - name: Smoke test - launch app and confirm it stays alive
+        run: |
+          APP=$(find build/macos/Build/Products/Release -maxdepth 1 -name '*.app' | head -1)
+          BIN="$APP/Contents/MacOS/$(basename "$APP" .app)"
+          "$BIN" > smoke.log 2>&1 &
+          PID=$!
+          sleep 25
+          if kill -0 $PID 2>/dev/null; then
+            echo "SMOKE_ALIVE pid=$PID"
+          else
+            echo "SMOKE_DEAD - app exited early"
+            cat smoke.log || true
+            exit 1
+          fi
+          screencapture -x smoke.png || echo "screenshot unavailable"
+          echo "--- database files created ---"
+          find ~/Library/Containers -name '*.db' -newermt '-5 minutes' 2>/dev/null || true
+          find ~/Library/Application\ Support -name '*.db' -newermt '-5 minutes' 2>/dev/null || true
+          echo "--- app log ---"
+          cat smoke.log || true
+          kill $PID || true
+
+      - name: Upload smoke evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-smoke-evidence
+          path: |
+            smoke.log
+            smoke.png
+          if-no-files-found: ignore
+
+      - name: Package DMG
+        run: |
+          APP=$(find build/macos/Build/Products/Release -maxdepth 1 -name '*.app' | head -1)
+          mkdir -p dmg-staging
+          cp -R "$APP" dmg-staging/
+          ln -s /Applications dmg-staging/Applications
+          cat > "dmg-staging/اقرأني - طريقة التشغيل.txt" <<'EOF'
+          طريقة تشغيل Raqeem Gym على الماك
+          ================================
+          1) اسحب أيقونة البرنامج وحطها في فولدر Applications.
+          2) افتح Applications، ودوس كليك يمين (أو Control + كليك) على البرنامج واختار Open، وبعدين Open تاني للتأكيد.
+             دي خطوة مرة واحدة بس أول مرة، عشان النسخة دي مش موقعة بشهادة Apple.
+          3) لو الماك رفض يفتحه وقال إنه من مطور غير معروف:
+             افتح Terminal والصق الأمر ده واضغط Enter، وبعدين افتح البرنامج عادي:
+             xattr -dr com.apple.quarantine /Applications/gym.app
+          4) أول تشغيل هيبدأ فترة تجريبية 15 يوم، أو ادخل كود الترخيص اللي معاك.
+          EOF
+          hdiutil create -volname "Raqeem Gym" -srcfolder dmg-staging -ov -format UDZO RaqeemGym-macOS-v1.1.dmg
+          ls -lh RaqeemGym-macOS-v1.1.dmg
+
+      - name: Upload DMG
+        uses: actions/upload-artifact@v4
+        with:
+          name: RaqeemGym-macOS-v1.1
+          path: RaqeemGym-macOS-v1.1.dmg
+          if-no-files-found: error
