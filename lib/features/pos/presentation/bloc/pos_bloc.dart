@@ -367,19 +367,44 @@ class PosBloc extends Bloc<PosEvent, PosState> {
   Future<void> _onSaveProduct(SaveProduct event, Emitter<PosState> emit) async {
     emit(state.copyWith(isLoading: true, clearError: true, clearSuccess: true));
 
-    if (event.product.id == null) {
-      final res = await posRepository.addProduct(event.product);
-      res.fold(
-        (f) => emit(state.copyWith(isLoading: false, errorMessage: f.message, clearSuccess: true)),
-        (_) => add(LoadPosData()),
-      );
-    } else {
-      final res = await posRepository.updateProduct(event.product);
-      res.fold(
-        (f) => emit(state.copyWith(isLoading: false, errorMessage: f.message, clearSuccess: true)),
-        (_) => add(LoadPosData()),
-      );
+    final isNew = event.product.id == null;
+    final res = isNew
+        ? await posRepository.addProduct(event.product)
+        : await posRepository.updateProduct(event.product);
+
+    String? errorMessage;
+    res.fold(
+      (f) => errorMessage = f.message,
+      (_) {},
+    );
+
+    if (errorMessage != null) {
+      emit(state.copyWith(isLoading: false, errorMessage: errorMessage, clearSuccess: true));
+      return;
     }
+
+    // إعادة تحميل مباشرة وإصدار الحالة هنا، عشان الصنف الجديد يظهر في
+    // جدول المخزون على طول بدل انتظار حدث LoadPosData منفصل.
+    final productsRes = await posRepository.getProducts();
+    final ordersRes = await posRepository.getOrders();
+    final metricsRes = await posRepository.getPosMetrics();
+
+    final allProducts = productsRes.getOrElse(() => state.allProducts);
+    final filtered = _applyFilters(allProducts, state.selectedCategory, state.searchQuery);
+    final orders = ordersRes.getOrElse(() => state.orders);
+    final metrics = metricsRes.getOrElse(() => state.metrics);
+
+    emit(state.copyWith(
+      isLoading: false,
+      allProducts: allProducts,
+      products: filtered,
+      orders: orders,
+      metrics: metrics,
+      clearError: true,
+      successMessage: isNew
+          ? 'تمت إضافة الصنف "${event.product.name}" وظهر في المخزون ✅'
+          : 'تم حفظ تعديل الصنف "${event.product.name}" ✅',
+    ));
   }
 
   Future<void> _onDeleteProduct(DeleteProductEvent event, Emitter<PosState> emit) async {

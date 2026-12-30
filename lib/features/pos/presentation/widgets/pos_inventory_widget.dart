@@ -148,11 +148,12 @@ class _PosInventoryWidgetState extends State<PosInventoryWidget> {
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                     ),
                     onPressed: () {
+                      final posBloc = context.read<PosBloc>();
                       RestockDialog.show(
                         context,
                         products: state.allProducts,
                         onRestock: ({required productId, required addedQuantity, required totalCost, required deductFromTreasury}) {
-                          context.read<PosBloc>().add(RestockProductEvent(
+                          posBloc.add(RestockProductEvent(
                                 productId: productId,
                                 addedQuantity: addedQuantity,
                                 totalCost: totalCost,
@@ -175,9 +176,10 @@ class _PosInventoryWidgetState extends State<PosInventoryWidget> {
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                     ),
                     onPressed: () {
+                      final posBloc = context.read<PosBloc>();
                       AddProductDialog.show(
                         context,
-                        onSave: (p) => context.read<PosBloc>().add(SaveProduct(p)),
+                        onSave: (p) => posBloc.add(SaveProduct(p)),
                       );
                     },
                   ),
@@ -314,12 +316,13 @@ class _PosInventoryWidgetState extends State<PosInventoryWidget> {
                                           icon: const Icon(Icons.add_shopping_cart_rounded, size: 18, color: Colors.teal),
                                           tooltip: 'توريد سريع لهذا الصنف',
                                           onPressed: () {
+                                            final posBloc = context.read<PosBloc>();
                                             RestockDialog.show(
                                               context,
                                               products: state.allProducts,
                                               initialProduct: product,
                                               onRestock: ({required productId, required addedQuantity, required totalCost, required deductFromTreasury}) {
-                                                context.read<PosBloc>().add(RestockProductEvent(
+                                                posBloc.add(RestockProductEvent(
                                                       productId: productId,
                                                       addedQuantity: addedQuantity,
                                                       totalCost: totalCost,
@@ -334,10 +337,11 @@ class _PosInventoryWidgetState extends State<PosInventoryWidget> {
                                           icon: const Icon(Icons.edit_outlined, size: 18, color: Colors.blue),
                                           tooltip: 'تعديل',
                                           onPressed: () {
+                                            final posBloc = context.read<PosBloc>();
                                             AddProductDialog.show(
                                               context,
                                               productToEdit: product,
-                                              onSave: (p) => context.read<PosBloc>().add(SaveProduct(p)),
+                                              onSave: (p) => posBloc.add(SaveProduct(p)),
                                             );
                                           },
                                         ),

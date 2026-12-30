@@ -96,33 +96,41 @@ class _AddProductDialogState extends State<AddProductDialog> {
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
       child: Container(
         width: PlatformUtils.dialogWidth(context, 520),
+        constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.9),
         padding: const EdgeInsets.all(24),
         child: Form(
           key: _formKey,
-          child: Column(
+          child: SingleChildScrollView(
+            child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Row(
-                    children: [
-                      Icon(
-                        isEditing ? Icons.edit_note_rounded : Icons.add_box_rounded,
-                        color: AppTheme.primaryColor,
-                        size: 26,
-                      ),
-                      const SizedBox(width: 8),
-                      Text(
-                        isEditing ? 'تعديل بيانات الصنف' : 'إضافة صنف جديد للبوفيه والمخزن',
-                        style: const TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.bold,
+                  Expanded(
+                    child: Row(
+                      children: [
+                        Icon(
+                          isEditing ? Icons.edit_note_rounded : Icons.add_box_rounded,
                           color: AppTheme.primaryColor,
+                          size: 26,
                         ),
-                      ),
-                    ],
+                        const SizedBox(width: 8),
+                        Flexible(
+                          child: Text(
+                            isEditing ? 'تعديل بيانات الصنف' : 'إضافة صنف جديد للبوفيه والمخزن',
+                            style: const TextStyle(
+                              fontSize: 18,
+                              fontWeight: FontWeight.bold,
+                              color: AppTheme.primaryColor,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                   IconButton(
                     icon: const Icon(Icons.close),
@@ -299,6 +307,7 @@ class _AddProductDialogState extends State<AddProductDialog> {
                 ],
               ),
             ],
+            ),
           ),
         ),
       ),

@@ -153,24 +153,31 @@ class ProductCardWidget extends StatelessWidget {
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        '${product.sellingPrice.toStringAsFixed(1)} $currency',
-                        style: const TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w900,
-                          color: AppTheme.primaryColor,
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          '${product.sellingPrice.toStringAsFixed(1)} $currency',
+                          style: const TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w900,
+                            color: AppTheme.primaryColor,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                         ),
-                      ),
-                      Text(
-                        'لكل ${product.unit}',
-                        style: const TextStyle(fontSize: 10, color: AppTheme.textLightColor),
-                      ),
-                    ],
+                        Text(
+                          'لكل ${product.unit}',
+                          style: const TextStyle(fontSize: 10, color: AppTheme.textLightColor),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ],
+                    ),
                   ),
+                  const SizedBox(width: 8),
                   Tooltip(
                     message: product.isOutOfStock ? 'نفد المخزون' : 'إضافة ${product.name} إلى السلة',
                     child: Semantics(
