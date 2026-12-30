@@ -14,6 +14,7 @@ class MemberModel {
   final String endDate;
   final String status;
   final double? initialPrice;
+  final String paymentMethod;
 
   const MemberModel({
     this.id,
@@ -29,6 +30,7 @@ class MemberModel {
     required this.endDate,
     required this.status,
     this.initialPrice,
+    this.paymentMethod = 'نقدي',
   });
 
   factory MemberModel.fromJson(Map<String, dynamic> json) {
@@ -80,6 +82,7 @@ class MemberModel {
     String? endDate,
     String? status,
     double? initialPrice,
+    String? paymentMethod,
   }) {
     return MemberModel(
       id: id ?? this.id,
@@ -95,6 +98,7 @@ class MemberModel {
       endDate: endDate ?? this.endDate,
       status: status ?? this.status,
       initialPrice: initialPrice ?? this.initialPrice,
+      paymentMethod: paymentMethod ?? this.paymentMethod,
     );
   }
 
@@ -113,6 +117,7 @@ class MemberModel {
       endDate: endDate,
       status: status,
       initialPrice: initialPrice,
+      paymentMethod: paymentMethod,
     );
   }
 
@@ -131,6 +136,7 @@ class MemberModel {
       endDate: entity.endDate,
       status: entity.status,
       initialPrice: entity.initialPrice,
+      paymentMethod: entity.paymentMethod,
     );
   }
 }

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../domain/entities/pos_order.dart';
+import '../../domain/pos_money.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/services/gym_profile_service.dart';
 import '../../../../core/services/thermal_printer_service.dart';
@@ -217,7 +218,7 @@ class PosReceiptDialog extends StatelessWidget {
                                 Expanded(
                                   flex: 2,
                                   child: Text(
-                                    item.unitPrice.toStringAsFixed(1),
+                                    PosMoney.format(item.unitPrice),
                                     style: const TextStyle(fontSize: 12),
                                     textAlign: TextAlign.center,
                                   ),
@@ -225,7 +226,7 @@ class PosReceiptDialog extends StatelessWidget {
                                 Expanded(
                                   flex: 2,
                                   child: Text(
-                                    '${item.subtotal.toStringAsFixed(1)} $currency',
+                                    '${PosMoney.format(item.subtotal)} $currency',
                                     style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
                                     textAlign: TextAlign.left,
                                   ),
@@ -239,11 +240,13 @@ class PosReceiptDialog extends StatelessWidget {
                       const SizedBox(height: 10),
 
                       // Totals
-                      _buildReceiptRow('المجموع:', '${order.totalAmount.toStringAsFixed(2)} $currency'),
+                      _buildReceiptRow('المجموع:', '${PosMoney.format(order.totalAmount)} $currency'),
                       if (order.discount > 0) ...[
                         const SizedBox(height: 4),
-                        _buildReceiptRow('الخصم:', '- ${order.discount.toStringAsFixed(2)} $currency', color: Colors.red.shade700),
+                        _buildReceiptRow('الخصم:', '- ${PosMoney.format(order.discount)} $currency', color: Colors.red.shade700),
                       ],
+                      const SizedBox(height: 4),
+                      _buildReceiptRow('الصافي المطلوب:', '${PosMoney.format(order.totalAmount - order.discount)} $currency', isBold: true),
                       const SizedBox(height: 6),
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
@@ -255,16 +258,41 @@ class PosReceiptDialog extends StatelessWidget {
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
                             const Text(
-                              'الصافي المدفوع:',
+                              'المدفوع:',
                               style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: AppTheme.primaryColor),
                             ),
                             Text(
-                              '${order.paidAmount.toStringAsFixed(2)} $currency',
+                              '${PosMoney.format(order.paidAmount)} $currency',
                               style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 16, color: AppTheme.primaryColor),
                             ),
                           ],
                         ),
                       ),
+
+                      if (order.remainingAmount > 0.001) ...[
+                        const SizedBox(height: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                          decoration: BoxDecoration(
+                            color: Colors.orange.shade50,
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(color: Colors.orange.shade200),
+                          ),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Text(
+                                'باقي على العميل:',
+                                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Colors.orange.shade900),
+                              ),
+                              Text(
+                                '${PosMoney.format(order.remainingAmount)} $currency',
+                                style: TextStyle(fontWeight: FontWeight.w900, fontSize: 16, color: Colors.orange.shade900),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
 
                       if (order.notes != null && order.notes!.trim().isNotEmpty) ...[
                         const SizedBox(height: 10),
@@ -371,13 +399,14 @@ class PosReceiptDialog extends StatelessWidget {
             .map((i) => {
                   'name': i.productName,
                   'quantity': i.quantity,
-                  'price': i.unitPrice.toStringAsFixed(1),
-                  'subtotal': i.subtotal.toStringAsFixed(1),
+                  'price': PosMoney.format(i.unitPrice),
+                  'subtotal': PosMoney.format(i.subtotal),
                 })
             .toList(),
         totalAmount: order.totalAmount,
         discount: order.discount,
         paidAmount: order.paidAmount,
+        remainingAmount: order.remainingAmount,
         notes: order.notes,
       ),
       getPngBytes: () => MediaShareService.instance.captureWidgetToPng(_slipKey),
@@ -434,14 +463,18 @@ class PosReceiptDialog extends StatelessWidget {
     sb.writeln('طريقة الدفع: ${order.paymentMethod}');
     sb.writeln('--------------------------------');
     for (final item in order.items) {
-      sb.writeln('${item.productName} x${item.quantity} = ${item.subtotal.toStringAsFixed(1)} $currency');
+      sb.writeln('${item.productName} x${item.quantity} = ${PosMoney.format(item.subtotal)} $currency');
     }
     sb.writeln('--------------------------------');
-    sb.writeln('المجموع: ${order.totalAmount.toStringAsFixed(2)} $currency');
+    sb.writeln('المجموع: ${PosMoney.format(order.totalAmount)} $currency');
     if (order.discount > 0) {
-      sb.writeln('الخصم: -${order.discount.toStringAsFixed(2)} $currency');
+      sb.writeln('الخصم: -${PosMoney.format(order.discount)} $currency');
     }
-    sb.writeln('الصافي المدفوع: ${order.paidAmount.toStringAsFixed(2)} $currency');
+    sb.writeln('الصافي المطلوب: ${PosMoney.format(order.totalAmount - order.discount)} $currency');
+    sb.writeln('المدفوع: ${PosMoney.format(order.paidAmount)} $currency');
+    if (order.remainingAmount > 0.001) {
+      sb.writeln('باقي على العميل: ${PosMoney.format(order.remainingAmount)} $currency');
+    }
     sb.writeln('================================');
     sb.writeln('شكراً لزيارتكم!');
     return sb.toString();

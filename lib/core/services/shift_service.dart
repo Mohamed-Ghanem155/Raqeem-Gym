@@ -85,6 +85,11 @@ class ShiftService {
     double totalExpenses = 0.0;
     double cashRevenue = 0.0;
     double cardRevenue = 0.0;
+    double cashExpenses = 0.0;
+    double nonCashExpenses = 0.0;
+    // تأمينات اللوكر (أمانة): مش إيراد، بس النقدي منها موجود فعلياً في الدرج
+    double cashDeposits = 0.0;
+    double nonCashDeposits = 0.0;
 
     try {
       final branchId = shift.branchId;
@@ -140,11 +145,25 @@ class ShiftService {
         }
 
         if (belongsToShift) {
-          if (type == 'مصروف' || type == 'expense') {
+          final isCash = method == 'نقدي' || method.isEmpty;
+          if (type == 'أمانة') {
+            // تأمين لوكر: دخول موجب وردّ سالب. مش إيراد ولا مصروف،
+            // لكن النقدي منه بيتحرك في الدرج فعلاً.
+            if (isCash) {
+              cashDeposits += amount;
+            } else {
+              nonCashDeposits += amount;
+            }
+          } else if (type == 'مصروف' || type == 'expense') {
             totalExpenses += amount;
+            if (isCash) {
+              cashExpenses += amount;
+            } else {
+              nonCashExpenses += amount;
+            }
           } else {
             totalRevenue += amount;
-            if (method == 'نقدي' || method.isEmpty) {
+            if (isCash) {
               cashRevenue += amount;
             } else {
               cardRevenue += amount;
@@ -156,15 +175,21 @@ class ShiftService {
       debugPrint('Error calculating shift financials: $e');
     }
 
-    // النقدية المتوقعة بالدرج تعتمد على الدفعات النقدية فقط
-    // (مبيعات الكارت/المحفظة لا تدخل في الدرج)
-    final expectedCash = shift.openingCash + cashRevenue - totalExpenses;
+    // النقدية المتوقعة بالدرج تعتمد على النقدي فقط:
+    // إيراد نقدي - مصروف نقدي + صافي تأمينات نقدية (أمانة).
+    // الانستاباي/المحفظة لا يدخل الدرج لا إيراداً ولا مصروفاً.
+    final expectedCash =
+        shift.openingCash + cashRevenue - cashExpenses + cashDeposits;
     return {
       'openingCash': shift.openingCash,
       'totalRevenue': totalRevenue,
       'totalExpenses': totalExpenses,
       'cashRevenue': cashRevenue,
       'cardRevenue': cardRevenue,
+      'cashExpenses': cashExpenses,
+      'nonCashExpenses': nonCashExpenses,
+      'cashDeposits': cashDeposits,
+      'nonCashDeposits': nonCashDeposits,
       'expectedCash': expectedCash,
     };
   }
@@ -274,9 +299,9 @@ class ShiftService {
     final card = cardRevenue;
     String diffStatus;
     if (diff > 0.01) {
-      diffStatus = 'فائض بالدرج (+${diff.toStringAsFixed(1)} $currency)';
+      diffStatus = 'فائض بالدرج (+${diff.toStringAsFixed(2)} $currency)';
     } else if (diff < -0.01) {
-      diffStatus = 'عجز بالدرج (${diff.toStringAsFixed(1)} $currency)';
+      diffStatus = 'عجز بالدرج (${diff.toStringAsFixed(2)} $currency)';
     } else {
       diffStatus = 'متطابق تماماً بدون عجز أو زيادة ✅';
     }
@@ -288,8 +313,8 @@ class ShiftService {
 
     final breakdown = (cash != null || card != null)
         ? '''
-• إيراد نقدي (يدخل الدرج): ${(cash ?? 0).toStringAsFixed(1)} $currency
-• إيراد الكارت/المحفظة (لا يدخل الدرج): ${(card ?? 0).toStringAsFixed(1)} $currency
+• إيراد نقدي (يدخل الدرج): ${(cash ?? 0).toStringAsFixed(2)} $currency
+• إيراد انستاباي/محفظة (لا يدخل الدرج): ${(card ?? 0).toStringAsFixed(2)} $currency
 '''
         : '';
 
@@ -311,13 +336,13 @@ class ShiftService {
 وقت الإغلاق: $closed
 ----------------------------------------
 [حركة الخزينة والدرج]
-• رصيد بداية الدرج (العهدة): ${shift.openingCash.toStringAsFixed(1)} $currency
-• إجمالي الإيرادات المحصلة: +${shift.totalRevenue.toStringAsFixed(1)} $currency
-• إجمالي المصروفات المنصرفة: -${shift.totalExpenses.toStringAsFixed(1)} $currency
+• رصيد بداية الدرج (العهدة): ${shift.openingCash.toStringAsFixed(2)} $currency
+• إجمالي الإيرادات المحصلة: +${shift.totalRevenue.toStringAsFixed(2)} $currency
+• إجمالي المصروفات المنصرفة: -${shift.totalExpenses.toStringAsFixed(2)} $currency
 ----------------------------------------
 $breakdown----------------------------------------
-• النقدية المتوقعة بالدرج: ${(shift.expectedCash ?? 0.0).toStringAsFixed(1)} $currency
-• النقدية الفعلية المحصية: ${(shift.closingCashCounted ?? 0.0).toStringAsFixed(1)} $currency
+• النقدية المتوقعة بالدرج: ${(shift.expectedCash ?? 0.0).toStringAsFixed(2)} $currency
+• النقدية الفعلية المحصية: ${(shift.closingCashCounted ?? 0.0).toStringAsFixed(2)} $currency
 ----------------------------------------
 [حالة المطابقة]
 النتيجة: $diffStatus

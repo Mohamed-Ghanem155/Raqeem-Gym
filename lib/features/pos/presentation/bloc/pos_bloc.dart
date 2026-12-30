@@ -1,5 +1,6 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:intl/intl.dart';
+import '../../domain/pos_money.dart';
 import '../../domain/entities/product.dart';
 import '../../domain/entities/pos_order.dart';
 import '../../domain/entities/pos_order_item.dart';
@@ -28,6 +29,7 @@ class PosBloc extends Bloc<PosEvent, PosState> {
     on<FilterOrdersEvent>(_onFilterOrders);
     on<VoidOrderEvent>(_onVoidOrder);
     on<UpdateOrderEvent>(_onUpdateOrder);
+    on<CollectRemainingEvent>(_onCollectRemaining);
   }
 
   Future<void> _onUpdateOrder(UpdateOrderEvent event, Emitter<PosState> emit) async {
@@ -50,7 +52,32 @@ class PosBloc extends Bloc<PosEvent, PosState> {
       emit(errorState!);
       return;
     }
-    final updatedOrder = savedOrder!;
+    var updatedOrder = savedOrder!;
+    var moneyNote = '';
+    final refund = PosMoney.round(event.order.paidAmount - updatedOrder.paidAmount);
+    if (refund > 0.001) {
+      moneyNote = ' — ردّينا للعميل ${PosMoney.format(refund)} واتسجلت في الخزينة';
+    } else if (updatedOrder.remainingAmount > 0.001) {
+      if (event.collectDifference && updatedOrder.id != null) {
+        // الكاشير أكّد إن العميل دفع الفرق دلوقتي: تحصيل صريح منفصل.
+        final collectRes = await posRepository.collectRemaining(
+          orderId: updatedOrder.id!,
+          amount: updatedOrder.remainingAmount,
+          paymentMethod: updatedOrder.paymentMethod,
+        );
+        String? collectError;
+        collectRes.fold(
+          (failure) => collectError = failure.message,
+          (collected) => updatedOrder = collected,
+        );
+        moneyNote = collectError == null
+            ? ' — العميل دفع الباقي واتسجل تحصيله في الخزينة'
+            : ' — التعديل اتحفظ بس تحصيل الباقي فشل: $collectError';
+      } else {
+        moneyNote =
+            ' — العميل عليه باقي ${PosMoney.format(updatedOrder.remainingAmount)} هيبان في الفواتير للتحصيل';
+      }
+    }
 
     final productsRes = await posRepository.getProducts();
     final metricsRes = await posRepository.getPosMetrics();
@@ -69,7 +96,50 @@ class PosBloc extends Bloc<PosEvent, PosState> {
       metrics: metrics,
       clearError: true,
       successMessage:
-          'تم تعديل الفاتورة رقم ${updatedOrder.orderNumber} وتسوية المخزون والخزينة ✅',
+          'تم تعديل الفاتورة رقم ${updatedOrder.orderNumber} وتسوية المخزون$moneyNote ✅',
+    ));
+  }
+
+  Future<void> _onCollectRemaining(
+      CollectRemainingEvent event, Emitter<PosState> emit) async {
+    if (!event.amount.isFinite || event.amount <= 0 || !PosMoney.isExact(event.amount)) {
+      emit(state.copyWith(
+        errorMessage: 'اكتب مبلغ التحصيل رقم صح بالقرش، أكبر من صفر',
+        clearSuccess: true,
+      ));
+      return;
+    }
+    emit(state.copyWith(isCheckingOut: true, clearError: true, clearSuccess: true));
+    final res = await posRepository.collectRemaining(
+      orderId: event.orderId,
+      amount: event.amount,
+      paymentMethod: event.paymentMethod,
+    );
+    PosState? errorState;
+    PosOrder? collected;
+    res.fold(
+      (failure) => errorState = state.copyWith(
+        isCheckingOut: false,
+        errorMessage: failure.message,
+        clearSuccess: true,
+      ),
+      (order) => collected = order,
+    );
+    if (errorState != null) {
+      emit(errorState!);
+      return;
+    }
+    final order = collected!;
+    final ordersRes = await posRepository.getOrders();
+    final metricsRes = await posRepository.getPosMetrics();
+    emit(state.copyWith(
+      isCheckingOut: false,
+      orders: ordersRes.getOrElse(() => state.orders),
+      metrics: metricsRes.getOrElse(() => state.metrics),
+      clearError: true,
+      successMessage: order.remainingAmount > 0.001
+          ? 'تم تحصيل ${PosMoney.format(event.amount)} من فاتورة ${order.orderNumber} — لسه باقي على العميل ${PosMoney.format(order.remainingAmount)} ✅'
+          : 'تم تحصيل ${PosMoney.format(event.amount)} وفاتورة ${order.orderNumber} بقت مسددة بالكامل ✅',
     ));
   }
 
@@ -274,8 +344,25 @@ class PosBloc extends Bloc<PosEvent, PosState> {
   }
 
   void _onSetDiscount(SetDiscount event, Emitter<PosState> emit) {
-    final validDiscount = event.discount.clamp(0.0, state.cartSubtotal);
-    emit(state.copyWith(discount: validDiscount, clearError: true, clearSuccess: true));
+    if (!event.discount.isFinite || event.discount < 0 || !PosMoney.isExact(event.discount)) {
+      emit(state.copyWith(
+        errorMessage: 'قيمة الخصم مش مظبوطة — اكتبها رقم صح بالقرش',
+        clearSuccess: true,
+      ));
+      return;
+    }
+    if (event.discount > state.cartSubtotal + 0.001) {
+      emit(state.copyWith(
+        errorMessage:
+            'الخصم أكبر من إجمالي الفاتورة (${PosMoney.format(state.cartSubtotal)})',
+        clearSuccess: true,
+      ));
+      return;
+    }
+    emit(state.copyWith(
+        discount: PosMoney.round(event.discount),
+        clearError: true,
+        clearSuccess: true));
   }
 
   void _onSelectCustomer(SelectCustomer event, Emitter<PosState> emit) {
@@ -295,6 +382,40 @@ class PosBloc extends Bloc<PosEvent, PosState> {
       emit(state.copyWith(errorMessage: 'السلة فارغة، يرجى إضافة أصناف أولاً', clearSuccess: true));
       return;
     }
+
+    // المدفوع الغلط يوقف البيع برسالة واضحة — عمره ما يتحول سداد كامل.
+    // الفارغ (null) معناه المعلن في الواجهة: العميل دفع الصافي كله.
+    final netTotal = PosMoney.round(state.cartNetTotal);
+    final enteredPaid = event.paidAmount;
+    if (enteredPaid != null &&
+        (!enteredPaid.isFinite || enteredPaid < 0 || !PosMoney.isExact(enteredPaid))) {
+      emit(state.copyWith(
+        errorMessage:
+            'المبلغ المدفوع مش مظبوط — اكتبه رقم صح بالقرش، أو سيبه فاضي لو العميل دفع الصافي كله',
+        clearSuccess: true,
+      ));
+      return;
+    }
+    if (state.discount > state.cartSubtotal + 0.001) {
+      emit(state.copyWith(
+        errorMessage: 'الخصم أكبر من إجمالي الفاتورة — عدّل الخصم الأول',
+        clearSuccess: true,
+      ));
+      return;
+    }
+    if (enteredPaid != null &&
+        event.paymentMethod != 'نقدي' &&
+        enteredPaid > netTotal + 0.001) {
+      emit(state.copyWith(
+        errorMessage:
+            'الدفع بـ${event.paymentMethod} لازم يكون قد الصافي بالظبط (${PosMoney.format(netTotal)}) — مفيش باقي يرجع',
+        clearSuccess: true,
+      ));
+      return;
+    }
+    final changeDue = (enteredPaid != null && enteredPaid > netTotal)
+        ? PosMoney.round(enteredPaid - netTotal)
+        : 0.0;
 
     emit(state.copyWith(isCheckingOut: true, clearError: true, clearSuccess: true));
 
@@ -360,7 +481,9 @@ class PosBloc extends Bloc<PosEvent, PosState> {
       metrics: metrics,
       lastCompletedOrder: completedOrder,
       clearError: true,
-      successMessage: 'تم إتمام عملية البيع رقم ${completedOrder.orderNumber} وترحيلها للخزينة بنجاح! 💰',
+      successMessage: 'تم إتمام عملية البيع رقم ${completedOrder.orderNumber} بنجاح! 💰'
+          '${changeDue > 0.001 ? ' الباقي للعميل: ${PosMoney.format(changeDue)}' : ''}'
+          '${completedOrder.remainingAmount > 0.001 ? ' العميل دفع ${PosMoney.format(completedOrder.paidAmount)} وباقي عليه ${PosMoney.format(completedOrder.remainingAmount)} — هيبان في الفواتير وتقدر تحصّله من هناك' : ''}',
     ));
   }
 

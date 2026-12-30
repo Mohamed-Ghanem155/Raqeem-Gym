@@ -15,6 +15,8 @@ class Member extends Equatable {
   final String endDate;
   final String status;
   final double? initialPrice;
+  // طريقة دفع الاشتراك الأول (للتسجيل في الخزينة بس، مش عمود في جدول الأعضاء)
+  final String paymentMethod;
 
   const Member({
     this.id,
@@ -30,6 +32,7 @@ class Member extends Equatable {
     required this.endDate,
     required this.status,
     this.initialPrice,
+    this.paymentMethod = 'نقدي',
   });
 
   @override
@@ -47,5 +50,6 @@ class Member extends Equatable {
         endDate,
         status,
         initialPrice,
+        paymentMethod,
       ];
 }

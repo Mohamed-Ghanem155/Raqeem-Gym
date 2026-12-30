@@ -3,6 +3,7 @@ import 'package:sqflite/sqflite.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/services/gym_profile_service.dart';
 import '../../../../core/services/locker_service.dart';
+import '../../../../core/widgets/payment_method_field.dart';
 import '../../../../injection_container.dart';
 import '../../domain/entities/locker.dart';
 import 'package:gym/core/utils/platform_utils.dart';
@@ -30,6 +31,7 @@ class _RentLockerDialogState extends State<RentLockerDialog> {
   final _notesController = TextEditingController();
 
   int _selectedDurationMonths = 1;
+  String _paymentMethod = 'نقدي';
   bool _isLoading = false;
 
   // Member selection
@@ -107,6 +109,7 @@ class _RentLockerDialogState extends State<RentLockerDialog> {
         rentalFee: fee,
         depositFee: deposit,
         notes: _notesController.text.trim().isEmpty ? null : _notesController.text.trim(),
+        paymentMethod: _paymentMethod,
       );
 
       if (mounted) {
@@ -284,7 +287,12 @@ class _RentLockerDialogState extends State<RentLockerDialog> {
                           prefixIcon: const Icon(Icons.attach_money),
                           border: const OutlineInputBorder(),
                         ),
-                        validator: (v) => (v == null || v.trim().isEmpty) ? 'مطلوب' : null,
+                        validator: (v) {
+                          final fee = double.tryParse(v?.trim() ?? '');
+                          return (fee == null || !fee.isFinite || fee < 0)
+                              ? 'أدخل رسوماً صحيحة صفراً أو أكثر'
+                              : null;
+                        },
                       ),
                     ),
                     const SizedBox(width: 12),
@@ -292,16 +300,30 @@ class _RentLockerDialogState extends State<RentLockerDialog> {
                       child: TextFormField(
                         controller: _depositController,
                         keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                        validator: (v) {
+                          final depositText = v?.trim() ?? '';
+                          if (depositText.isEmpty) return null;
+                          final deposit = double.tryParse(depositText);
+                          return (deposit == null || !deposit.isFinite || deposit < 0)
+                              ? 'أدخل تأميناً صحيحاً صفراً أو أكثر'
+                              : null;
+                        },
                         decoration: InputDecoration(
                           labelText: 'تأمين المفتاح المسترد',
                           suffixText: currency,
                           prefixIcon: const Icon(Icons.security),
                           border: const OutlineInputBorder(),
-                          helperText: 'يسترد عند تسليم المفتاح',
+                          helperText: 'أمانة تُرد عند تسليم المفتاح، مش إيراد',
                         ),
                       ),
                     ),
                   ],
+                ),
+                const SizedBox(height: 14),
+
+                PaymentMethodField(
+                  value: _paymentMethod,
+                  onChanged: (v) => setState(() => _paymentMethod = v),
                 ),
                 const SizedBox(height: 14),
 

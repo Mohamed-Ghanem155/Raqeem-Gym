@@ -169,7 +169,7 @@ class PtLocalDataSourceImpl implements PtLocalDataSource {
           'amount': subscription.price,
           'date': now,
           'createdAt': DateTime.now().toIso8601String(),
-          'paymentMethod': 'نقدي',
+          'paymentMethod': subscription.paymentMethod,
           'type': 'إيراد',
         });
       }

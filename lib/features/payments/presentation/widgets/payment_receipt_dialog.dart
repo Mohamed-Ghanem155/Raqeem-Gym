@@ -250,7 +250,9 @@ class _PaymentReceiptDialogState extends State<PaymentReceiptDialog> {
         description: widget.payment.description,
         amount: widget.payment.amount.abs(),
         paymentMethod: _paymentMethod,
-        type: isRefund ? 'مرتجع / استرداد' : widget.payment.type,
+        type: widget.payment.type == 'أمانة'
+            ? (isRefund ? 'رد أمانة' : 'أمانة (تأمين يُرد)')
+            : (isRefund ? 'مرتجع / استرداد' : widget.payment.type),
       ),
       getPngBytes: () => MediaShareService.instance.captureWidgetToPng(_receiptKey),
       whatsAppTextMessage: _generateReceiptText(),
@@ -261,9 +263,12 @@ class _PaymentReceiptDialogState extends State<PaymentReceiptDialog> {
   Widget build(BuildContext context) {
     final receiptNum = 'REC-${(widget.payment.id ?? 1000).toString().padLeft(5, '0')}';
     final date = AppFormat.date(widget.payment.date);
-    final isRefund = widget.payment.amount < 0;
+    final isDeposit = widget.payment.type == 'أمانة';
+    final isRefund = widget.payment.amount < 0 && !isDeposit;
     final isIncome = widget.payment.type == 'إيراد' && !isRefund;
-    final badgeColor = isRefund ? Colors.orange : (isIncome ? Colors.green : Colors.red);
+    final badgeColor = isDeposit
+        ? Colors.amber.shade800
+        : (isRefund ? Colors.orange : (isIncome ? Colors.green : Colors.red));
 
     return Dialog(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
@@ -417,7 +422,9 @@ class _PaymentReceiptDialogState extends State<PaymentReceiptDialog> {
                                         borderRadius: BorderRadius.circular(6),
                                       ),
                                       child: Text(
-                                        isRefund ? 'مرتجع' : widget.payment.type,
+                                        isDeposit
+                                            ? (widget.payment.amount < 0 ? 'رد أمانة' : 'أمانة')
+                                            : (isRefund ? 'مرتجع' : widget.payment.type),
                                         style: TextStyle(
                                           color: badgeColor,
                                           fontSize: 11,
@@ -443,7 +450,7 @@ class _PaymentReceiptDialogState extends State<PaymentReceiptDialog> {
                                       style: TextStyle(
                                         fontWeight: FontWeight.bold,
                                         fontSize: 18,
-                                        color: badgeColor.shade700,
+                                        color: badgeColor,
                                       ),
                                     ),
                                   ],

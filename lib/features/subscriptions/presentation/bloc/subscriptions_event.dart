@@ -14,16 +14,18 @@ class RenewSubscriptionEvent extends SubscriptionsEvent {
   final String newType;
   final double price;
   final String newEndDate;
+  final String paymentMethod;
 
   const RenewSubscriptionEvent({
     required this.memberId,
     required this.newType,
     required this.price,
     required this.newEndDate,
+    this.paymentMethod = 'نقدي',
   });
 
   @override
-  List<Object> get props => [memberId, newType, price, newEndDate];
+  List<Object> get props => [memberId, newType, price, newEndDate, paymentMethod];
 }
 
 class FreezeSubscriptionEvent extends SubscriptionsEvent {

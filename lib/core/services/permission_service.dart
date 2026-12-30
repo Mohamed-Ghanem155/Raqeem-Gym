@@ -11,11 +11,14 @@ class PermissionService {
 
   /// الصلاحيات الافتراضية عند عدم وجود تخصيص صريح في role_permissions.
   static const Map<String, Set<String>> defaults = {
+    // المدير يملك كل الصلاحيات افتراضياً حتى لا يُقفل خارج أي قسم.
     'admin': {
       'members', 'payments', 'pos', 'reports', 'settings', 'erp', 'branches',
+      'pt', 'classes', 'lockers', 'crm',
     },
-    'receptionist': {'members', 'payments', 'pos'},
-    'trainer': {'members'},
+    // الاستقبال: الحصص واللوكرز شغل يومي، من غير PT ولا CRM.
+    'receptionist': {'members', 'payments', 'pos', 'classes', 'lockers'},
+    'trainer': {'members', 'pt'},
   };
 
   String? _currentRoleName() {

@@ -3,6 +3,7 @@ import 'package:sqflite/sqflite.dart';
 import 'package:intl/intl.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/services/fitness_class_service.dart';
+import '../../../../core/widgets/payment_method_field.dart';
 import '../../../../injection_container.dart';
 import '../../domain/entities/fitness_class.dart';
 import '../../../payments/domain/entities/payment.dart';
@@ -32,6 +33,7 @@ class _BookClassDialogState extends State<BookClassDialog> {
   bool _isSearching = false;
   List<Map<String, Object?>> _members = [];
   Map<String, Object?>? _selectedMember;
+  String _paymentMethod = 'نقدي';
 
   @override
   void initState() {
@@ -117,7 +119,7 @@ class _BookClassDialogState extends State<BookClassDialog> {
               amount: sessionPrice,
               type: 'إيراد',
               date: DateFormat('yyyy-MM-dd').format(DateTime.now()),
-              paymentMethod: 'نقدي',
+              paymentMethod: _paymentMethod,
             ),
           );
         } catch (e) {
@@ -299,6 +301,13 @@ class _BookClassDialogState extends State<BookClassDialog> {
                             },
                           ),
               ),
+              if (fc.pricePerSession > 0) ...[
+                const SizedBox(height: 16),
+                PaymentMethodField(
+                  value: _paymentMethod,
+                  onChanged: (v) => setState(() => _paymentMethod = v),
+                ),
+              ],
               const SizedBox(height: 24),
 
               Row(

@@ -106,12 +106,13 @@ class _FollowUpWidgetState extends State<FollowUpWidget> with SingleTickerProvid
       context: context,
       builder: (_) => RenewSubscriptionDialog(
         subscription: sub,
-        onRenew: (newType, price, newEndDate) async {
+        onRenew: (newType, price, newEndDate, paymentMethod) async {
           await sl<SubscriptionsLocalDataSource>().renewSubscription(
             sub.memberId,
             newType,
             price,
             newEndDate,
+            paymentMethod: paymentMethod,
           );
           _loadData();
           if (mounted) {

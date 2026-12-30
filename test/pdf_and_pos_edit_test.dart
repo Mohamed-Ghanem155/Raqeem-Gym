@@ -210,13 +210,13 @@ void main() {
       expect((waters.first['stockQuantity'] as num).toInt(), 10);
       expect((scoops.first['stockQuantity'] as num).toInt(), 4);
 
-      // الخزينة: قيد تسوية بقيمة الفرق (+16)
+      // الخزينة: مفيش قيد فرق وهمي — العميل دفع 14 بس، والزيادة (16)
+      // باقي دين على الفاتورة يتحصّل صراحة لما يتقبض (2026-12-31).
+      expect(updated.paidAmount, closeTo(14.0, 0.001));
+      expect(updated.remainingAmount, closeTo(16.0, 0.001));
       final payments = await db.query('payments');
-      expect(payments.length, 2);
-      final adjustment = payments.firstWhere(
-        (p) => '${p['description'] ?? ''}'.contains('تسوية تعديل'),
-      );
-      expect((adjustment['amount'] as num).toDouble(), closeTo(16.0, 0.001));
+      expect(payments.length, 1);
+      expect((payments.first['amount'] as num).toDouble(), closeTo(14.0, 0.001));
 
       // عدد الأصناف في القاعدة
       final items = await db.query('pos_order_items');

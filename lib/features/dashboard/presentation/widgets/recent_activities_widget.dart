@@ -40,7 +40,7 @@ class RecentActivitiesWidget extends StatelessWidget {
           formattedTime = timePart.length >= 5 ? timePart.substring(0, 5) : timePart;
         }
         return {
-          'title': '${r['activityType'] == 'إيراد' ? 'إيراد' : 'مصروف'} - ${r['name']}',
+          'title': '${r['activityType']} - ${r['name']}',
           'time': formattedTime,
           'icon': 'payment',
         };

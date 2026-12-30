@@ -80,6 +80,7 @@ class PtRepositoryImpl implements PtRepository {
           startDate: subscription.startDate,
           endDate: subscription.endDate,
           notes: subscription.notes,
+          paymentMethod: subscription.paymentMethod,
         ),
       );
       return const Right(unit);

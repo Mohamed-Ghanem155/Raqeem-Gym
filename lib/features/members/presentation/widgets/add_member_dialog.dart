@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../../domain/entities/member.dart';
 import '../../../../core/widgets/custom_text_field_widget.dart';
+import '../../../../core/widgets/payment_method_field.dart';
 import '../../../../core/services/gym_profile_service.dart';
 import '../../../../injection_container.dart';
 import 'package:gym/core/utils/platform_utils.dart';
@@ -27,6 +28,7 @@ class _AddMemberDialogState extends State<AddMemberDialog> {
   final _priceController = TextEditingController(text: '300');
   
   String _subType = 'شهر';
+  String _paymentMethod = 'نقدي';
   final String _status = 'نشط';
 
   void _updateSuggestedPrice(String type) {
@@ -90,6 +92,7 @@ class _AddMemberDialogState extends State<AddMemberDialog> {
         endDate: DateFormat('yyyy-MM-dd').format(DateTime.now().add(Duration(days: days))),
         status: _status,
         initialPrice: double.tryParse(_priceController.text) ?? 0.0,
+        paymentMethod: _paymentMethod,
       );
       widget.onAdd(newMember);
       Navigator.of(context).pop();
@@ -124,7 +127,7 @@ class _AddMemberDialogState extends State<AddMemberDialog> {
                       child: CustomTextFieldWidget(
                         controller: _nameController,
                         labelText: 'اسم العضو',
-                        validator: (val) => val != null && val.isEmpty ? 'مطلوب إدخال الاسم' : null,
+                        validator: (val) => val == null || val.trim().isEmpty ? 'مطلوب إدخال الاسم' : null,
                       ),
                     ),
                   ],
@@ -137,6 +140,13 @@ class _AddMemberDialogState extends State<AddMemberDialog> {
                         controller: _phoneController,
                         labelText: 'رقم الهاتف',
                         keyboardType: TextInputType.phone,
+                        validator: (val) {
+                          final phone = val?.trim() ?? '';
+                          if (phone.isEmpty) return null;
+                          return RegExp(r'^\+?\d{7,15}$').hasMatch(phone)
+                              ? null
+                              : 'أدخل رقم هاتف صحيحاً من 7 إلى 15 رقماً';
+                        },
                       ),
                     ),
                     const SizedBox(width: 16),
@@ -167,7 +177,15 @@ class _AddMemberDialogState extends State<AddMemberDialog> {
                         controller: _priceController,
                         labelText: 'المبلغ المدفوع (${sl<GymProfileService>().profile.currency})',
                         keyboardType: TextInputType.number,
-                        validator: (val) => val != null && val.isEmpty ? 'مطلوب إدخال المبلغ' : null,
+                        validator: (val) {
+                          if (val == null || val.trim().isEmpty) {
+                            return 'مطلوب إدخال المبلغ';
+                          }
+                          final price = double.tryParse(val.trim());
+                          return (price == null || !price.isFinite || price < 0)
+                              ? 'أدخل مبلغاً صحيحاً صفراً أو أكثر'
+                              : null;
+                        },
                       ),
                     ),
                     const SizedBox(width: 16),
@@ -187,6 +205,11 @@ class _AddMemberDialogState extends State<AddMemberDialog> {
                       ),
                     ),
                   ],
+                ),
+                const SizedBox(height: 16),
+                PaymentMethodField(
+                  value: _paymentMethod,
+                  onChanged: (v) => setState(() => _paymentMethod = v),
                 ),
                 const SizedBox(height: 16),
                 CustomTextFieldWidget(

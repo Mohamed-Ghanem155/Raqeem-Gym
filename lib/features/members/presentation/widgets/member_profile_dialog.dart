@@ -245,13 +245,14 @@ class MemberProfileDialog extends StatelessWidget {
                           price: 0,
                           status: member.status,
                         ),
-                        onRenew: (newType, price, newEndDate) async {
+                        onRenew: (newType, price, newEndDate, paymentMethod) async {
                           if (member.id != null) {
                             await sl<SubscriptionsLocalDataSource>().renewSubscription(
                               member.id!,
                               newType,
                               price,
                               newEndDate,
+                              paymentMethod: paymentMethod,
                             );
                             // إيصال CRM يُرسل بعد نجاح التجديد فعلياً
                             try {
@@ -514,10 +515,15 @@ class MemberProfileDialog extends StatelessWidget {
           itemBuilder: (context, index) {
             final record = snapshot.data![index];
             final isIncome = record['type'] == 'إيراد';
+            final isDeposit = record['type'] == 'أمانة';
             return ListTile(
               leading: Icon(
-                isIncome ? Icons.arrow_downward : Icons.arrow_upward,
-                color: isIncome ? Colors.green : Colors.red,
+                isDeposit
+                    ? Icons.lock_clock_outlined
+                    : (isIncome ? Icons.arrow_downward : Icons.arrow_upward),
+                color: isDeposit
+                    ? Colors.amber.shade800
+                    : (isIncome ? Colors.green : Colors.red),
               ),
               title: Text(record['description'] ?? ''),
               subtitle: Text(record['date'] ?? ''),
@@ -528,7 +534,9 @@ class MemberProfileDialog extends StatelessWidget {
                     '${(record['amount'] as num?)?.toStringAsFixed(0) ?? '0'} ${sl<GymProfileService>().profile.currency}',
                     style: TextStyle(
                       fontWeight: FontWeight.bold,
-                      color: isIncome ? Colors.green : Colors.red,
+                      color: isDeposit
+                          ? Colors.amber.shade800
+                          : (isIncome ? Colors.green : Colors.red),
                     ),
                   ),
                   const SizedBox(width: 6),

@@ -189,6 +189,15 @@ class _AddTrainerDialogState extends State<AddTrainerDialog> {
                           TextFormField(
                             controller: _commissionController,
                             keyboardType: TextInputType.number,
+                            validator: (v) {
+                              final commission = double.tryParse(v?.trim() ?? '');
+                              return (commission == null ||
+                                      !commission.isFinite ||
+                                      commission < 0 ||
+                                      commission > 100)
+                                  ? 'أدخل نسبة بين 0 و100'
+                                  : null;
+                            },
                             decoration: const InputDecoration(
                               hintText: '30',
                               suffixText: '%',

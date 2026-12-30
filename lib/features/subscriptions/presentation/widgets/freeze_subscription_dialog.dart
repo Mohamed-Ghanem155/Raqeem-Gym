@@ -19,7 +19,10 @@ class FreezeSubscriptionDialog extends StatefulWidget {
 }
 
 class _FreezeSubscriptionDialogState extends State<FreezeSubscriptionDialog> {
+  static const int _maxFreezeDays = 365;
+
   int _freezeDays = 14;
+  String? _customDaysError;
   late TextEditingController _customDaysController;
   late TextEditingController _reasonController;
   final List<int> _presetDays = [7, 14, 21, 30];
@@ -37,6 +40,28 @@ class _FreezeSubscriptionDialogState extends State<FreezeSubscriptionDialog> {
     _customDaysController.dispose();
     _reasonController.dispose();
     super.dispose();
+  }
+
+  /// يتحقق من الأيام المخصصة: يحدّث [_freezeDays] عند الصلاحية فقط،
+  /// ويُظهر الخطأ ويمنع التأكيد عند الفراغ أو الصفر أو السالب أو النص
+  /// أو تجاوز السقف.
+  void _validateCustomDays(String val) {
+    final text = val.trim();
+    final parsed = int.tryParse(text);
+    setState(() {
+      if (text.isEmpty) {
+        _customDaysError = 'أدخل عدد أيام التجميد';
+      } else if (parsed == null) {
+        _customDaysError = 'أدخل عدداً صحيحاً من الأيام';
+      } else if (parsed <= 0) {
+        _customDaysError = 'عدد الأيام يجب أن يكون أكبر من صفر';
+      } else if (parsed > _maxFreezeDays) {
+        _customDaysError = 'الحد الأقصى للتجميد $_maxFreezeDays يوم';
+      } else {
+        _customDaysError = null;
+        _freezeDays = parsed;
+      }
+    });
   }
 
   String _calculateNewEndDate() {
@@ -122,6 +147,7 @@ class _FreezeSubscriptionDialogState extends State<FreezeSubscriptionDialog> {
                       if (selected) {
                         setState(() {
                           _freezeDays = days;
+                          _customDaysError = null;
                           _customDaysController.text = days.toString();
                         });
                       }
@@ -137,24 +163,18 @@ class _FreezeSubscriptionDialogState extends State<FreezeSubscriptionDialog> {
                   const Text('أو عدد أيام مخصص:', style: TextStyle(fontSize: 13, color: AppTheme.textLightColor)),
                   const SizedBox(width: 12),
                   SizedBox(
-                    width: 100,
+                    width: 180,
                     child: TextField(
                       controller: _customDaysController,
                       keyboardType: TextInputType.number,
-                      decoration: const InputDecoration(
+                      decoration: InputDecoration(
                         isDense: true,
                         suffixText: 'يوم',
-                        contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                        border: OutlineInputBorder(),
+                        errorText: _customDaysError,
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                        border: const OutlineInputBorder(),
                       ),
-                      onChanged: (val) {
-                        final parsed = int.tryParse(val.trim());
-                        if (parsed != null && parsed > 0) {
-                          setState(() {
-                            _freezeDays = parsed;
-                          });
-                        }
-                      },
+                      onChanged: _validateCustomDays,
                     ),
                   ),
                 ],
@@ -245,11 +265,17 @@ class _FreezeSubscriptionDialogState extends State<FreezeSubscriptionDialog> {
                   ),
                   const SizedBox(width: 12),
                   ElevatedButton.icon(
-                    onPressed: () {
-                      if (_freezeDays <= 0) return;
-                      widget.onFreeze(_freezeDays, _reasonController.text);
-                      Navigator.pop(context);
-                    },
+                    onPressed: _customDaysError != null
+                        ? null
+                        : () {
+                            if (_freezeDays <= 0 ||
+                                _freezeDays > _maxFreezeDays) {
+                              return;
+                            }
+                            widget.onFreeze(
+                                _freezeDays, _reasonController.text);
+                            Navigator.pop(context);
+                          },
                     icon: const Icon(Icons.ac_unit, size: 18),
                     label: const Text('تأكيد التجميد', style: TextStyle(fontWeight: FontWeight.bold)),
                     style: ElevatedButton.styleFrom(

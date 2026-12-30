@@ -291,8 +291,9 @@ class _OpenShiftDialogState extends State<OpenShiftDialog> {
                 ),
                 validator: (v) {
                   if (v == null || v.trim().isEmpty) return 'يرجى إدخال المبلغ';
-                  if (double.tryParse(v.trim()) == null) {
-                    return 'قيمة غير صالحة';
+                  final amount = double.tryParse(v.trim());
+                  if (amount == null || !amount.isFinite || amount < 0) {
+                    return 'أدخل مبلغاً صحيحاً صفراً أو أكثر';
                   }
                   return null;
                 },

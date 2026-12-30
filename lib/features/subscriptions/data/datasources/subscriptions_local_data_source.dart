@@ -6,7 +6,7 @@ import 'package:intl/intl.dart';
 
 abstract class SubscriptionsLocalDataSource {
   Future<List<SubscriptionModel>> getSubscriptions();
-  Future<void> renewSubscription(int memberId, String newType, double price, String newEndDate);
+  Future<void> renewSubscription(int memberId, String newType, double price, String newEndDate, {String paymentMethod = 'نقدي'});
   Future<void> freezeSubscription(int memberId, int freezeDays, String reason);
   Future<void> unfreezeSubscription(int memberId);
 }
@@ -56,7 +56,7 @@ class SubscriptionsLocalDataSourceImpl implements SubscriptionsLocalDataSource {
   }
 
   @override
-  Future<void> renewSubscription(int memberId, String newType, double price, String newEndDate) async {
+  Future<void> renewSubscription(int memberId, String newType, double price, String newEndDate, {String paymentMethod = 'نقدي'}) async {
     try {
       final memberMaps = await database.query('members', where: 'id = ?', whereArgs: [memberId]);
       if (memberMaps.isEmpty) throw core.DatabaseException();
@@ -91,7 +91,7 @@ class SubscriptionsLocalDataSourceImpl implements SubscriptionsLocalDataSource {
             'amount': price,
             'date': now,
             'createdAt': createdAt,
-            'paymentMethod': 'نقدي',
+            'paymentMethod': paymentMethod,
             'type': 'إيراد',
           });
         }

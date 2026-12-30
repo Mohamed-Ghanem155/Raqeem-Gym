@@ -89,7 +89,7 @@ class PosRepositoryImpl implements PosRepository {
       final createdOrder = await localDataSource.createOrder(PosOrderModel.fromEntity(order));
       return Right(createdOrder);
     } catch (e) {
-      return Left(DatabaseFailure(e.toString()));
+      return Left(DatabaseFailure(_cleanMessage(e)));
     }
   }
 
@@ -99,8 +99,32 @@ class PosRepositoryImpl implements PosRepository {
       final updatedOrder = await localDataSource.updateOrder(order);
       return Right(updatedOrder);
     } catch (e) {
-      return Left(DatabaseFailure(e.toString()));
+      return Left(DatabaseFailure(_cleanMessage(e)));
     }
+  }
+
+  @override
+  Future<Either<Failure, PosOrder>> collectRemaining({
+    required int orderId,
+    required double amount,
+    required String paymentMethod,
+  }) async {
+    try {
+      final updated = await localDataSource.collectRemaining(
+        orderId: orderId,
+        amount: amount,
+        paymentMethod: paymentMethod,
+      );
+      return Right(updated);
+    } catch (e) {
+      return Left(DatabaseFailure(_cleanMessage(e)));
+    }
+  }
+
+  /// رسائل مصدر البيانات العربية توصل للكاشير زي ما هي من غير زوائد.
+  String _cleanMessage(Object e) {
+    final text = e.toString();
+    return text.startsWith('Exception: ') ? text.substring(11) : text;
   }
 
   @override

@@ -761,6 +761,7 @@ class PdfExportService {
     required double totalAmount,
     required double discount,
     required double paidAmount,
+    double remainingAmount = 0,
     String? notes,
   }) async {
     final theme = await _theme();
@@ -842,11 +843,15 @@ class PdfExportService {
                   child: pw.Row(
                     mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
                     children: [
-                      pw.Text(_t('الصافي المدفوع:'), style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold)),
+                      pw.Text(_t(remainingAmount > 0.001 ? 'المدفوع:' : 'الصافي المدفوع:'), style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold)),
                       pw.Text('${paidAmount.toStringAsFixed(2)} ${_t(currency)}', style: pw.TextStyle(fontSize: 13, fontWeight: pw.FontWeight.bold, color: _accent)),
                     ],
                   ),
                 ),
+                if (remainingAmount > 0.001) ...[
+                  pw.SizedBox(height: 6),
+                  _infoRow('باقي على العميل', '${remainingAmount.toStringAsFixed(2)} ${_t(currency)}'),
+                ],
                 if (notes != null && notes.isNotEmpty) ...[
                   pw.SizedBox(height: 6),
                   pw.Text('${_t("ملاحظات:")} ${_t(notes)}', style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey700)),

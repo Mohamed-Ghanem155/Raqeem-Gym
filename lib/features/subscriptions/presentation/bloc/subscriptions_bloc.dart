@@ -43,6 +43,7 @@ class SubscriptionsBloc extends Bloc<SubscriptionsEvent, SubscriptionsState> {
       newType: event.newType,
       price: event.price,
       newEndDate: event.newEndDate,
+      paymentMethod: event.paymentMethod,
     );
 
     final failureOrUnit = await renewSubscription(params);

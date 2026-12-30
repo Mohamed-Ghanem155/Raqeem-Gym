@@ -51,7 +51,7 @@ class _CloseShiftDialogState extends State<CloseShiftDialog> {
         _financials = res;
         _isLoading = false;
         final expected = res['expectedCash'] ?? 0.0;
-        _countedCashController.text = expected.toStringAsFixed(1);
+        _countedCashController.text = expected.toStringAsFixed(2);
       });
     }
   }
@@ -172,37 +172,55 @@ class _CloseShiftDialogState extends State<CloseShiftDialog> {
                         children: [
                           _buildSummaryRow(
                             'رصيد البداية (العهدة):',
-                            '${(_financials['openingCash'] ?? 0.0).toStringAsFixed(1)} $currency',
+                            '${(_financials['openingCash'] ?? 0.0).toStringAsFixed(2)} $currency',
                             Colors.grey.shade700,
                           ),
                           const Divider(height: 16),
                           _buildSummaryRow(
                             'إجمالي المقبوضات (إيرادات):',
-                            '+${(_financials['totalRevenue'] ?? 0.0).toStringAsFixed(1)} $currency',
+                            '+${(_financials['totalRevenue'] ?? 0.0).toStringAsFixed(2)} $currency',
                             Colors.green.shade700,
                           ),
                           const Divider(height: 16),
                           _buildSummaryRow(
                             'منها نقدي (يدخل الدرج):',
-                            '${(_financials['cashRevenue'] ?? 0.0).toStringAsFixed(1)} $currency',
+                            '${(_financials['cashRevenue'] ?? 0.0).toStringAsFixed(2)} $currency',
                             Colors.teal.shade700,
                           ),
                           const Divider(height: 16),
                           _buildSummaryRow(
-                            'منها كارت/محفظة (لا يدخل الدرج):',
-                            '${(_financials['cardRevenue'] ?? 0.0).toStringAsFixed(1)} $currency',
+                            'منها انستاباي/محفظة (لا يدخل الدرج):',
+                            '${(_financials['cardRevenue'] ?? 0.0).toStringAsFixed(2)} $currency',
                             Colors.indigo.shade700,
                           ),
                           const Divider(height: 16),
                           _buildSummaryRow(
-                            'إجمالي المنصرفات (مصروفات):',
-                            '-${(_financials['totalExpenses'] ?? 0.0).toStringAsFixed(1)} $currency',
+                            'تأمينات لوكر نقدي (أمانة في الدرج، مش إيراد):',
+                            '${(_financials['cashDeposits'] ?? 0.0).toStringAsFixed(2)} $currency',
+                            Colors.amber.shade800,
+                          ),
+                          const Divider(height: 16),
+                          _buildSummaryRow(
+                            'تأمينات لوكر انستاباي/محفظة (أمانة، برّه الدرج):',
+                            '${(_financials['nonCashDeposits'] ?? 0.0).toStringAsFixed(2)} $currency',
+                            Colors.amber.shade800,
+                          ),
+                          const Divider(height: 16),
+                          _buildSummaryRow(
+                            'مصروفات نقدي (تخرج من الدرج):',
+                            '-${(_financials['cashExpenses'] ?? 0.0).toStringAsFixed(2)} $currency',
                             Colors.red.shade700,
+                          ),
+                          const Divider(height: 16),
+                          _buildSummaryRow(
+                            'مصروفات انستاباي/محفظة (لا تخرج من الدرج):',
+                            '-${(_financials['nonCashExpenses'] ?? 0.0).toStringAsFixed(2)} $currency',
+                            Colors.red.shade300,
                           ),
                           const Divider(height: 16, thickness: 1.5),
                           _buildSummaryRow(
                             'النقدية المتوقعة بالدرج:',
-                            '${_expectedCash.toStringAsFixed(1)} $currency',
+                            '${_expectedCash.toStringAsFixed(2)} $currency',
                             AppTheme.accentColor,
                             isBold: true,
                           ),
@@ -225,7 +243,10 @@ class _CloseShiftDialogState extends State<CloseShiftDialog> {
                       ),
                       validator: (v) {
                         if (v == null || v.trim().isEmpty) return 'يرجى إدخال المبلغ الفعلي';
-                        if (double.tryParse(v.trim()) == null) return 'قيمة غير صحيحة';
+                        final amount = double.tryParse(v.trim());
+                        if (amount == null || !amount.isFinite || amount < 0) {
+                          return 'أدخل مبلغاً صحيحاً صفراً أو أكثر';
+                        }
                         return null;
                       },
                     ),
@@ -322,11 +343,11 @@ class _CloseShiftDialogState extends State<CloseShiftDialog> {
     } else if (diff < 0) {
       color = Colors.red;
       icon = Icons.warning_amber_rounded;
-      text = 'يوجد عجز نقدي بالدرج بقيمة ${diff.abs().toStringAsFixed(1)} $currency ⚠️';
+      text = 'يوجد عجز نقدي بالدرج بقيمة ${diff.abs().toStringAsFixed(2)} $currency ⚠️';
     } else {
       color = Colors.orange;
       icon = Icons.info_outline;
-      text = 'يوجد زيادة نقدية بالدرج بقيمة ${diff.toStringAsFixed(1)} $currency';
+      text = 'يوجد زيادة نقدية بالدرج بقيمة ${diff.toStringAsFixed(2)} $currency';
     }
 
     return Container(

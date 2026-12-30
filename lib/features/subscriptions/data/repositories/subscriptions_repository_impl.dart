@@ -21,9 +21,9 @@ class SubscriptionsRepositoryImpl implements SubscriptionsRepository {
   }
 
   @override
-  Future<Either<Failure, Unit>> renewSubscription(int memberId, String newType, double price, String newEndDate) async {
+  Future<Either<Failure, Unit>> renewSubscription(int memberId, String newType, double price, String newEndDate, {String paymentMethod = 'نقدي'}) async {
     try {
-      await localDataSource.renewSubscription(memberId, newType, price, newEndDate);
+      await localDataSource.renewSubscription(memberId, newType, price, newEndDate, paymentMethod: paymentMethod);
       return const Right(unit);
     } on core.DatabaseException {
       return Left(DatabaseFailure());

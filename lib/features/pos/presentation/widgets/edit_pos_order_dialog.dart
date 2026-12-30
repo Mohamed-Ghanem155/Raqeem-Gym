@@ -6,6 +6,7 @@ import '../../../../core/services/gym_profile_service.dart';
 import '../../../../injection_container.dart';
 import '../../domain/entities/pos_order.dart';
 import '../../domain/entities/pos_order_item.dart';
+import '../../domain/pos_money.dart';
 import 'package:gym/core/utils/platform_utils.dart';
 
 /// حوار تعديل فاتورة POS صادرة: تعديل الكميات/الأصناف مع تسوية المخزون والخزينة.
@@ -14,9 +15,11 @@ class EditPosOrderDialog extends StatefulWidget {
 
   const EditPosOrderDialog({super.key, required this.order});
 
-  /// يعرض الحوار ويعيد الفاتورة المعدّلة أو null إذا أُلغي.
-  static Future<PosOrder?> show(BuildContext context, PosOrder order) {
-    return showDialog<PosOrder>(
+  /// يعرض الحوار ويعيد الفاتورة المعدّلة وهل الكاشير أكّد تحصيل فرق
+  /// الزيادة دلوقتي، أو null إذا أُلغي.
+  static Future<({PosOrder order, bool collectDifference})?> show(
+      BuildContext context, PosOrder order) {
+    return showDialog<({PosOrder order, bool collectDifference})>(
       context: context,
       barrierDismissible: false,
       builder: (_) => EditPosOrderDialog(order: order),
@@ -33,6 +36,7 @@ class _EditPosOrderDialogState extends State<EditPosOrderDialog> {
   List<Map<String, Object?>> _products = [];
   bool _isLoading = true;
   bool _isSaving = false;
+  bool _collectDifference = false;
   String? _error;
 
   @override
@@ -120,8 +124,20 @@ class _EditPosOrderDialogState extends State<EditPosOrderDialog> {
     setState(() {});
   }
 
-  double get _subtotal => _items.fold(0.0, (sum, i) => sum + i.subtotal);
-  double get _totalCost => _items.fold(0.0, (sum, i) => sum + i.totalCost);
+  double get _subtotal =>
+      PosMoney.round(_items.fold(0.0, (sum, i) => sum + i.subtotal));
+  double get _totalCost =>
+      PosMoney.round(_items.fold(0.0, (sum, i) => sum + i.totalCost));
+
+  /// الخصم الأصلي زي ما هو، ويتقصّ بس لو الإجمالي الجديد بقى أصغر منه.
+  double get _effectiveDiscount => PosMoney.round(
+      widget.order.discount > _subtotal ? _subtotal : widget.order.discount);
+  double get _netTotal => PosMoney.round(_subtotal - _effectiveDiscount);
+
+  /// الفرق بين الصافي الجديد واللي العميل دفعه فعلًا قبل كده.
+  /// موجب = باقي على العميل، سالب = رد ليه.
+  double get _difference =>
+      PosMoney.round(_netTotal - widget.order.paidAmount);
 
   Future<void> _save() async {
     if (_items.isEmpty) {
@@ -134,14 +150,19 @@ class _EditPosOrderDialogState extends State<EditPosOrderDialog> {
     });
 
     try {
+      // المدفوع الحقيقي ما بيتغيّرش بالتعديل نفسه؛ مصدر البيانات بيحسبه
+      // من الفاتورة المسجلة. التحصيل قرار صريح من الكاشير بالتعليم.
       final updated = widget.order.copyWith(
         totalAmount: _subtotal,
         totalCost: _totalCost,
-        paidAmount: _subtotal,
+        discount: _effectiveDiscount,
         items: _items,
       );
       if (!mounted) return;
-      Navigator.of(context).pop(updated);
+      Navigator.of(context).pop((
+        order: updated,
+        collectDifference: _collectDifference && _difference > 0.001,
+      ));
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -180,7 +201,7 @@ class _EditPosOrderDialogState extends State<EditPosOrderDialog> {
                         style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
                       ),
                       Text(
-                        'تعديل الأصناف والكميات — سيتم تسوية المخزون وتسجيل فرق القيمة في الخزينة',
+                        'تعديل الأصناف والكميات بسعر وقت البيع — الفرق يبقى باقي على العميل أو رد ليه، ومفيش حاجة بتتسجل في الخزينة من غير ما تعلّم',
                         style: TextStyle(fontSize: 11.5, color: Colors.grey.shade600),
                       ),
                     ],
@@ -272,7 +293,7 @@ class _EditPosOrderDialogState extends State<EditPosOrderDialog> {
                                                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                                                   children: [
                                                     Text(
-                                                      '$price $currency',
+                                                      '${PosMoney.format(price)} $currency',
                                                       style: const TextStyle(
                                                           fontSize: 12,
                                                           fontWeight: FontWeight.bold,
@@ -335,7 +356,7 @@ class _EditPosOrderDialogState extends State<EditPosOrderDialog> {
                                                     style: const TextStyle(
                                                         fontSize: 12.5, fontWeight: FontWeight.w600)),
                                                 Text(
-                                                  '${item.unitPrice.toStringAsFixed(1)} $currency × ${item.quantity}',
+                                                  '${PosMoney.format(item.unitPrice)} $currency × ${item.quantity}',
                                                   style: const TextStyle(fontSize: 11, color: Colors.grey),
                                                 ),
                                               ],
@@ -364,7 +385,7 @@ class _EditPosOrderDialogState extends State<EditPosOrderDialog> {
                                           SizedBox(
                                             width: 62,
                                             child: Text(
-                                              item.subtotal.toStringAsFixed(1),
+                                              PosMoney.format(item.subtotal),
                                               textAlign: TextAlign.end,
                                               style: const TextStyle(
                                                   fontWeight: FontWeight.bold, fontSize: 12),
@@ -376,8 +397,21 @@ class _EditPosOrderDialogState extends State<EditPosOrderDialog> {
                                   ),
                           ),
                           const Divider(height: 16),
-                          _totalRow('الإجمالي', _subtotal, currency, bold: true),
-                          _totalRow('التكلفة', _totalCost, currency),
+                          _totalRow('الإجمالي', _subtotal, currency),
+                          if (widget.order.discount > 0)
+                            _totalRow(
+                              _effectiveDiscount < widget.order.discount
+                                  ? 'الخصم الأصلي (اتقصّ عشان الإجمالي قلّ)'
+                                  : 'الخصم الأصلي',
+                              -_effectiveDiscount,
+                              currency,
+                            ),
+                          _totalRow('الصافي بعد التعديل', _netTotal, currency,
+                              bold: true),
+                          _totalRow('العميل دفع قبل كده', widget.order.paidAmount,
+                              currency),
+                          const SizedBox(height: 8),
+                          _buildSettlementBox(currency),
                         ],
                       ),
                     ),
@@ -415,6 +449,79 @@ class _EditPosOrderDialogState extends State<EditPosOrderDialog> {
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  /// معاينة التسوية قبل الحفظ: الكاشير شايف الفرق رايح فين بالظبط.
+  Widget _buildSettlementBox(String currency) {
+    final diff = _difference;
+    if (diff.abs() <= 0.001) {
+      return Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(
+          color: Colors.green.shade50,
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: Colors.green.shade200),
+        ),
+        child: const Text('مفيش فرق فلوس — الفاتورة زي ما هي في السداد ✓',
+            style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+      );
+    }
+    if (diff < 0) {
+      return Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(
+          color: Colors.red.shade50,
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: Colors.red.shade200),
+        ),
+        child: Text(
+          'لازم يرجع للعميل ${PosMoney.format(-diff)} $currency — '
+          'هيتسجل رد في الخزينة لما تحفظ، اديله الفلوس',
+          style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.bold,
+              color: Colors.red.shade800),
+        ),
+      );
+    }
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: Colors.orange.shade50,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: Colors.orange.shade200),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'العميل عليه باقي ${PosMoney.format(diff)} $currency بعد التعديل',
+            style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.bold,
+                color: Colors.orange.shade900),
+          ),
+          Material(
+            type: MaterialType.transparency,
+            child: CheckboxListTile(
+            value: _collectDifference,
+            onChanged: (v) => setState(() => _collectDifference = v ?? false),
+            contentPadding: EdgeInsets.zero,
+            dense: true,
+            controlAffinity: ListTileControlAffinity.leading,
+            title: const Text('العميل دفع الباقي دلوقتي',
+                style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold)),
+            subtitle: const Text(
+                'لو علّمتها هيتسجل تحصيل في الخزينة، لو لأ هيبقى دين على الفاتورة يتحصّل من الفواتير',
+                style: TextStyle(fontSize: 11)),
+            ),
+          ),
+        ],
       ),
     );
   }

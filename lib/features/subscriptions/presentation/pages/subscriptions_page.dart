@@ -226,13 +226,14 @@ class _SubscriptionsPageState extends State<SubscriptionsPage> {
                               context: context,
                               builder: (_) => RenewSubscriptionDialog(
                                 subscription: subscription,
-                                onRenew: (newType, price, newEndDate) {
+                                onRenew: (newType, price, newEndDate, paymentMethod) {
                                   context.read<SubscriptionsBloc>().add(
                                     RenewSubscriptionEvent(
                                       memberId: subscription.memberId,
                                       newType: newType,
                                       price: price,
                                       newEndDate: newEndDate,
+                                      paymentMethod: paymentMethod,
                                     ),
                                   );
                                 },

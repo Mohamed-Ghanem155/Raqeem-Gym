@@ -91,6 +91,7 @@ class LockerService {
     required double depositFee,
     String? notes,
     bool logPayment = true,
+    String paymentMethod = 'نقدي',
   }) async {
     final startStr = startDate.toIso8601String().substring(0, 10);
     final endStr = endDate.toIso8601String().substring(0, 10);
@@ -114,16 +115,34 @@ class LockerService {
 
     if (logPayment && (rentalFee > 0 || depositFee > 0)) {
       final nowStr = DateTime.now().toIso8601String().substring(0, 10);
-      final total = rentalFee + depositFee;
-      await _db.insert('payments', {
-        'memberId': memberId,
-        'description': 'إيجار دولاب #$lockerNumber - $memberName (إيجار: $rentalFee + تأمين: $depositFee)',
-        'amount': total,
-        'date': nowStr,
-        'createdAt': DateTime.now().toIso8601String(),
-        'paymentMethod': 'نقدي',
-        'type': 'إيراد',
-      });
+      final createdAt = DateTime.now().toIso8601String();
+      // الإيجار بس هو الإيراد. التأمين أمانة قابلة للرد، مش إيراد،
+      // فبيتسجل لوحده بنوع «أمانة» وميدخلش إيرادات الشهر ولا التقارير.
+      // (السجلات القديمة قبل الإصلاح جمعت الاتنين في سطر إيراد واحد،
+      // ومش بتتعدل بأثر رجعي — شوف releaseLocker لمعالجة ردّها.)
+      if (rentalFee > 0) {
+        await _db.insert('payments', {
+          'memberId': memberId,
+          'description': 'إيجار دولاب #$lockerNumber - $memberName',
+          'amount': rentalFee,
+          'date': nowStr,
+          'createdAt': createdAt,
+          'paymentMethod': paymentMethod,
+          'type': 'إيراد',
+        });
+      }
+      if (depositFee > 0) {
+        await _db.insert('payments', {
+          'memberId': memberId,
+          'description':
+              'تأمين دولاب #$lockerNumber - $memberName (أمانة تُرد عند الإخلاء)',
+          'amount': depositFee,
+          'date': nowStr,
+          'createdAt': createdAt,
+          'paymentMethod': paymentMethod,
+          'type': 'أمانة',
+        });
+      }
     }
   }
 
@@ -134,6 +153,7 @@ class LockerService {
     required double renewalFee,
     int? memberId,
     String? memberName,
+    String paymentMethod = 'نقدي',
   }) async {
     final endStr = newEndDate.toIso8601String().substring(0, 10);
     await _db.update(
@@ -154,7 +174,7 @@ class LockerService {
         'amount': renewalFee,
         'date': nowStr,
         'createdAt': DateTime.now().toIso8601String(),
-        'paymentMethod': 'نقدي',
+        'paymentMethod': paymentMethod,
         'type': 'إيراد',
       });
     }
@@ -166,6 +186,7 @@ class LockerService {
     bool refundDeposit = true,
     double depositAmount = 0.0,
     String? memberName,
+    String paymentMethod = 'نقدي',
   }) async {
     await _db.update(
       'lockers',
@@ -186,14 +207,36 @@ class LockerService {
 
     if (refundDeposit && depositAmount > 0) {
       final nowStr = DateTime.now().toIso8601String().substring(0, 10);
-      await _db.insert('payments', {
-        'description': 'استرداد تأمين مفتاح دولاب #$lockerNumber - ${memberName ?? ""}',
-        'amount': depositAmount,
-        'date': nowStr,
-        'createdAt': DateTime.now().toIso8601String(),
-        'paymentMethod': 'نقدي',
-        'type': 'مصروف',
-      });
+      // التأمين اللي اتسجل «أمانة» ردّه خروج أمانة (سالب)، مش مصروف.
+      // أما تأمين قديم من قبل الإصلاح فاتسجل ضمن الإيراد، وردّه يفضل
+      // «مصروف» زي ما كان عشان صافي عمر الإيجار يظبط من غير ما نعيد
+      // كتابة أرقام شهور قديمة. بنعرف من وجود أمانة لسه مفتوحة للدولاب ده.
+      final held = await _db.rawQuery(
+        "SELECT COALESCE(SUM(amount), 0) AS total FROM payments "
+        "WHERE type = 'أمانة' AND description LIKE ?",
+        ['%دولاب #$lockerNumber -%'],
+      );
+      final heldAmount = (held.first['total'] as num?)?.toDouble() ?? 0.0;
+      if (heldAmount > 0) {
+        await _db.insert('payments', {
+          'description': 'رد تأمين دولاب #$lockerNumber - ${memberName ?? ""}',
+          'amount': -depositAmount,
+          'date': nowStr,
+          'createdAt': DateTime.now().toIso8601String(),
+          'paymentMethod': paymentMethod,
+          'type': 'أمانة',
+        });
+      } else {
+        await _db.insert('payments', {
+          'description':
+              'استرداد تأمين مفتاح دولاب #$lockerNumber - ${memberName ?? ""}',
+          'amount': depositAmount,
+          'date': nowStr,
+          'createdAt': DateTime.now().toIso8601String(),
+          'paymentMethod': paymentMethod,
+          'type': 'مصروف',
+        });
+      }
     }
   }
 

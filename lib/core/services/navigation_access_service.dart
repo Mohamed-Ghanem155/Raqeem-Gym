@@ -13,14 +13,22 @@ class NavigationAccessService {
       case 2:
       case 3:
         return 'members';
+      case 4:
+        return 'pt';
       case 5:
       case 15:
         return 'payments';
       case 6:
         return 'pos';
+      case 7:
+        return 'classes';
+      case 8:
+        return 'lockers';
       case 9:
       case 10:
         return 'reports';
+      case 11:
+        return 'crm';
       case 12:
         return 'branches';
       case 13:

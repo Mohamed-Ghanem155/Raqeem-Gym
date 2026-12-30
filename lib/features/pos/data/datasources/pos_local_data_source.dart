@@ -3,6 +3,7 @@ import '../../../../core/services/audit_log_service.dart';
 import '../../../../core/services/branch_scope_service.dart';
 import '../../domain/entities/pos_metrics.dart';
 import '../../domain/entities/pos_order.dart';
+import '../../domain/pos_money.dart';
 import '../../domain/entities/pos_order_item.dart';
 import '../models/product_model.dart';
 import '../models/pos_order_model.dart';
@@ -22,6 +23,13 @@ abstract class PosLocalDataSource {
   });
   Future<PosOrderModel> createOrder(PosOrderModel order);
   Future<PosOrderModel> updateOrder(PosOrder order);
+
+  /// تحصيل (جزء من) باقي فاتورة: قيد خزينة حقيقي بمبلغ اتقبض فعلًا.
+  Future<PosOrderModel> collectRemaining({
+    required int orderId,
+    required double amount,
+    required String paymentMethod,
+  });
   Future<void> voidOrder(int orderId, {String? reason});
   Future<List<PosOrderModel>> getOrders({String? date, String? query});
   Future<PosMetrics> getPosMetrics();
@@ -161,6 +169,16 @@ class PosLocalDataSourceImpl implements PosLocalDataSource {
 
   @override
   Future<PosOrderModel> createOrder(PosOrderModel order) async {
+    // المدفوع الغلط يترفض صراحة — مفيش قصّ صامت لصفر ولا سداد وهمي.
+    if (!order.paidAmount.isFinite || order.paidAmount < 0) {
+      throw Exception('المبلغ المدفوع مش مظبوط — اكتبه رقم صح');
+    }
+    if (!PosMoney.isExact(order.paidAmount)) {
+      throw Exception('اكتب المبلغ المدفوع بالقرش بس — خانتين بعد العلامة بالكتير');
+    }
+    if (!order.discount.isFinite || order.discount < 0) {
+      throw Exception('قيمة الخصم مش مظبوطة');
+    }
     // يُحلّ الفرع قبل فتح المعاملة — أي استعلام على database أثناء transaction يُقفل الاتصال.
     final activeBranchId =
         await BranchScopeService(database: database).activeBranchId();
@@ -186,7 +204,7 @@ class PosLocalDataSourceImpl implements PosLocalDataSource {
         final row = res.first;
         final dbPrice = (row['sellingPrice'] as num).toDouble();
         final dbCost = (row['costPrice'] as num?)?.toDouble() ?? 0.0;
-        final lineTotal = item.quantity * dbPrice;
+        final lineTotal = PosMoney.round(item.quantity * dbPrice);
         checkedItems.add(item.copyWith(
           unitPrice: dbPrice,
           unitCost: dbCost,
@@ -207,16 +225,24 @@ class PosLocalDataSourceImpl implements PosLocalDataSource {
         );
       }
 
-      final discount = order.discount.clamp(0.0, recalculatedSubtotal).toDouble();
-      final netTotal = recalculatedSubtotal - discount;
-      final paidAmount = order.paidAmount.clamp(0.0, netTotal).toDouble();
+      recalculatedSubtotal = PosMoney.round(recalculatedSubtotal);
+      recalculatedCost = PosMoney.round(recalculatedCost);
+      if (order.discount > recalculatedSubtotal + 0.001) {
+        throw Exception('الخصم أكبر من إجمالي الفاتورة — عدّل الخصم الأول');
+      }
+      final discount = PosMoney.round(order.discount);
+      final netTotal = PosMoney.round(recalculatedSubtotal - discount);
+      // الدفع الأكبر من الصافي نقدًا = باقي يرجع للعميل؛ اللي يتسجل
+      // مدفوعًا هو الصافي بس، والفرق مش إيراد.
+      final paidAmount = PosMoney.round(
+          order.paidAmount > netTotal ? netTotal : order.paidAmount);
       final recalculated = PosOrderModel.fromEntity(order.copyWith(
         items: checkedItems,
         totalAmount: recalculatedSubtotal,
         totalCost: recalculatedCost,
         discount: discount,
         paidAmount: paidAmount,
-        remainingAmount: netTotal - paidAmount,
+        remainingAmount: PosMoney.round(netTotal - paidAmount),
       ));
 
       // 2. Insert order (مرتبط بالفرع النشط)
@@ -241,16 +267,19 @@ class PosLocalDataSourceImpl implements PosLocalDataSource {
       }
 
       // 4. Automatic Treasury Integration (Insert into payments table)
-      final now = DateTime.now();
-      await txn.insert('payments', {
-        'memberId': order.memberId,
-        'description': 'مبيعات بوفيه - فاتورة #${order.orderNumber} (${order.customerName})',
-        'amount': recalculated.paidAmount,
-        'date': order.date,
-        'createdAt': now.toIso8601String(),
-        'paymentMethod': order.paymentMethod,
-        'type': 'إيراد',
-      });
+      // بيع آجل بالكامل (مدفوع صفر) مفيهوش قيد خزينة — الدين على الفاتورة.
+      if (recalculated.paidAmount > 0) {
+        final now = DateTime.now();
+        await txn.insert('payments', {
+          'memberId': order.memberId,
+          'description': 'مبيعات بوفيه - فاتورة #${order.orderNumber} (${order.customerName})',
+          'amount': recalculated.paidAmount,
+          'date': order.date,
+          'createdAt': now.toIso8601String(),
+          'paymentMethod': order.paymentMethod,
+          'type': 'إيراد',
+        });
+      }
 
       return PosOrderModel.fromEntity(
         recalculated.copyWith(id: orderId, items: savedItems),
@@ -296,12 +325,18 @@ class PosLocalDataSourceImpl implements PosLocalDataSource {
         whereArgs: [orderId],
       );
 
-      // خريطة الكميات القديمة (productId -> quantity)
+      // خريطة الكميات القديمة (productId -> quantity) وسعر وقت البيع.
       final oldQty = <int, int>{};
+      final oldPrice = <int, double>{};
+      final oldCost = <int, double>{};
       for (final item in oldItems) {
         final pid = (item['productId'] as num).toInt();
         final qty = (item['quantity'] as num).toInt();
         oldQty[pid] = (oldQty[pid] ?? 0) + qty;
+        oldPrice.putIfAbsent(
+            pid, () => (item['unitPrice'] as num?)?.toDouble() ?? 0.0);
+        oldCost.putIfAbsent(
+            pid, () => (item['unitCost'] as num?)?.toDouble() ?? 0.0);
       }
 
       // خريطة الكميات الجديدة
@@ -310,41 +345,63 @@ class PosLocalDataSourceImpl implements PosLocalDataSource {
         newQty[item.productId] = (newQty[item.productId] ?? 0) + item.quantity;
       }
 
-      // إعادة تسعير الأصناف من قاعدة البيانات — لا نثق في قيم الواجهة.
+      // التسعير من قاعدة البيانات — لا نثق في قيم الواجهة، بس صنف كان
+      // في الفاتورة أصلًا يفضل بسعر وقت البيع، مش سعر النهاردة. الصنف
+      // الجديد على الفاتورة بس هو اللي ياخد سعر النهاردة.
       final checkedItems = <PosOrderItem>[];
       double recalculatedSubtotal = 0.0;
       double recalculatedCost = 0.0;
       for (final item in order.items) {
-        final prod = await txn.query(
-          'pos_products',
-          where: 'id = ?',
-          whereArgs: [item.productId],
-          limit: 1,
-        );
-        if (prod.isEmpty) {
-          throw Exception('أحد المنتجات لم يعد موجوداً في المخزون');
+        final double unitPrice;
+        final double unitCost;
+        if (oldPrice.containsKey(item.productId)) {
+          unitPrice = oldPrice[item.productId]!;
+          unitCost = oldCost[item.productId] ?? 0.0;
+        } else {
+          final prod = await txn.query(
+            'pos_products',
+            where: 'id = ?',
+            whereArgs: [item.productId],
+            limit: 1,
+          );
+          if (prod.isEmpty) {
+            throw Exception('أحد المنتجات لم يعد موجوداً في المخزون');
+          }
+          unitPrice = (prod.first['sellingPrice'] as num).toDouble();
+          unitCost = (prod.first['costPrice'] as num?)?.toDouble() ?? 0.0;
         }
-        final dbPrice = (prod.first['sellingPrice'] as num).toDouble();
-        final dbCost = (prod.first['costPrice'] as num?)?.toDouble() ?? 0.0;
-        final lineTotal = item.quantity * dbPrice;
+        final lineTotal = PosMoney.round(item.quantity * unitPrice);
         checkedItems.add(item.copyWith(
-          unitPrice: dbPrice,
-          unitCost: dbCost,
+          unitPrice: unitPrice,
+          unitCost: unitCost,
           subtotal: lineTotal,
         ));
         recalculatedSubtotal += lineTotal;
-        recalculatedCost += item.quantity * dbCost;
+        recalculatedCost += item.quantity * unitCost;
       }
-      final discount = order.discount.clamp(0.0, recalculatedSubtotal).toDouble();
-      final netTotal = recalculatedSubtotal - discount;
-      final paidAmount = order.paidAmount.clamp(0.0, netTotal).toDouble();
+      recalculatedSubtotal = PosMoney.round(recalculatedSubtotal);
+      recalculatedCost = PosMoney.round(recalculatedCost);
+
+      // التعديل لا يغيّر الخصم الأصلي ولا المدفوع الحقيقي: الاتنين من
+      // الفاتورة المسجلة، مش من الواجهة. الخصم بس يتقصّ لو الإجمالي
+      // الجديد بقى أصغر منه (والحوار بيعرض ده للكاشير قبل الحفظ).
+      final oldDiscount =
+          (orderRows.first['discount'] as num?)?.toDouble() ?? 0.0;
+      final discount = PosMoney.round(
+          oldDiscount > recalculatedSubtotal ? recalculatedSubtotal : oldDiscount);
+      final netTotal = PosMoney.round(recalculatedSubtotal - discount);
+      final oldPaid =
+          (orderRows.first['paidAmount'] as num?)?.toDouble() ?? 0.0;
+      // صافي أكبر من المدفوع = باقي دين على العميل (يتحصّل صراحة بعدين)،
+      // مش سداد وهمي. صافي أصغر = رد للعميل يتسجل في الخزينة تحت.
+      final paidAmount = PosMoney.round(netTotal >= oldPaid ? oldPaid : netTotal);
       final recalculated = PosOrderModel.fromEntity(order.copyWith(
         items: checkedItems,
         totalAmount: recalculatedSubtotal,
         totalCost: recalculatedCost,
         discount: discount,
         paidAmount: paidAmount,
-        remainingAmount: netTotal - paidAmount,
+        remainingAmount: PosMoney.round(netTotal - paidAmount),
       ));
 
       // تسوية المخزون: الفرق بين القديم والجديد
@@ -395,16 +452,17 @@ class PosLocalDataSourceImpl implements PosLocalDataSource {
       final orderMap = recalculated.toMap()..remove('id');
       await txn.update('pos_orders', orderMap, where: 'id = ?', whereArgs: [orderId]);
 
-      // تسوية الخزينة بقيمة الفرق
-      final oldPaid = (orderRows.first['paidAmount'] as num?)?.toDouble() ?? 0.0;
-      final difference = recalculated.paidAmount - oldPaid;
-      if (difference.abs() > 0.001) {
+      // الخزينة تتحرك في حالة واحدة بس: الصافي قلّ عن المدفوع، ففيه رد
+      // حقيقي للعميل. الزيادة عمرها ما تتسجل إيراد من التعديل نفسه —
+      // بتبقى باقي على الفاتورة ويتحصّل بـ collectRemaining لما يتقبض.
+      final refund = PosMoney.round(oldPaid - recalculated.paidAmount);
+      if (refund > 0.001) {
         final now = DateTime.now();
         await txn.insert('payments', {
           'memberId': order.memberId,
-          'description': 'تسوية تعديل فاتورة بوفيه #${order.orderNumber}'
-              '${difference > 0 ? ' (زيادة)' : ' (خصم)'}',
-          'amount': difference,
+          'description':
+              'رد فرق تعديل فاتورة بوفيه #${order.orderNumber} للعميل',
+          'amount': -refund,
           'date': now.toIso8601String().substring(0, 10),
           'createdAt': now.toIso8601String(),
           'paymentMethod': order.paymentMethod,
@@ -420,6 +478,81 @@ class PosLocalDataSourceImpl implements PosLocalDataSource {
           'صافي بعد التعديل ${updated.paidAmount.toStringAsFixed(2)}');
       return updated;
     });
+  }
+
+  /// تحصيل باقي فاتورة: الفلوس اتقبضت فعلًا دلوقتي، فتتسجل إيراد
+  /// بتاريخ النهاردة وينقص المتبقي على الفاتورة بنفس القيمة بالقرش.
+  @override
+  Future<PosOrderModel> collectRemaining({
+    required int orderId,
+    required double amount,
+    required String paymentMethod,
+  }) async {
+    if (!amount.isFinite || amount <= 0) {
+      throw Exception('اكتب مبلغ التحصيل رقم صح أكبر من صفر');
+    }
+    if (!PosMoney.isExact(amount)) {
+      throw Exception('اكتب مبلغ التحصيل بالقرش بس — خانتين بعد العلامة بالكتير');
+    }
+    final collect = PosMoney.round(amount);
+    String? orderNumber;
+    final updated = await database.transaction((txn) async {
+      final rows = await txn.query(
+        'pos_orders',
+        where: 'id = ?',
+        whereArgs: [orderId],
+        limit: 1,
+      );
+      if (rows.isEmpty) throw Exception('الفاتورة غير موجودة');
+      final row = rows.first;
+      if (((row['status'] as String?) ?? 'completed') == 'voided') {
+        throw Exception('الفاتورة دي ملغاة — مفيش باقي يتحصّل منها');
+      }
+      final remaining =
+          PosMoney.round((row['remainingAmount'] as num?)?.toDouble() ?? 0.0);
+      if (remaining <= 0.001) {
+        throw Exception('الفاتورة دي مسددة بالكامل — مفيش باقي عليها');
+      }
+      if (collect > remaining + 0.001) {
+        throw Exception(
+            'مبلغ التحصيل أكبر من الباقي على الفاتورة (${PosMoney.format(remaining)})');
+      }
+      final paid = PosMoney.round(
+          ((row['paidAmount'] as num?)?.toDouble() ?? 0.0) + collect);
+      final newRemaining = PosMoney.round(remaining - collect);
+      orderNumber = row['orderNumber'] as String?;
+      await txn.update(
+        'pos_orders',
+        {'paidAmount': paid, 'remainingAmount': newRemaining},
+        where: 'id = ?',
+        whereArgs: [orderId],
+      );
+      final now = DateTime.now();
+      await txn.insert('payments', {
+        'memberId': row['memberId'],
+        'description':
+            'تحصيل باقي فاتورة بوفيه #$orderNumber (${row['customerName'] ?? ''})',
+        'amount': collect,
+        'date': now.toIso8601String().substring(0, 10),
+        'createdAt': now.toIso8601String(),
+        'paymentMethod': paymentMethod,
+        'type': 'إيراد',
+      });
+      final itemMaps = await txn.query(
+        'pos_order_items',
+        where: 'orderId = ?',
+        whereArgs: [orderId],
+      );
+      final items =
+          itemMaps.map((i) => PosOrderItemModel.fromMap(i)).toList();
+      final updatedRow = Map<String, dynamic>.from(row)
+        ..['paidAmount'] = paid
+        ..['remainingAmount'] = newRemaining;
+      return PosOrderModel.fromMap(updatedRow, items: items);
+    });
+    await _logSale('تحصيل باقي فاتورة بوفيه', orderNumber ?? '', collect,
+        paymentMethod);
+    return updated;
   }
 
   /// إلغاء فاتورة (مرتجع): يعيد الكميات للمخزون ويقيّد قيدًا عكسيًا في الخزينة.

@@ -46,7 +46,12 @@ class _TrainerPayoutsWidgetState extends State<TrainerPayoutsWidget> {
   }
 
   void _showPayoutDialog(Trainer trainer, double pendingAmount, int completedSessions) {
-    final amountCtrl = TextEditingController(text: pendingAmount > 0 ? pendingAmount.toStringAsFixed(0) : '0');
+    // تقريب لأسفل لأقرب قرش حتى لا يتجاوز المبلغ المعبّأ المستحق نفسه.
+    final amountCtrl = TextEditingController(
+      text: pendingAmount > 0
+          ? ((pendingAmount * 100).floor() / 100).toStringAsFixed(2)
+          : '0',
+    );
     final notesCtrl = TextEditingController();
     String paymentMethod = 'نقدي';
 
@@ -130,9 +135,23 @@ class _TrainerPayoutsWidgetState extends State<TrainerPayoutsWidget> {
             ElevatedButton.icon(
               onPressed: () async {
                 final amount = double.tryParse(amountCtrl.text.trim()) ?? 0.0;
-                if (amount <= 0) {
+                if (!amount.isFinite || amount <= 0) {
                   ScaffoldMessenger.of(dialogCtx).showSnackBar(
                     const SnackBar(content: Text('يرجى إدخال مبلغ صحيح أكبر من الصفر'), backgroundColor: Colors.red),
+                  );
+                  return;
+                }
+                if (amount > pendingAmount) {
+                  final currency = sl<GymProfileService>().profile.currency;
+                  ScaffoldMessenger.of(dialogCtx).showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        pendingAmount > 0
+                            ? 'المبلغ أكبر من المستحق المعلق (${pendingAmount.toStringAsFixed(2)} $currency) — لا يمكن صرف أكثر من المستحق'
+                            : 'لا يوجد مستحق معلق لهذا المدرب — لا يمكن تسجيل صرف بدون مستحق',
+                      ),
+                      backgroundColor: Colors.red,
+                    ),
                   );
                   return;
                 }

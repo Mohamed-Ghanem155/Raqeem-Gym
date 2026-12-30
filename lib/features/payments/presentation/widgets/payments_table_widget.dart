@@ -119,10 +119,15 @@ class _PaymentsTableWidgetState extends State<PaymentsTableWidget> {
   DataRow _buildDataRow(BuildContext context, Payment payment) {
     // المرتجعات تُسجَّل محاسبياً كقيمة سالبة ضمن الإيرادات (لأنها تقلّل الإيراد)،
     // لكنها تُعرض في الواجهة كـ«مرتجع» حتى لا تربك المحاسب.
-    final isRefund = payment.amount < 0;
+    final isDeposit = payment.type == 'أمانة';
+    final isRefund = payment.amount < 0 && !isDeposit;
     final isIncome = payment.type == 'إيراد' && !isRefund;
-    final badgeColor = isRefund ? Colors.orange : (isIncome ? Colors.green : Colors.red);
-    final badgeLabel = isRefund ? 'مرتجع' : payment.type;
+    final badgeColor = isDeposit
+        ? Colors.amber.shade800
+        : (isRefund ? Colors.orange : (isIncome ? Colors.green : Colors.red));
+    final badgeLabel = isDeposit
+        ? (payment.amount < 0 ? 'رد أمانة' : 'أمانة')
+        : (isRefund ? 'مرتجع' : payment.type);
 
     return DataRow(
       cells: [

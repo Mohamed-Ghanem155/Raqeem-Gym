@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../domain/entities/subscription.dart';
 import '../../../../core/widgets/custom_text_field_widget.dart';
+import '../../../../core/widgets/payment_method_field.dart';
 import '../../../../core/services/gym_profile_service.dart';
 import '../../../../injection_container.dart';
 
@@ -9,7 +10,7 @@ import 'package:gym/core/utils/platform_utils.dart';
 
 class RenewSubscriptionDialog extends StatefulWidget {
   final Subscription subscription;
-  final Function(String newType, double price, String newEndDate) onRenew;
+  final Function(String newType, double price, String newEndDate, String paymentMethod) onRenew;
 
   const RenewSubscriptionDialog({
     super.key,
@@ -25,6 +26,7 @@ class _RenewSubscriptionDialogState extends State<RenewSubscriptionDialog> {
   final _formKey = GlobalKey<FormState>();
   late TextEditingController _priceController;
   String _subType = 'شهر';
+  String _paymentMethod = 'نقدي';
 
   @override
   void initState() {
@@ -81,7 +83,7 @@ class _RenewSubscriptionDialogState extends State<RenewSubscriptionDialog> {
     if (_formKey.currentState!.validate()) {
       final price = double.tryParse(_priceController.text) ?? 0.0;
       final newEndDate = _computeNewEndDate();
-      widget.onRenew(_subType, price, newEndDate);
+      widget.onRenew(_subType, price, newEndDate, _paymentMethod);
       // الإيصال يُرسل بعد نجاح حفظ التجديد (داخل member_profile_dialog)
       Navigator.of(context).pop();
     }
@@ -124,6 +126,11 @@ class _RenewSubscriptionDialogState extends State<RenewSubscriptionDialog> {
                   if (parsed == null || parsed <= 0) return 'الرجاء إدخال مبلغ صحيح أكبر من صفر';
                   return null;
                 },
+              ),
+              const SizedBox(height: 16),
+              PaymentMethodField(
+                value: _paymentMethod,
+                onChanged: (v) => setState(() => _paymentMethod = v),
               ),
               const SizedBox(height: 16),
               // Dynamic Expiry Calculation Preview

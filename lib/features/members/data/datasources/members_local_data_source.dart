@@ -95,7 +95,7 @@ class MembersLocalDataSourceImpl implements MembersLocalDataSource {
             'amount': price,
             'date': member.startDate,
             'createdAt': createdAt,
-            'paymentMethod': 'نقدي',
+            'paymentMethod': member.paymentMethod,
             'type': 'إيراد',
           });
         }

@@ -3,6 +3,7 @@ import 'package:sqflite/sqflite.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/services/gym_profile_service.dart';
 import '../../../../core/services/locker_service.dart';
+import '../../../../core/widgets/payment_method_field.dart';
 import '../../../../injection_container.dart';
 import '../../domain/entities/locker.dart';
 import 'package:gym/core/utils/platform_utils.dart';
@@ -101,25 +102,42 @@ class _LockerDetailsDialogState extends State<LockerDetailsDialog> {
 
   Future<void> _releaseLocker() async {
     final currency = sl<GymProfileService>().profile.currency;
+    var refundMethod = 'نقدي';
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('إخلاء الدولاب واستلام المفتاح 🔑'),
-        content: Text(
-          'هل تريد إخلاء الدولاب #${widget.locker.lockerNumber} وتسليمه؟\n'
-          'سيتم استرداد مبلغ تأمين المفتاح (${widget.locker.depositFee.toStringAsFixed(1)} $currency) وإدراجه كمصروف في الخزينة.',
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: const Text('إخلاء الدولاب واستلام المفتاح 🔑'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'هل تريد إخلاء الدولاب #${widget.locker.lockerNumber} وتسليمه؟\n'
+                'هيترد تأمين المفتاح (${widget.locker.depositFee.toStringAsFixed(2)} $currency) لصاحبه. التأمين أمانة، فمش هيتحسب مصروف.',
+              ),
+              if (widget.locker.depositFee > 0) ...[
+                const SizedBox(height: 16),
+                PaymentMethodField(
+                  value: refundMethod,
+                  label: 'طريقة رد التأمين',
+                  onChanged: (v) => setDialogState(() => refundMethod = v),
+                ),
+              ],
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('إلغاء'),
+            ),
+            ElevatedButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
+              child: const Text('تأكيد الإخلاء ورد التأمين', style: TextStyle(color: Colors.white)),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('إلغاء'),
-          ),
-          ElevatedButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
-            child: const Text('تأكيد الإخلاء ورد التأمين', style: TextStyle(color: Colors.white)),
-          ),
-        ],
       ),
     );
 
@@ -130,6 +148,7 @@ class _LockerDetailsDialogState extends State<LockerDetailsDialog> {
         refundDeposit: widget.locker.depositFee > 0,
         depositAmount: widget.locker.depositFee,
         memberName: widget.locker.currentMemberName,
+        paymentMethod: refundMethod,
       );
 
       if (mounted) {

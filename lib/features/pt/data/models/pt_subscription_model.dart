@@ -16,6 +16,7 @@ class PtSubscriptionModel {
   final String endDate;
   final String status;
   final String? notes;
+  final String paymentMethod;
 
   const PtSubscriptionModel({
     this.id,
@@ -33,6 +34,7 @@ class PtSubscriptionModel {
     required this.endDate,
     this.status = 'نشط',
     this.notes,
+    this.paymentMethod = 'نقدي',
   });
 
   factory PtSubscriptionModel.fromJson(Map<String, dynamic> json) {
@@ -88,6 +90,7 @@ class PtSubscriptionModel {
       endDate: endDate,
       status: status,
       notes: notes,
+      paymentMethod: paymentMethod,
     );
   }
 }

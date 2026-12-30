@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:sqflite/sqflite.dart';
 import '../../domain/entities/pos_order_item.dart';
+import '../../domain/pos_money.dart';
 import '../bloc/pos_bloc.dart';
 import '../bloc/pos_event.dart';
 import '../bloc/pos_state.dart';
@@ -32,17 +33,51 @@ class _PosCartWidgetState extends State<PosCartWidget> {
   final TextEditingController _paidController = TextEditingController();
 
   @override
+  void initState() {
+    super.initState();
+    // سطر الباقي/المتبقي يتحدث مع كل حرف يكتبه الكاشير.
+    _paidController.addListener(() {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
   void dispose() {
     _notesController.dispose();
     _paidController.dispose();
     super.dispose();
   }
 
+  /// حالة الدفع الحالية من نص الكاشير: قيمة أو رسالة غلط أو فارغ.
+  /// الفارغ معناه المعلن: العميل دفع الصافي كله.
+  PosMoneyParse get _paidParse => PosMoney.parse(_paidController.text);
+
+  String? _paidError(PosState state) {
+    final parse = _paidParse;
+    if (parse.error != null) return parse.error;
+    final paid = parse.value;
+    if (paid != null &&
+        _selectedPaymentMethod != 'نقدي' &&
+        paid > PosMoney.round(state.cartNetTotal) + 0.001) {
+      return 'الدفع بـ$_selectedPaymentMethod لازم يكون قد الصافي بالظبط — مفيش باقي يرجع';
+    }
+    return null;
+  }
+
   @override
   Widget build(BuildContext context) {
     final currency = sl<GymProfileService>().profile.currency;
 
-    return BlocBuilder<PosBloc, PosState>(
+    return BlocConsumer<PosBloc, PosState>(
+      listenWhen: (prev, curr) =>
+          curr.successMessage != null &&
+          curr.successMessage != prev.successMessage &&
+          curr.cartItems.isEmpty,
+      listener: (context, state) {
+        // البيع خلص: فضّي حقل الدفع عشان العميل اللي بعده ما يورثش رقمه.
+        _paidController.clear();
+        _notesController.clear();
+      },
       builder: (context, state) {
         final items = state.cartItems;
         final hasItems = items.isNotEmpty;
@@ -267,7 +302,7 @@ class _PosCartWidgetState extends State<PosCartWidget> {
                   overflow: TextOverflow.ellipsis,
                 ),
                 Text(
-                  '${item.unitPrice.toStringAsFixed(1)} $currency',
+                  '${PosMoney.format(item.unitPrice)} $currency',
                   style: TextStyle(fontSize: 10, color: Colors.grey.shade600),
                 ),
               ],
@@ -276,7 +311,7 @@ class _PosCartWidgetState extends State<PosCartWidget> {
 
           // Subtotal
           Text(
-            '${item.subtotal.toStringAsFixed(1)} $currency',
+            '${PosMoney.format(item.subtotal)} $currency',
             style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w900, color: AppTheme.primaryColor),
           ),
           const SizedBox(width: 4),
@@ -368,12 +403,14 @@ class _PosCartWidgetState extends State<PosCartWidget> {
             controller: _paidController,
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
             decoration: InputDecoration(
-              labelText: 'المبلغ المدفوع فعليًا (فارغ = سداد كامل)',
+              labelText: 'العميل دفع كام؟ (فارغ = دفع الصافي كله)',
               prefixIcon: const Icon(Icons.payments_outlined),
               suffixText: currency,
               isDense: true,
+              errorText: _paidError(state),
             ),
           ),
+          _buildPaidStatusLine(state, currency),
 
           const SizedBox(height: 12),
 
@@ -393,7 +430,7 @@ class _PosCartWidgetState extends State<PosCartWidget> {
             children: [
               Expanded(
                 child: ElevatedButton.icon(
-                  onPressed: state.isCheckingOut ? null : () => _doCheckout(context, false),
+                  onPressed: (state.isCheckingOut || _paidError(state) != null) ? null : () => _doCheckout(context, false),
                   icon: const Icon(Icons.flash_on_rounded, size: 18),
                   label: const Text('دفع سريع ⚡'),
                   style: ElevatedButton.styleFrom(
@@ -407,7 +444,7 @@ class _PosCartWidgetState extends State<PosCartWidget> {
               const SizedBox(width: 8),
               Expanded(
                 child: ElevatedButton.icon(
-                  onPressed: state.isCheckingOut ? null : () => _doCheckout(context, true),
+                  onPressed: (state.isCheckingOut || _paidError(state) != null) ? null : () => _doCheckout(context, true),
                   icon: const Icon(Icons.print_rounded, size: 18),
                   label: const Text('دفع وإيصال 🖨️'),
                   style: ElevatedButton.styleFrom(
@@ -460,15 +497,49 @@ class _PosCartWidgetState extends State<PosCartWidget> {
     );
   }
 
+  /// سطر حي تحت حقل الدفع: الباقي للعميل أو المتبقي عليه أو سداد كامل.
+  Widget _buildPaidStatusLine(PosState state, String currency) {
+    final net = PosMoney.round(state.cartNetTotal);
+    final parse = _paidParse;
+    final String text;
+    final Color color;
+    if (parse.error != null || _paidError(state) != null) {
+      return const SizedBox.shrink(); // رسالة الغلط ظاهرة تحت الحقل نفسه
+    } else if (parse.isEmpty) {
+      text = 'هيتسجل إن العميل دفع الصافي كله: ${PosMoney.format(net)} $currency';
+      color = Colors.grey.shade700;
+    } else if (parse.value! > net + 0.001) {
+      text = 'الباقي للعميل: ${PosMoney.format(parse.value! - net)} $currency';
+      color = Colors.green.shade700;
+    } else if (parse.value! < net - 0.001) {
+      text = 'العميل هيدفع ${PosMoney.format(parse.value!)} وباقي عليه '
+          '${PosMoney.format(net - parse.value!)} $currency — هيتسجل دين على الفاتورة ويتحصّل من الفواتير';
+      color = Colors.orange.shade800;
+    } else {
+      text = 'سداد كامل ✓';
+      color = Colors.green.shade700;
+    }
+    return Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: Align(
+        alignment: AlignmentDirectional.centerStart,
+        child: Text(
+          text,
+          style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold, color: color),
+        ),
+      ),
+    );
+  }
+
   void _doCheckout(BuildContext context, bool printReceipt) {
+    final bloc = context.read<PosBloc>();
+    // التحقق قبل أي حاجة — النص الغلط عمره ما يبقى سداد كامل.
+    if (_paidError(bloc.state) != null) return;
+    final parse = _paidParse;
+    final paid = parse.isEmpty ? PosMoney.round(bloc.state.cartNetTotal) : parse.value!;
     if (printReceipt) {
       widget.onPrintCheckout();
     }
-    final bloc = context.read<PosBloc>();
-    final entered = double.tryParse(_paidController.text.trim());
-    final paid = entered == null
-        ? bloc.state.cartNetTotal
-        : (entered < 0 ? 0.0 : entered);
     bloc.add(CheckoutOrder(
           paymentMethod: _selectedPaymentMethod,
           notes: _notesController.text.trim().isEmpty ? null : _notesController.text.trim(),
@@ -477,37 +548,55 @@ class _PosCartWidgetState extends State<PosCartWidget> {
   }
 
   void _showDiscountDialog(BuildContext context, double currentDiscount) {
-    final controller = TextEditingController(text: currentDiscount > 0 ? currentDiscount.toString() : '');
+    final bloc = context.read<PosBloc>();
+    final subtotal = PosMoney.round(bloc.state.cartSubtotal);
+    final controller = TextEditingController(
+        text: currentDiscount > 0 ? PosMoney.format(currentDiscount) : '');
+    String? error;
     showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('تحديد قيمة الخصم', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-        content: TextField(
-          controller: controller,
-          keyboardType: TextInputType.number,
-          autofocus: true,
-          decoration: const InputDecoration(
-            labelText: 'قيمة الخصم بالجنيه',
-            prefixIcon: Icon(Icons.discount_outlined),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: const Text('تحديد قيمة الخصم',
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+          content: TextField(
+            controller: controller,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            autofocus: true,
+            decoration: InputDecoration(
+              labelText: 'قيمة الخصم (فارغ = مفيش خصم)',
+              prefixIcon: const Icon(Icons.discount_outlined),
+              errorText: error,
+            ),
           ),
+          actions: [
+            TextButton(
+              onPressed: () {
+                bloc.add(const SetDiscount(0.0));
+                Navigator.pop(ctx);
+              },
+              child: const Text('إلغاء الخصم', style: TextStyle(color: Colors.red)),
+            ),
+            ElevatedButton(
+              onPressed: () {
+                final parse = PosMoney.parse(controller.text);
+                if (parse.error != null) {
+                  setDialogState(() => error = parse.error);
+                  return;
+                }
+                final value = parse.isEmpty ? 0.0 : parse.value!;
+                if (value > subtotal + 0.001) {
+                  setDialogState(() => error =
+                      'الخصم أكبر من إجمالي الفاتورة (${PosMoney.format(subtotal)})');
+                  return;
+                }
+                bloc.add(SetDiscount(value));
+                Navigator.pop(ctx);
+              },
+              child: const Text('تطبيق'),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () {
-              context.read<PosBloc>().add(const SetDiscount(0.0));
-              Navigator.pop(ctx);
-            },
-            child: const Text('إلغاء الخصم', style: TextStyle(color: Colors.red)),
-          ),
-          ElevatedButton(
-            onPressed: () {
-              final val = double.tryParse(controller.text.trim()) ?? 0.0;
-              context.read<PosBloc>().add(SetDiscount(val));
-              Navigator.pop(ctx);
-            },
-            child: const Text('تطبيق'),
-          ),
-        ],
       ),
     );
   }

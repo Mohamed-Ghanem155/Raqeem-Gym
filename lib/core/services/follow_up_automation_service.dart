@@ -211,6 +211,7 @@ class FollowUpAutomationService {
     required String memberName,
     required String subscriptionType,
     required double price,
+    String paymentMethod = 'نقدي',
   }) async {
     final now = DateTime.now();
     final todayStr = DateFormat('yyyy-MM-dd').format(now);
@@ -266,7 +267,7 @@ class FollowUpAutomationService {
         'amount': price,
         'date': todayStr,
         'createdAt': createdAt,
-        'paymentMethod': 'نقدي',
+        'paymentMethod': paymentMethod,
         'type': 'إيراد',
       });
 

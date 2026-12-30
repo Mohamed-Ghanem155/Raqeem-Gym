@@ -510,10 +510,14 @@ class _PaymentsPageState extends State<PaymentsPage> {
                   builder: (context, state) {
                     double totalIncome = 0.0;
                     double totalExpense = 0.0;
+                    // تأمينات اللوكر أمانة عندنا لأصحابها: مش إيراد ولا مصروف
+                    double totalDeposits = 0.0;
                     if (state is PaymentsLoaded) {
                       for (final p in state.payments) {
                         if (p.type == 'إيراد') {
                           totalIncome += p.amount;
+                        } else if (p.type == 'أمانة') {
+                          totalDeposits += p.amount;
                         } else {
                           totalExpense += p.amount;
                         }
@@ -541,7 +545,14 @@ class _PaymentsPageState extends State<PaymentsPage> {
                         netBalance,
                         Colors.blue,
                         Icons.account_balance_wallet_rounded,
-                        subtitle: 'الرصيد النقدي الفعلي',
+                        subtitle: 'من غير تأمينات اللوكر',
+                      ),
+                      _buildFinanceCard(
+                        'تأمينات لوكر عندنا (أمانة)',
+                        totalDeposits,
+                        Colors.amber.shade800,
+                        Icons.lock_clock_outlined,
+                        subtitle: 'فلوس أصحابها، تُرد عند الإخلاء',
                       ),
                     ];
 
@@ -556,6 +567,8 @@ class _PaymentsPageState extends State<PaymentsPage> {
                               cards[1],
                               const SizedBox(height: 12),
                               cards[2],
+                              const SizedBox(height: 12),
+                              cards[3],
                             ],
                           );
                         }
@@ -566,6 +579,8 @@ class _PaymentsPageState extends State<PaymentsPage> {
                             Expanded(child: cards[1]),
                             const SizedBox(width: 16),
                             Expanded(child: cards[2]),
+                            const SizedBox(width: 16),
+                            Expanded(child: cards[3]),
                           ],
                         );
                       },
@@ -590,7 +605,7 @@ class _PaymentsPageState extends State<PaymentsPage> {
                     );
                     final chips = Wrap(
                       spacing: 8,
-                      children: ['الكل', 'إيراد', 'مصروف'].map((tab) {
+                      children: ['الكل', 'إيراد', 'مصروف', 'أمانة'].map((tab) {
                         final isSelected = _filter == tab;
                         return ChoiceChip(
                           label: Text(tab),

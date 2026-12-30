@@ -148,8 +148,28 @@ class VoidOrderEvent extends PosEvent {
 
 class UpdateOrderEvent extends PosEvent {
   final PosOrder order;
-  const UpdateOrderEvent({required this.order});
+
+  /// الكاشير علّم صراحة إن العميل دفع فرق الزيادة دلوقتي — بس ساعتها
+  /// يتحصّل الباقي ويتسجل في الخزينة. من غيرها الفرق يفضل دين.
+  final bool collectDifference;
+
+  const UpdateOrderEvent({required this.order, this.collectDifference = false});
 
   @override
-  List<Object?> get props => [order];
+  List<Object?> get props => [order, collectDifference];
+}
+
+class CollectRemainingEvent extends PosEvent {
+  final int orderId;
+  final double amount;
+  final String paymentMethod;
+
+  const CollectRemainingEvent({
+    required this.orderId,
+    required this.amount,
+    required this.paymentMethod,
+  });
+
+  @override
+  List<Object?> get props => [orderId, amount, paymentMethod];
 }

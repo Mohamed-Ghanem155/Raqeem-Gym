@@ -16,6 +16,8 @@ class PtSubscription extends Equatable {
   final String endDate;
   final String status;
   final String? notes;
+  // طريقة دفع الباقة (للتسجيل في الخزينة بس)
+  final String paymentMethod;
 
   const PtSubscription({
     this.id,
@@ -33,6 +35,7 @@ class PtSubscription extends Equatable {
     required this.endDate,
     this.status = 'نشط',
     this.notes,
+    this.paymentMethod = 'نقدي',
   });
 
   int get remainingSessions => (totalSessions - completedSessions) > 0 ? (totalSessions - completedSessions) : 0;
@@ -55,5 +58,6 @@ class PtSubscription extends Equatable {
         endDate,
         status,
         notes,
+        paymentMethod,
       ];
 }

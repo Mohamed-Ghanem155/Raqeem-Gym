@@ -18,6 +18,11 @@ abstract class PosRepository {
   });
   Future<Either<Failure, PosOrder>> createOrder(PosOrder order);
   Future<Either<Failure, PosOrder>> updateOrder(PosOrder order);
+  Future<Either<Failure, PosOrder>> collectRemaining({
+    required int orderId,
+    required double amount,
+    required String paymentMethod,
+  });
   Future<Either<Failure, Unit>> voidOrder(int orderId, {String? reason});
   Future<Either<Failure, List<PosOrder>>> getOrders({String? date, String? query});
   Future<Either<Failure, PosMetrics>> getPosMetrics();

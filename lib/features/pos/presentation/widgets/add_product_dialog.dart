@@ -225,7 +225,10 @@ class _AddProductDialogState extends State<AddProductDialog> {
                       ),
                       validator: (val) {
                         if (val == null || val.trim().isEmpty) return 'مطلوب';
-                        if (double.tryParse(val) == null) return 'رقم غير صحيح';
+                        final cost = double.tryParse(val.trim());
+                        if (cost == null || !cost.isFinite || cost < 0) {
+                          return 'أدخل تكلفة صحيحة صفراً أو أكثر';
+                        }
                         return null;
                       },
                     ),
@@ -242,7 +245,10 @@ class _AddProductDialogState extends State<AddProductDialog> {
                       ),
                       validator: (val) {
                         if (val == null || val.trim().isEmpty) return 'مطلوب';
-                        if (double.tryParse(val) == null) return 'رقم غير صحيح';
+                        final selling = double.tryParse(val.trim());
+                        if (selling == null || !selling.isFinite || selling < 0) {
+                          return 'أدخل سعر بيع صحيحاً صفراً أو أكثر';
+                        }
                         return null;
                       },
                     ),
@@ -264,7 +270,10 @@ class _AddProductDialogState extends State<AddProductDialog> {
                       ),
                       validator: (val) {
                         if (val == null || val.trim().isEmpty) return 'مطلوب';
-                        if (int.tryParse(val) == null) return 'رقم غير صحيح';
+                        final stock = int.tryParse(val.trim());
+                        if (stock == null || stock < 0) {
+                          return 'أدخل كمية صحيحة صفراً أو أكثر';
+                        }
                         return null;
                       },
                     ),

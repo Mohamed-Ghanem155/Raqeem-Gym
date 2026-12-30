@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'package:gym/core/widgets/custom_card_widget.dart';
 import 'package:gym/core/services/gym_erp_service.dart';
+import 'package:gym/core/services/permission_service.dart';
 import 'package:gym/injection_container.dart';
 import 'package:gym/core/utils/platform_utils.dart';
 
@@ -28,17 +29,27 @@ class _PermissionsTabState extends State<PermissionsTab> {
   };
   static const permissionLabels = <String, String>{
     'members': 'إدارة الأعضاء',
+    'pt': 'التدريب الشخصي (PT)',
     'payments': 'المدفوعات',
     'pos': 'نقطة البيع',
+    'classes': 'الحصص الجماعية',
+    'lockers': 'اللوكرز والمفاتيح',
     'reports': 'التقارير',
+    'crm': 'الأتمتة والـ CRM',
+    'branches': 'الفروع والصالات',
     'settings': 'الإعدادات',
     'erp': 'الإدارة المالية والتشغيلية',
   };
   static const permissionIcons = <String, IconData>{
     'members': Icons.people_rounded,
+    'pt': Icons.fitness_center_rounded,
     'payments': Icons.payments_rounded,
     'pos': Icons.point_of_sale_rounded,
+    'classes': Icons.groups_rounded,
+    'lockers': Icons.lock_rounded,
     'reports': Icons.bar_chart_rounded,
+    'crm': Icons.smart_toy_rounded,
+    'branches': Icons.business_rounded,
     'settings': Icons.settings_rounded,
     'erp': Icons.account_balance_wallet_rounded,
   };
@@ -135,7 +146,10 @@ class _PermissionsTabState extends State<PermissionsTab> {
                 separatorBuilder: (_, __) => const SizedBox(height: 8),
                 itemBuilder: (context, index) {
                   final key = permissionLabels.keys.elementAt(index);
-                  final allowed = _permissions[key] ?? false;
+                  // غياب صف صريح يعني الافتراضي للدور، لا يعني الإلغاء.
+                  final allowed = _permissions[key] ??
+                      (PermissionService.defaults[_role]?.contains(key) ??
+                          false);
                   return Container(
                     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
                     decoration: BoxDecoration(

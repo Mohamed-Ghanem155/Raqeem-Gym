@@ -4,6 +4,7 @@ import 'package:sqflite/sqflite.dart';
 import '../../domain/entities/trainer.dart';
 import '../../domain/entities/pt_subscription.dart';
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/widgets/payment_method_field.dart';
 import '../../../../core/services/gym_profile_service.dart';
 import '../../../../injection_container.dart';
 import 'package:gym/core/utils/platform_utils.dart';
@@ -33,6 +34,7 @@ class _AddPtSubscriptionDialogState extends State<AddPtSubscriptionDialog> {
   int? _selectedTrainerId;
 
   String _packageType = '12 حصة';
+  String _paymentMethod = 'نقدي';
   late TextEditingController _sessionsController;
   late TextEditingController _priceController;
   late TextEditingController _notesController;
@@ -170,6 +172,7 @@ class _AddPtSubscriptionDialogState extends State<AddPtSubscriptionDialog> {
         endDate: DateFormat('yyyy-MM-dd').format(_endDate),
         status: 'نشط',
         notes: _notesController.text.trim().isEmpty ? null : _notesController.text.trim(),
+        paymentMethod: _paymentMethod,
       );
 
       widget.onAdd(sub);
@@ -327,7 +330,12 @@ class _AddPtSubscriptionDialogState extends State<AddPtSubscriptionDialog> {
                                 TextFormField(
                                   controller: _sessionsController,
                                   keyboardType: TextInputType.number,
-                                  validator: (v) => (v == null || int.tryParse(v) == null) ? 'أدخل عدداً صحيحاً' : null,
+                                  validator: (v) {
+                                    final sessions = int.tryParse(v?.trim() ?? '');
+                                    return (sessions == null || sessions <= 0)
+                                        ? 'أدخل عدد حصص أكبر من صفر'
+                                        : null;
+                                  },
                                   decoration: const InputDecoration(
                                     suffixText: 'حصة',
                                     isDense: true,
@@ -347,7 +355,12 @@ class _AddPtSubscriptionDialogState extends State<AddPtSubscriptionDialog> {
                                 TextFormField(
                                   controller: _priceController,
                                   keyboardType: TextInputType.number,
-                                  validator: (v) => (v == null || double.tryParse(v) == null) ? 'أدخل السعر' : null,
+                                  validator: (v) {
+                                    final price = double.tryParse(v?.trim() ?? '');
+                                    return (price == null || !price.isFinite || price < 0)
+                                        ? 'أدخل سعراً صحيحاً صفراً أو أكثر'
+                                        : null;
+                                  },
                                   decoration: InputDecoration(
                                     suffixText: sl<GymProfileService>().profile.currency,
                                     isDense: true,
@@ -358,6 +371,11 @@ class _AddPtSubscriptionDialogState extends State<AddPtSubscriptionDialog> {
                             ),
                           ),
                         ],
+                      ),
+                      const SizedBox(height: 14),
+                      PaymentMethodField(
+                        value: _paymentMethod,
+                        onChanged: (v) => setState(() => _paymentMethod = v),
                       ),
                       const SizedBox(height: 14),
 

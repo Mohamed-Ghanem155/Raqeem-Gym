@@ -7,6 +7,7 @@ import '../bloc/pos_state.dart';
 import 'pos_receipt_dialog.dart';
 import 'edit_pos_order_dialog.dart';
 import '../../domain/entities/pos_order.dart';
+import '../../domain/pos_money.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/services/gym_profile_service.dart';
 import '../../../../injection_container.dart';
@@ -39,10 +40,102 @@ class _PosInvoicesWidgetState extends State<PosInvoicesWidget> {
   }
 
   Future<void> _editOrder(BuildContext context, PosOrder order) async {
-    final updated = await EditPosOrderDialog.show(context, order);
-    if (updated == null || !context.mounted) return;
+    final result = await EditPosOrderDialog.show(context, order);
+    if (result == null || !context.mounted) return;
 
-    context.read<PosBloc>().add(UpdateOrderEvent(order: updated));
+    context.read<PosBloc>().add(UpdateOrderEvent(
+          order: result.order,
+          collectDifference: result.collectDifference,
+        ));
+  }
+
+  /// تحصيل باقي فاتورة: الكاشير بيكتب اللي قبضه فعلًا وطريقته.
+  Future<void> _collectRemaining(BuildContext context, PosOrder order, String currency) async {
+    final bloc = context.read<PosBloc>();
+    final controller =
+        TextEditingController(text: PosMoney.format(order.remainingAmount));
+    var method = 'نقدي';
+    String? error;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          title: Text('تحصيل باقي فاتورة ${order.orderNumber}',
+              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'الباقي على ${order.customerName}: ${PosMoney.format(order.remainingAmount)} $currency',
+                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: controller,
+                keyboardType:
+                    const TextInputType.numberWithOptions(decimal: true),
+                autofocus: true,
+                decoration: InputDecoration(
+                  labelText: 'قبضت كام دلوقتي؟',
+                  suffixText: currency,
+                  border: const OutlineInputBorder(),
+                  errorText: error,
+                ),
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  for (final m in ['نقدي', 'محفظة'])
+                    Padding(
+                      padding: const EdgeInsetsDirectional.only(end: 8),
+                      child: ChoiceChip(
+                        label: Text(m),
+                        selected: method == m,
+                        onSelected: (_) => setDialogState(() => method = m),
+                      ),
+                    ),
+                ],
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('إلغاء')),
+            ElevatedButton(
+              onPressed: () {
+                final parse = PosMoney.parse(controller.text);
+                if (parse.error != null) {
+                  setDialogState(() => error = parse.error);
+                  return;
+                }
+                if (parse.isEmpty || parse.value! <= 0) {
+                  setDialogState(
+                      () => error = 'اكتب مبلغ التحصيل رقم أكبر من صفر');
+                  return;
+                }
+                if (parse.value! > order.remainingAmount + 0.001) {
+                  setDialogState(() => error =
+                      'المبلغ أكبر من الباقي على الفاتورة (${PosMoney.format(order.remainingAmount)})');
+                  return;
+                }
+                Navigator.pop(ctx, true);
+              },
+              child: const Text('تأكيد التحصيل'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (confirmed != true) return;
+    final amount = PosMoney.parse(controller.text).value!;
+    bloc.add(CollectRemainingEvent(
+      orderId: order.id!,
+      amount: amount,
+      paymentMethod: method,
+    ));
   }
 
   Future<void> _confirmVoidOrder(BuildContext context, PosOrder order) async {
@@ -63,7 +156,7 @@ class _PosInvoicesWidgetState extends State<PosInvoicesWidget> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              'سيتم إلغاء الفاتورة ${order.orderNumber} وإرجاع كل الأصناف للمخزون،\nوتقييد مرتجع بقيمة ${order.paidAmount.toStringAsFixed(1)} في الخزينة.',
+              'سيتم إلغاء الفاتورة ${order.orderNumber} وإرجاع كل الأصناف للمخزون،\nوتقييد مرتجع بقيمة ${PosMoney.format(order.paidAmount)} في الخزينة.',
               style: const TextStyle(fontSize: 13),
             ),
             const SizedBox(height: 14),
@@ -108,28 +201,28 @@ class _PosInvoicesWidgetState extends State<PosInvoicesWidget> {
               children: [
                 _buildMetricCard(
                   'إجمالي مبيعات البوفيه',
-                  '${metrics.totalSalesRevenue.toStringAsFixed(1)} $currency',
+                  '${PosMoney.format(metrics.totalSalesRevenue)} $currency',
                   Icons.point_of_sale_rounded,
                   AppTheme.primaryColor,
                 ),
                 const SizedBox(width: 14),
                 _buildMetricCard(
                   'تكلفة البضاعة المباعة',
-                  '${metrics.totalSalesCost.toStringAsFixed(1)} $currency',
+                  '${PosMoney.format(metrics.totalSalesCost)} $currency',
                   Icons.shopping_bag_outlined,
                   Colors.orange.shade700,
                 ),
                 const SizedBox(width: 14),
                 _buildMetricCard(
                   'صافي أرباح البوفيه 💰',
-                  '${metrics.totalNetProfit.toStringAsFixed(1)} $currency',
+                  '${PosMoney.format(metrics.totalNetProfit)} $currency',
                   Icons.trending_up_rounded,
                   Colors.green.shade700,
                 ),
                 const SizedBox(width: 14),
                 _buildMetricCard(
                   'مبيعات اليوم فقط',
-                  '${metrics.todaySales.toStringAsFixed(1)} $currency (${metrics.todayOrdersCount} طلب)',
+                  '${PosMoney.format(metrics.todaySales)} $currency (${metrics.todayOrdersCount} طلب)',
                   Icons.today_rounded,
                   Colors.teal.shade700,
                 ),
@@ -273,7 +366,7 @@ class _PosInvoicesWidgetState extends State<PosInvoicesWidget> {
                               DataColumn(label: Text('الأصناف', style: TextStyle(fontWeight: FontWeight.bold))),
                               DataColumn(label: Text('المجموع', style: TextStyle(fontWeight: FontWeight.bold))),
                               DataColumn(label: Text('الخصم', style: TextStyle(fontWeight: FontWeight.bold))),
-                              DataColumn(label: Text('الصافي المدفوع', style: TextStyle(fontWeight: FontWeight.bold))),
+                              DataColumn(label: Text('المدفوع / الباقي', style: TextStyle(fontWeight: FontWeight.bold))),
                               DataColumn(label: Text('صافي الربح', style: TextStyle(fontWeight: FontWeight.bold))),
                               DataColumn(label: Text('طريقة الدفع', style: TextStyle(fontWeight: FontWeight.bold))),
                               DataColumn(label: Text('الإجراءات', style: TextStyle(fontWeight: FontWeight.bold))),
@@ -338,20 +431,39 @@ class _PosInvoicesWidgetState extends State<PosInvoicesWidget> {
                                       ),
                                     ),
                                   ),
-                                  DataCell(Text('${order.totalAmount.toStringAsFixed(1)} $currency')),
+                                  DataCell(Text('${PosMoney.format(order.totalAmount)} $currency')),
                                   DataCell(Text(
-                                    order.discount > 0 ? '- ${order.discount.toStringAsFixed(1)} $currency' : '-',
+                                    order.discount > 0 ? '- ${PosMoney.format(order.discount)} $currency' : '-',
                                     style: TextStyle(color: order.discount > 0 ? Colors.red.shade700 : AppTheme.textLightColor),
                                   )),
                                   DataCell(
-                                    Text(
-                                      '${order.paidAmount.toStringAsFixed(1)} $currency',
-                                      style: TextStyle(fontWeight: FontWeight.w900, color: Colors.green.shade700),
+                                    Column(
+                                      mainAxisAlignment: MainAxisAlignment.center,
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          '${PosMoney.format(order.paidAmount)} $currency',
+                                          style: TextStyle(fontWeight: FontWeight.w900, color: Colors.green.shade700),
+                                        ),
+                                        if (!isVoided && order.remainingAmount > 0.001)
+                                          Container(
+                                            margin: const EdgeInsets.only(top: 2),
+                                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                                            decoration: BoxDecoration(
+                                              color: Colors.orange.shade100,
+                                              borderRadius: BorderRadius.circular(6),
+                                            ),
+                                            child: Text(
+                                              'باقي عليه ${PosMoney.format(order.remainingAmount)}',
+                                              style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.orange.shade900),
+                                            ),
+                                          ),
+                                      ],
                                     ),
                                   ),
                                   DataCell(
                                     Text(
-                                      '+ ${order.netProfit.toStringAsFixed(1)} $currency',
+                                      '+ ${PosMoney.format(order.netProfit)} $currency',
                                       style: TextStyle(fontWeight: FontWeight.bold, color: Colors.teal.shade700),
                                     ),
                                   ),
@@ -396,6 +508,16 @@ class _PosInvoicesWidgetState extends State<PosInvoicesWidget> {
                                             onPressed: isVoided ? null : () => _editOrder(context, order),
                                           ),
                                         ),
+                                        if (!isVoided && order.remainingAmount > 0.001)
+                                          Semantics(
+                                            label: 'تحصيل الباقي',
+                                            button: true,
+                                            child: IconButton(
+                                              icon: Icon(Icons.payments_rounded, size: 20, color: Colors.orange.shade800),
+                                              tooltip: 'تحصيل الباقي (${PosMoney.format(order.remainingAmount)} $currency)',
+                                              onPressed: () => _collectRemaining(context, order, currency),
+                                            ),
+                                          ),
                                         Semantics(
                                           label: isVoided ? 'الفاتورة ملغاة مسبقاً' : 'إلغاء الفاتورة (مرتجع)',
                                           button: true,

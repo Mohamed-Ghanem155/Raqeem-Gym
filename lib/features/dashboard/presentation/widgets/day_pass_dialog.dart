@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:gym/core/theme/app_theme.dart';
 import '../../../../injection_container.dart';
 import '../../../../core/services/day_pass_service.dart';
+import '../../../../core/widgets/payment_method_field.dart';
 import '../../../../core/services/gym_profile_service.dart';
 import 'package:gym/core/utils/platform_utils.dart';
 
@@ -24,6 +25,7 @@ class _DayPassDialogState extends State<DayPassDialog> {
 
   final List<double> _presetPrices = [50, 70, 100, 150];
   double _selectedPrice = 50;
+  String _paymentMethod = 'نقدي';
   bool _isLoading = false;
 
   @override
@@ -44,9 +46,10 @@ class _DayPassDialogState extends State<DayPassDialog> {
   }
 
   Future<void> _submit() async {
+    if (!_formKey.currentState!.validate()) return;
     final name = _nameController.text.trim();
     final visitorName = name.isEmpty ? 'زائر حر' : name;
-    final price = double.tryParse(_priceController.text.trim()) ?? _selectedPrice;
+    final price = double.parse(_priceController.text.trim());
 
     setState(() => _isLoading = true);
 
@@ -58,6 +61,7 @@ class _DayPassDialogState extends State<DayPassDialog> {
         price: price,
         locker: _lockerController.text.trim(),
         notes: _notesController.text.trim(),
+        paymentMethod: _paymentMethod,
       );
 
       widget.onPassIssued?.call();
@@ -351,7 +355,7 @@ class _DayPassDialogState extends State<DayPassDialog> {
                     const SizedBox(width: 10),
                     SizedBox(
                       width: 120,
-                      child: TextField(
+                      child: TextFormField(
                         controller: _priceController,
                         keyboardType: TextInputType.number,
                         decoration: InputDecoration(
@@ -360,9 +364,15 @@ class _DayPassDialogState extends State<DayPassDialog> {
                           contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                           border: const OutlineInputBorder(),
                         ),
+                        validator: (val) {
+                          final price = double.tryParse(val?.trim() ?? '');
+                          return (price == null || !price.isFinite || price <= 0)
+                              ? 'أدخل سعراً أكبر من صفر'
+                              : null;
+                        },
                         onChanged: (val) {
                           final parsed = double.tryParse(val.trim());
-                          if (parsed != null) {
+                          if (parsed != null && parsed.isFinite && parsed > 0) {
                             setState(() => _selectedPrice = parsed);
                           }
                         },
@@ -415,6 +425,11 @@ class _DayPassDialogState extends State<DayPassDialog> {
                       ),
                     ),
                   ],
+                ),
+                const SizedBox(height: 16),
+                PaymentMethodField(
+                  value: _paymentMethod,
+                  onChanged: (v) => setState(() => _paymentMethod = v),
                 ),
                 const SizedBox(height: 20),
 
