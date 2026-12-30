@@ -353,14 +353,15 @@ class _PtPageState extends State<PtPage> with SingleTickerProviderStateMixin {
   Widget _buildEmptyState({required bool hasActiveFilter}) {
     return CustomCardWidget(
       child: Padding(
-        padding: const EdgeInsets.all(40),
+        padding: const EdgeInsets.all(24),
         child: Center(
-          child: Column(
+          child: SingleChildScrollView(
+            child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               Icon(
                 hasActiveFilter ? Icons.search_off_rounded : Icons.fitness_center_rounded,
-                size: 64,
+                size: 48,
                 color: Colors.black12,
               ),
               const SizedBox(height: 12),
@@ -376,6 +377,7 @@ class _PtPageState extends State<PtPage> with SingleTickerProviderStateMixin {
                 ),
               ],
             ],
+            ),
           ),
         ),
       ),

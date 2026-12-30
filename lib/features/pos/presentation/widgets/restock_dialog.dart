@@ -199,7 +199,9 @@ class _RestockDialogState extends State<RestockDialog> {
                     color: _deductFromTreasury ? Colors.green.shade200 : Colors.grey.shade300,
                   ),
                 ),
-                child: CheckboxListTile(
+                child: Material(
+                  color: Colors.transparent,
+                  child: CheckboxListTile(
                   title: const Text(
                     'خصم تكلفة الشراء من الخزينة العامة تلقائياً 💰',
                     style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
@@ -214,6 +216,7 @@ class _RestockDialogState extends State<RestockDialog> {
                   onChanged: (val) {
                     setState(() => _deductFromTreasury = val ?? true);
                   },
+                  ),
                 ),
               ),
 
