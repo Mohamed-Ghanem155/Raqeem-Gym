@@ -77,7 +77,7 @@ class _RestockDialogState extends State<RestockDialog> {
     if (_selectedProduct != null) {
       final qty = int.tryParse(_qtyController.text.trim()) ?? 0;
       final total = qty * _selectedProduct!.costPrice;
-      _costController.text = total.toStringAsFixed(1);
+      _costController.text = total.toStringAsFixed(2);
     }
   }
 

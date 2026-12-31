@@ -394,15 +394,12 @@ class _PosPageState extends State<PosPage> with SingleTickerProviderStateMixin {
         ),
         const SizedBox(height: 12),
 
-        // Category Filter Chips
-        SizedBox(
-          height: 38,
-          child: ListView.separated(
-            scrollDirection: Axis.horizontal,
-            itemCount: _categories.length,
-            separatorBuilder: (_, __) => const SizedBox(width: 8),
-            itemBuilder: (context, index) {
-              final cat = _categories[index];
+        // Category Filter Chips — Wrap حتى تظهر كل التصنيفات (ومنها «أخرى»)
+        // عند العرض الضيق بدل ما تتقص آخر شريحة بره الشاشة.
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: _categories.map((cat) {
               final isSelected = state.selectedCategory == cat;
 
               return FilterChip(
@@ -428,8 +425,7 @@ class _PosPageState extends State<PosPage> with SingleTickerProviderStateMixin {
                   context.read<PosBloc>().add(FilterByCategory(cat));
                 },
               );
-            },
-          ),
+          }).toList(),
         ),
         const SizedBox(height: 12),
 

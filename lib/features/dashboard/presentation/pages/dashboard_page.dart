@@ -14,6 +14,7 @@ import '../widgets/day_pass_dialog.dart';
 import '../widgets/morning_brief_dialog.dart';
 import '../widgets/mobile_dashboard_header.dart';
 import '../../../bi/presentation/widgets/smart_campaigns_dialog.dart';
+import '../../../../core/services/dialog_bus.dart';
 import '../../../../core/services/licensing_service.dart';
 import '../../../../core/widgets/animated_entrance.dart';
 import '../../../license/presentation/widgets/premium_upsell_dialog.dart';
@@ -87,13 +88,25 @@ class _DashboardPageState extends State<DashboardPage> {
 
                     final quickActions = Builder(
                       builder: (context) => QuickActionsWidget(
-                        onNewMember: () => widget.onNavigate?.call(1),
+                        onNewMember: () async {
+                          // انتقل للأعضاء ثم اطلب فتح ديالوج الإضافة فعلًا.
+                          final result = widget.onNavigate?.call(1);
+                          if (result is Future) {
+                            final opened = await result;
+                            if (opened == false) return;
+                          }
+                          DialogBus().requestAddMember();
+                        },
                         onRegisterAttendance: () => widget.onNavigate?.call(2),
                         onMorningBrief: () {
-                          MorningBriefDialog.show(context, onNavigate: widget.onNavigate);
+                          MorningBriefDialog.show(
+                            context,
+                            onNavigate: widget.onNavigate,
+                          );
                         },
                         onCampaigns: () {
-                          final isPremium = sl<LicensingService>().current.isPremium;
+                          final isPremium =
+                              sl<LicensingService>().current.isPremium;
                           if (!isPremium) {
                             PremiumUpsellDialog.show(context, featureIndex: 11);
                             return;
@@ -105,7 +118,9 @@ class _DashboardPageState extends State<DashboardPage> {
                             context: context,
                             builder: (_) => DayPassDialog(
                               onPassIssued: () {
-                                context.read<DashboardBloc>().add(LoadDashboardStatsEvent());
+                                context.read<DashboardBloc>().add(
+                                  LoadDashboardStatsEvent(),
+                                );
                               },
                             ),
                           );

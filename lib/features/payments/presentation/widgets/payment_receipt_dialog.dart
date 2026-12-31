@@ -35,7 +35,8 @@ class _PaymentReceiptDialogState extends State<PaymentReceiptDialog> {
   String? _resolvedMemberName;
   String? _resolvedMemberPhone;
   String? _resolvedMemberCode;
-  String _paymentMethod = 'نقدي';
+  // تبدأ بطريقة الدفع الحقيقية القادمة مع الدفعة، وتُحدَّث من القاعدة.
+  late String _paymentMethod;
   bool _isLoading = true;
   bool _isPrinting = false;
 
@@ -45,6 +46,9 @@ class _PaymentReceiptDialogState extends State<PaymentReceiptDialog> {
     _resolvedMemberName = widget.memberName;
     _resolvedMemberPhone = widget.memberPhone;
     _resolvedMemberCode = widget.memberCode;
+    _paymentMethod = widget.payment.paymentMethod.trim().isNotEmpty
+        ? widget.payment.paymentMethod.trim()
+        : 'غير مسجلة';
     _loadMemberDetails();
     _loadPaymentMethod();
   }
@@ -90,7 +94,8 @@ class _PaymentReceiptDialogState extends State<PaymentReceiptDialog> {
           setState(() {
             _resolvedMemberName ??= m['name'] as String?;
             _resolvedMemberPhone ??= m['phone'] as String?;
-            _resolvedMemberCode ??= (m['code'] as String?) ?? m['id']?.toString();
+            _resolvedMemberCode ??=
+                (m['code'] as String?) ?? m['id']?.toString();
             _isLoading = false;
           });
           return;
@@ -114,7 +119,8 @@ class _PaymentReceiptDialogState extends State<PaymentReceiptDialog> {
   /// أسطر حرارية 80mm خالية من الإيموجي (لا توجد لها حروف في خطوط الطباعة).
   List<String> _buildPrintLines() {
     final profile = sl<GymProfileService>().current;
-    final receiptNum = 'REC-${(widget.payment.id ?? 1000).toString().padLeft(5, '0')}';
+    final receiptNum =
+        'REC-${(widget.payment.id ?? 1000).toString().padLeft(5, '0')}';
     final date = AppFormat.date(widget.payment.date);
     final isRefund = widget.payment.amount < 0;
     final lines = <String>[
@@ -151,20 +157,32 @@ class _PaymentReceiptDialogState extends State<PaymentReceiptDialog> {
   Future<void> _printReceipt() async {
     if (_isPrinting) return;
     setState(() => _isPrinting = true);
-    final receiptNum = 'REC-${(widget.payment.id ?? 1000).toString().padLeft(5, '0')}';
+    final receiptNum =
+        'REC-${(widget.payment.id ?? 1000).toString().padLeft(5, '0')}';
     var ok = false;
     late final String message;
     try {
-      ok = await sl<ThermalPrinterService>().printReceipt(
+      final printerService = sl<ThermalPrinterService>();
+      final network = await printerService.networkPrinter();
+      final available = network.isEmpty
+          ? await printerService.availablePrinters()
+          : const [];
+      if (network.isEmpty && available.isEmpty) {
+        throw const NoPrinterConnectedException();
+      }
+      ok = await printerService.printReceipt(
         jobName: 'إيصال $receiptNum',
         lines: _buildPrintLines(),
         fontSize: 9,
       );
-      message = ok ? 'تمت الطباعة على طابعة الإيصالات المكتشفة 🖨️' : 'تعذرت الطباعة';
+      message = ok
+          ? 'تمت الطباعة على طابعة الإيصالات المكتشفة 🖨️'
+          : 'لم تتم الطباعة — تأكد أن الطابعة متصلة ومختارة من الإعدادات';
     } on NoPrinterConnectedException catch (_) {
-      message = 'لا توجد طابعة متصلة — ثبّت درايفر الطابعة ثم أعد الكشف من الإعدادات';
-    } catch (e) {
-      message = 'تعذرت الطباعة: $e';
+      message =
+          'لا توجد طابعة متصلة أو مختارة — وصّل الطابعة واخترها من الإعدادات ثم حاول مرة أخرى';
+    } catch (_) {
+      message = 'لم تتم الطباعة — تأكد أن الطابعة متصلة ومختارة من الإعدادات';
     }
     if (!mounted) return;
     setState(() => _isPrinting = false);
@@ -178,7 +196,8 @@ class _PaymentReceiptDialogState extends State<PaymentReceiptDialog> {
 
   String _generateReceiptText() {
     final profile = sl<GymProfileService>().current;
-    final receiptNum = 'REC-${(widget.payment.id ?? 1000).toString().padLeft(5, '0')}';
+    final receiptNum =
+        'REC-${(widget.payment.id ?? 1000).toString().padLeft(5, '0')}';
     final date = AppFormat.date(widget.payment.date);
     final buffer = StringBuffer();
     buffer.writeln('🧾 *إيصال سداد رقمي - ${profile.gymName}*');
@@ -195,11 +214,15 @@ class _PaymentReceiptDialogState extends State<PaymentReceiptDialog> {
     buffer.writeln('📝 البيان: ${widget.payment.description}');
     final isRefund = widget.payment.amount < 0;
     if (isRefund) {
-      buffer.writeln('↩️ قيمة المرتجع (مخصومة): ${AppFormat.money(widget.payment.amount.abs(), profile.currency)}');
+      buffer.writeln(
+        '↩️ قيمة المرتجع (مخصومة): ${AppFormat.money(widget.payment.amount.abs(), profile.currency)}',
+      );
       buffer.writeln('🏷️ نوع العملية: مرتجع / استرداد');
       buffer.writeln('✅ حالة السداد: تم استرداد المبلغ للعميل');
     } else {
-      buffer.writeln('💰 المبلغ المدفوع: ${AppFormat.money(widget.payment.amount, profile.currency)}');
+      buffer.writeln(
+        '💰 المبلغ المدفوع: ${AppFormat.money(widget.payment.amount, profile.currency)}',
+      );
       buffer.writeln('🏷️ نوع العملية: ${widget.payment.type}');
       buffer.writeln('✅ حالة السداد: مدفوع بالكامل ومُعتمد');
     }
@@ -231,7 +254,8 @@ class _PaymentReceiptDialogState extends State<PaymentReceiptDialog> {
       currency: profile.currency,
     );
 
-    final receiptNum = 'REC-${(widget.payment.id ?? 1000).toString().padLeft(5, '0')}';
+    final receiptNum =
+        'REC-${(widget.payment.id ?? 1000).toString().padLeft(5, '0')}';
     final date = AppFormat.date(widget.payment.date);
     final isRefund = widget.payment.amount < 0;
 
@@ -254,14 +278,16 @@ class _PaymentReceiptDialogState extends State<PaymentReceiptDialog> {
             ? (isRefund ? 'رد أمانة' : 'أمانة (تأمين يُرد)')
             : (isRefund ? 'مرتجع / استرداد' : widget.payment.type),
       ),
-      getPngBytes: () => MediaShareService.instance.captureWidgetToPng(_receiptKey),
+      getPngBytes: () =>
+          MediaShareService.instance.captureWidgetToPng(_receiptKey),
       whatsAppTextMessage: _generateReceiptText(),
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    final receiptNum = 'REC-${(widget.payment.id ?? 1000).toString().padLeft(5, '0')}';
+    final receiptNum =
+        'REC-${(widget.payment.id ?? 1000).toString().padLeft(5, '0')}';
     final date = AppFormat.date(widget.payment.date);
     final isDeposit = widget.payment.type == 'أمانة';
     final isRefund = widget.payment.amount < 0 && !isDeposit;
@@ -290,15 +316,24 @@ class _PaymentReceiptDialogState extends State<PaymentReceiptDialog> {
                             Container(
                               padding: const EdgeInsets.all(8),
                               decoration: BoxDecoration(
-                                color: AppTheme.accentColor.withValues(alpha: 0.1),
+                                color: AppTheme.accentColor.withValues(
+                                  alpha: 0.1,
+                                ),
                                 borderRadius: BorderRadius.circular(10),
                               ),
-                              child: const Icon(Icons.receipt_long_rounded, color: AppTheme.accentColor, size: 24),
+                              child: const Icon(
+                                Icons.receipt_long_rounded,
+                                color: AppTheme.accentColor,
+                                size: 24,
+                              ),
                             ),
                             const SizedBox(width: 10),
                             const Text(
                               'إيصال سداد رقمي',
-                              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                              style: TextStyle(
+                                fontSize: 18,
+                                fontWeight: FontWeight.bold,
+                              ),
                             ),
                           ],
                         ),
@@ -329,214 +364,305 @@ class _PaymentReceiptDialogState extends State<PaymentReceiptDialog> {
                         ),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          // Top Gym Logo & Branding
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    sl<GymProfileService>().current.gymName,
-                                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18, color: AppTheme.accentColor),
-                                  ),
-                                  Text(
-                                    sl<GymProfileService>().current.slogan,
-                                    style: TextStyle(fontSize: 11, color: Colors.grey[600]),
-                                  ),
-                                ],
-                              ),
-                              Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                                decoration: BoxDecoration(
-                                  color: Colors.grey.withValues(alpha: 0.1),
-                                  borderRadius: BorderRadius.circular(8),
-                                ),
-                                child: Text(
-                                  receiptNum,
-                                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, letterSpacing: 0.5),
-                                ),
-                              ),
-                            ],
-                          ),
-                          const Divider(height: 24, thickness: 1),
-
-                          // Metadata row
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Text('التاريخ: $date', style: const TextStyle(fontSize: 12, color: AppTheme.textLightColor)),
-                              Text('طريقة الدفع: $_paymentMethod', style: TextStyle(fontSize: 12, color: Colors.grey[700])),
-                            ],
-                          ),
-                          const SizedBox(height: 12),
-
-                          // Customer card
-                          Container(
-                            padding: const EdgeInsets.all(12),
-                            decoration: BoxDecoration(
-                              color: Colors.grey.withValues(alpha: 0.06),
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: Column(
+                          children: [
+                            // Top Gym Logo & Branding
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
-                                _buildReceiptRow('المشترك / العميل:', _resolvedMemberName ?? 'غير محدد', isBold: true),
-                                if (_resolvedMemberCode != null) ...[
-                                  const SizedBox(height: 4),
-                                  _buildReceiptRow('كود العضو:', _resolvedMemberCode!),
-                                ],
-                                if (_resolvedMemberPhone != null && _resolvedMemberPhone!.isNotEmpty) ...[
-                                  const SizedBox(height: 4),
-                                  _buildReceiptRow('رقم الهاتف:', _resolvedMemberPhone!),
-                                ],
-                              ],
-                            ),
-                          ),
-                          const SizedBox(height: 16),
-
-                          // Payment Detail Line
-                          const Text('تفاصيل المعاملة', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-                          const SizedBox(height: 8),
-                          Container(
-                            padding: const EdgeInsets.all(12),
-                            decoration: BoxDecoration(
-                              border: Border.all(color: Colors.grey.shade200),
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: Column(
-                              children: [
-                                Row(
-                                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                  children: [
-                                    Expanded(
-                                      child: Text(
-                                        widget.payment.description,
-                                        style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
-                                      ),
-                                    ),
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                                      decoration: BoxDecoration(
-                                        color: badgeColor.withValues(alpha: 0.1),
-                                        borderRadius: BorderRadius.circular(6),
-                                      ),
-                                      child: Text(
-                                        isDeposit
-                                            ? (widget.payment.amount < 0 ? 'رد أمانة' : 'أمانة')
-                                            : (isRefund ? 'مرتجع' : widget.payment.type),
-                                        style: TextStyle(
-                                          color: badgeColor,
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.bold,
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                const Divider(height: 16),
-                                Row(
-                                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
                                     Text(
-                                      isRefund ? 'قيمة المرتجع (مخصومة):' : 'المبلغ المدفوع بالكامل:',
-                                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
-                                    ),
-                                    Text(
-                                      AppFormat.money(
-                                        widget.payment.amount.abs(),
-                                        sl<GymProfileService>().profile.currency,
-                                      ),
-                                      style: TextStyle(
+                                      sl<GymProfileService>().current.gymName,
+                                      style: const TextStyle(
                                         fontWeight: FontWeight.bold,
                                         fontSize: 18,
-                                        color: badgeColor,
+                                        color: AppTheme.accentColor,
+                                      ),
+                                    ),
+                                    Text(
+                                      sl<GymProfileService>().current.slogan,
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        color: Colors.grey[600],
                                       ),
                                     ),
                                   ],
                                 ),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 4,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: Colors.grey.withValues(alpha: 0.1),
+                                    borderRadius: BorderRadius.circular(8),
+                                  ),
+                                  child: Text(
+                                    receiptNum,
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 13,
+                                      letterSpacing: 0.5,
+                                    ),
+                                  ),
+                                ),
                               ],
                             ),
-                          ),
-                          const SizedBox(height: 16),
+                            const Divider(height: 24, thickness: 1),
 
-                          // Paid Badge / Stamp
-                          Center(
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-                              decoration: BoxDecoration(
-                                color: (isRefund ? Colors.orange : Colors.green).withValues(alpha: 0.1),
-                                border: Border.all(color: (isRefund ? Colors.orange : Colors.green).withValues(alpha: 0.3)),
-                                borderRadius: BorderRadius.circular(20),
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(
-                                    isRefund ? Icons.undo_rounded : Icons.verified_rounded,
-                                    size: 16,
-                                    color: isRefund ? Colors.orange : Colors.green,
+                            // Metadata row
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Text(
+                                  'التاريخ: $date',
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    color: AppTheme.textLightColor,
                                   ),
-                                  const SizedBox(width: 6),
-                                  Text(
-                                    isRefund ? 'تم استرداد المبلغ للعميل' : 'مدفوع ومُعتمد بالنظام',
-                                    style: TextStyle(
-                                      color: isRefund ? Colors.orange.shade800 : Colors.green,
-                                      fontWeight: FontWeight.bold,
-                                      fontSize: 12,
+                                ),
+                                Text(
+                                  'طريقة الدفع: $_paymentMethod',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: Colors.grey[700],
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 12),
+
+                            // Customer card
+                            Container(
+                              padding: const EdgeInsets.all(12),
+                              decoration: BoxDecoration(
+                                color: Colors.grey.withValues(alpha: 0.06),
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: Column(
+                                children: [
+                                  _buildReceiptRow(
+                                    'المشترك / العميل:',
+                                    _resolvedMemberName ?? 'غير محدد',
+                                    isBold: true,
+                                  ),
+                                  if (_resolvedMemberCode != null) ...[
+                                    const SizedBox(height: 4),
+                                    _buildReceiptRow(
+                                      'كود العضو:',
+                                      _resolvedMemberCode!,
                                     ),
+                                  ],
+                                  if (_resolvedMemberPhone != null &&
+                                      _resolvedMemberPhone!.isNotEmpty) ...[
+                                    const SizedBox(height: 4),
+                                    _buildReceiptRow(
+                                      'رقم الهاتف:',
+                                      _resolvedMemberPhone!,
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
+                            const SizedBox(height: 16),
+
+                            // Payment Detail Line
+                            const Text(
+                              'تفاصيل المعاملة',
+                              style: TextStyle(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 13,
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            Container(
+                              padding: const EdgeInsets.all(12),
+                              decoration: BoxDecoration(
+                                border: Border.all(color: Colors.grey.shade200),
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: Column(
+                                children: [
+                                  Row(
+                                    mainAxisAlignment:
+                                        MainAxisAlignment.spaceBetween,
+                                    children: [
+                                      Expanded(
+                                        child: Text(
+                                          widget.payment.description,
+                                          style: const TextStyle(
+                                            fontWeight: FontWeight.w600,
+                                            fontSize: 14,
+                                          ),
+                                        ),
+                                      ),
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 8,
+                                          vertical: 2,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: badgeColor.withValues(
+                                            alpha: 0.1,
+                                          ),
+                                          borderRadius: BorderRadius.circular(
+                                            6,
+                                          ),
+                                        ),
+                                        child: Text(
+                                          isDeposit
+                                              ? (widget.payment.amount < 0
+                                                    ? 'رد أمانة'
+                                                    : 'أمانة')
+                                              : (isRefund
+                                                    ? 'مرتجع'
+                                                    : widget.payment.type),
+                                          style: TextStyle(
+                                            color: badgeColor,
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.bold,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  const Divider(height: 16),
+                                  Row(
+                                    mainAxisAlignment:
+                                        MainAxisAlignment.spaceBetween,
+                                    children: [
+                                      Text(
+                                        isRefund
+                                            ? 'قيمة المرتجع (مخصومة):'
+                                            : 'المبلغ المدفوع بالكامل:',
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.bold,
+                                          fontSize: 14,
+                                        ),
+                                      ),
+                                      Text(
+                                        AppFormat.money(
+                                          widget.payment.amount.abs(),
+                                          sl<GymProfileService>()
+                                              .profile
+                                              .currency,
+                                        ),
+                                        style: TextStyle(
+                                          fontWeight: FontWeight.bold,
+                                          fontSize: 18,
+                                          color: badgeColor,
+                                        ),
+                                      ),
+                                    ],
                                   ),
                                 ],
                               ),
                             ),
-                          ),
-                        ],
+                            const SizedBox(height: 16),
+
+                            // Paid Badge / Stamp
+                            Center(
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 16,
+                                  vertical: 6,
+                                ),
+                                decoration: BoxDecoration(
+                                  color:
+                                      (isRefund ? Colors.orange : Colors.green)
+                                          .withValues(alpha: 0.1),
+                                  border: Border.all(
+                                    color:
+                                        (isRefund
+                                                ? Colors.orange
+                                                : Colors.green)
+                                            .withValues(alpha: 0.3),
+                                  ),
+                                  borderRadius: BorderRadius.circular(20),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      isRefund
+                                          ? Icons.undo_rounded
+                                          : Icons.verified_rounded,
+                                      size: 16,
+                                      color: isRefund
+                                          ? Colors.orange
+                                          : Colors.green,
+                                    ),
+                                    const SizedBox(width: 6),
+                                    Text(
+                                      isRefund
+                                          ? 'تم استرداد المبلغ للعميل'
+                                          : 'مدفوع ومُعتمد بالنظام',
+                                      style: TextStyle(
+                                        color: isRefund
+                                            ? Colors.orange.shade800
+                                            : Colors.green,
+                                        fontWeight: FontWeight.bold,
+                                        fontSize: 12,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
-                  ),
-                  const SizedBox(height: 20),
+                    const SizedBox(height: 20),
 
-                  // Actions Bar
-                  Row(
-                    children: [
-                      Expanded(
-                        child: OutlinedButton.icon(
-                          onPressed: _copyToClipboard,
-                          icon: const Icon(Icons.copy_rounded, size: 16),
-                          label: const Text('نسخ النص'),
-                          style: OutlinedButton.styleFrom(
-                            padding: const EdgeInsets.symmetric(vertical: 12),
+                    // Actions Bar
+                    Row(
+                      children: [
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            onPressed: _copyToClipboard,
+                            icon: const Icon(Icons.copy_rounded, size: 16),
+                            label: const Text('نسخ النص'),
+                            style: OutlinedButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(vertical: 12),
+                            ),
                           ),
                         ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: OutlinedButton.icon(
-                          onPressed: _isPrinting ? null : _printReceipt,
-                          icon: _isPrinting
-                              ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2))
-                              : const Icon(Icons.print_rounded, size: 16),
-                          label: const Text('طباعة'),
-                          style: OutlinedButton.styleFrom(
-                            padding: const EdgeInsets.symmetric(vertical: 12),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            onPressed: _isPrinting ? null : _printReceipt,
+                            icon: _isPrinting
+                                ? const SizedBox(
+                                    width: 14,
+                                    height: 14,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                    ),
+                                  )
+                                : const Icon(Icons.print_rounded, size: 16),
+                            label: const Text('طباعة'),
+                            style: OutlinedButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(vertical: 12),
+                            ),
                           ),
                         ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: ElevatedButton.icon(
-                          onPressed: _openReceiptMediaShare,
-                          icon: const Icon(Icons.share_rounded, size: 16),
-                          label: const Text('مشاركة (صورة / ملف) 🚀'),
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: const Color(0xFF25D366),
-                            foregroundColor: Colors.white,
-                            padding: const EdgeInsets.symmetric(vertical: 12),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: ElevatedButton.icon(
+                            onPressed: _openReceiptMediaShare,
+                            icon: const Icon(Icons.share_rounded, size: 16),
+                            label: const Text('مشاركة (صورة / ملف) 🚀'),
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: const Color(0xFF25D366),
+                              foregroundColor: Colors.white,
+                              padding: const EdgeInsets.symmetric(vertical: 12),
+                            ),
                           ),
                         ),
-                      ),
-                    ],
-                  ),
+                      ],
+                    ),
                   ],
                 ),
               ),
@@ -548,7 +674,10 @@ class _PaymentReceiptDialogState extends State<PaymentReceiptDialog> {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        Text(label, style: const TextStyle(fontSize: 12, color: AppTheme.textLightColor)),
+        Text(
+          label,
+          style: const TextStyle(fontSize: 12, color: AppTheme.textLightColor),
+        ),
         Text(
           value,
           style: TextStyle(

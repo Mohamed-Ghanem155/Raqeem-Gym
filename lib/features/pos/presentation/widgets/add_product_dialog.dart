@@ -7,7 +7,10 @@ import 'package:gym/core/utils/platform_utils.dart';
 
 class AddProductDialog extends StatefulWidget {
   final Product? productToEdit;
-  final Function(Product) onSave;
+
+  /// بيحفظ ويرجع رسالة الخطأ العربية لو الحفظ اترفض (باركود مكرر مثلًا)،
+  /// أو null لو اتحفظ. الديالوج يفضل مفتوح ويعرض الرسالة عند الرفض.
+  final Future<String?> Function(Product) onSave;
 
   const AddProductDialog({
     super.key,
@@ -18,7 +21,7 @@ class AddProductDialog extends StatefulWidget {
   static Future<void> show(
     BuildContext context, {
     Product? productToEdit,
-    required Function(Product) onSave,
+    required Future<String?> Function(Product) onSave,
   }) {
     return showDialog(
       context: context,
@@ -45,6 +48,8 @@ class _AddProductDialogState extends State<AddProductDialog> {
   late TextEditingController _unitController;
 
   String _selectedCategory = 'مشروبات';
+  String? _saveError;
+  bool _isSaving = false;
   final List<String> _categories = [
     'مشروبات',
     'مكملات وسكوبات',
@@ -139,6 +144,30 @@ class _AddProductDialogState extends State<AddProductDialog> {
                 ],
               ),
               const SizedBox(height: 16),
+              if (_saveError != null) ...[
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: Colors.red.shade50,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: Colors.red.shade300),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(Icons.error_outline, color: Colors.red.shade700, size: 18),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          _saveError!,
+                          style: TextStyle(color: Colors.red.shade800, fontWeight: FontWeight.bold, fontSize: 13),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 12),
+              ],
 
               // Product Name
               TextFormField(
@@ -158,6 +187,7 @@ class _AddProductDialogState extends State<AddProductDialog> {
                   Expanded(
                     child: DropdownButtonFormField<String>(
                       initialValue: _selectedCategory,
+                      isExpanded: true,
                       decoration: const InputDecoration(
                         labelText: 'التصنيف *',
                         prefixIcon: Icon(Icons.category_outlined),
@@ -219,7 +249,7 @@ class _AddProductDialogState extends State<AddProductDialog> {
                       controller: _costPriceController,
                       keyboardType: TextInputType.number,
                       decoration: InputDecoration(
-                        labelText: 'سعر التكلفة / الشراء *',
+                        labelText: 'سعر الشراء *',
                         suffixText: currency,
                         prefixIcon: const Icon(Icons.money_off_rounded),
                       ),
@@ -239,15 +269,15 @@ class _AddProductDialogState extends State<AddProductDialog> {
                       controller: _sellingPriceController,
                       keyboardType: TextInputType.number,
                       decoration: InputDecoration(
-                        labelText: 'سعر البيع للعضو *',
+                        labelText: 'سعر البيع *',
                         suffixText: currency,
                         prefixIcon: const Icon(Icons.attach_money_rounded),
                       ),
                       validator: (val) {
-                        if (val == null || val.trim().isEmpty) return 'مطلوب';
+                        if (val == null || val.trim().isEmpty) return 'اكتب سعر البيع';
                         final selling = double.tryParse(val.trim());
-                        if (selling == null || !selling.isFinite || selling < 0) {
-                          return 'أدخل سعر بيع صحيحاً صفراً أو أكثر';
+                        if (selling == null || !selling.isFinite || selling <= 0) {
+                          return 'أكبر من صفر';
                         }
                         return null;
                       },
@@ -287,6 +317,14 @@ class _AddProductDialogState extends State<AddProductDialog> {
                         labelText: 'حد تنبيه النواقص',
                         prefixIcon: Icon(Icons.warning_amber_rounded),
                       ),
+                      validator: (val) {
+                        if (val == null || val.trim().isEmpty) return null;
+                        final alert = int.tryParse(val.trim());
+                        if (alert == null || alert < 0) {
+                          return 'مينفعش يبقى بالسالب';
+                        }
+                        return null;
+                      },
                     ),
                   ),
                 ],
@@ -311,7 +349,7 @@ class _AddProductDialogState extends State<AddProductDialog> {
                       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                     ),
-                    onPressed: _save,
+                    onPressed: _isSaving ? null : _save,
                   ),
                 ],
               ),
@@ -323,7 +361,7 @@ class _AddProductDialogState extends State<AddProductDialog> {
     );
   }
 
-  void _save() {
+  Future<void> _save() async {
     if (!_formKey.currentState!.validate()) return;
 
     final cost = double.tryParse(_costPriceController.text.trim()) ?? 0.0;
@@ -345,7 +383,20 @@ class _AddProductDialogState extends State<AddProductDialog> {
       createdAt: widget.productToEdit?.createdAt ?? nowStr,
     );
 
-    widget.onSave(product);
+    setState(() {
+      _isSaving = true;
+      _saveError = null;
+    });
+    final error = await widget.onSave(product);
+    if (!mounted) return;
+    if (error != null) {
+      // الرفض يبان جوه الديالوج ويفضل مفتوح عشان يتصلح (باركود مكرر مثلًا).
+      setState(() {
+        _isSaving = false;
+        _saveError = error;
+      });
+      return;
+    }
     Navigator.pop(context);
   }
 }

@@ -2,6 +2,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../../core/utils/export_directory.dart';
+import '../../../../core/utils/input_validators.dart';
 import '../../../../injection_container.dart';
 import '../../../../core/widgets/custom_header_widget.dart';
 import '../../../../core/widgets/custom_button_widget.dart';
@@ -53,7 +54,7 @@ class _ReportsPageState extends State<ReportsPage> {
       buffer.writeln('الاشتراكات المنتهية,${summary.totalExpiredMembers}');
 
       final nowStr = DateFormat('yyyyMMdd_HHmmss').format(DateTime.now());
-      final filePath = '$selectedDir/تقرير_الحسابات_$nowStr.csv';
+      final filePath = exportFilePath(selectedDir, 'تقرير_الحسابات_$nowStr.csv');
       final file = File(filePath);
       await file.writeAsString(buffer.toString());
 
@@ -68,7 +69,10 @@ class _ReportsPageState extends State<ReportsPage> {
     } catch (e) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('❌ فشل التصدير: $e'), backgroundColor: Colors.red),
+          SnackBar(
+              content: Text(
+                  '❌ ${InputValidators.friendlyError(e, fallback: 'تعذّر تصدير تقرير Excel — جرّب مرة أخرى أو صدّر PDF')}'),
+              backgroundColor: Colors.red),
         );
       }
     }
@@ -152,7 +156,7 @@ class _ReportsPageState extends State<ReportsPage> {
           dialogTitle: 'اختر مجلد حفظ ملف PDF',
         );
         if (dir == null) return;
-        final saved = await service.savePdfToFile(bytes, '$dir\\$fileName');
+        final saved = await service.savePdfToFile(bytes, exportFilePath(dir, fileName));
         messenger.showSnackBar(
           SnackBar(
             content: Text('✅ تم حفظ التقرير بنجاح: ${saved.path}'),
@@ -162,7 +166,10 @@ class _ReportsPageState extends State<ReportsPage> {
       }
     } catch (e) {
       messenger.showSnackBar(
-        SnackBar(content: Text('❌ فشل تصدير PDF: $e'), backgroundColor: Colors.red),
+        SnackBar(
+            content: Text(
+                '❌ ${InputValidators.friendlyError(e, fallback: 'تعذّر تصدير تقرير PDF — جرّب مرة أخرى')}'),
+            backgroundColor: Colors.red),
       );
     }
   }

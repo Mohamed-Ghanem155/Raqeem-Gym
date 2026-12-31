@@ -4,7 +4,9 @@ import 'package:gym/core/widgets/custom_card_widget.dart';
 import 'package:gym/core/services/gym_erp_service.dart';
 import 'package:gym/core/services/branch_scope_service.dart';
 import 'package:gym/injection_container.dart';
+import 'package:gym/core/utils/input_validators.dart';
 import 'package:gym/core/utils/platform_utils.dart';
+import 'package:gym/core/widgets/dialog_error_text.dart';
 
 void _snack(BuildContext context, String message, [Color color = Colors.teal]) {
   ScaffoldMessenger.of(context).showSnackBar(
@@ -83,7 +85,7 @@ class _ExpensesTabState extends State<ExpensesTab> {
     } catch (e) {
       if (mounted) {
         setState(() => _isLoading = false);
-        _snack(context, 'تعذّر تحميل المصروفات: $e', Colors.red);
+        _snack(context, InputValidators.friendlyError(e, fallback: 'تعذّر إتمام العملية — راجع البيانات وحاول مرة أخرى'), Colors.red);
       }
     }
   }
@@ -102,6 +104,7 @@ class _ExpensesTabState extends State<ExpensesTab> {
     String category = _categories.isEmpty ? _manual : _s(_categories.first, 'name');
     String treasury = _none;
     String payment = 'نقدي';
+    String? error;
 
     showDialog<void>(
       context: context,
@@ -132,6 +135,7 @@ class _ExpensesTabState extends State<ExpensesTab> {
                   ),
                   const SizedBox(height: 12),
                   DropdownButtonFormField<String>(
+                    key: ValueKey('expense-category-$category'),
                     initialValue: category,
                     isExpanded: true,
                     decoration: const InputDecoration(
@@ -161,6 +165,7 @@ class _ExpensesTabState extends State<ExpensesTab> {
                   ],
                   const SizedBox(height: 12),
                   DropdownButtonFormField<String>(
+                    key: ValueKey('expense-treasury-$treasury'),
                     initialValue: treasury,
                     isExpanded: true,
                     decoration: const InputDecoration(
@@ -191,6 +196,7 @@ class _ExpensesTabState extends State<ExpensesTab> {
                   ],
                   const SizedBox(height: 12),
                   DropdownButtonFormField<String>(
+                    key: ValueKey('expense-payment-$payment'),
                     initialValue: payment,
                     isExpanded: true,
                     decoration: const InputDecoration(
@@ -237,6 +243,7 @@ class _ExpensesTabState extends State<ExpensesTab> {
                       prefixIcon: Icon(Icons.notes_rounded),
                     ),
                   ),
+                  DialogErrorText(message: error),
                 ],
               ),
             ),
@@ -248,14 +255,15 @@ class _ExpensesTabState extends State<ExpensesTab> {
               onPressed: () async {
                 final amount = double.tryParse(amountCtrl.text.trim()) ?? 0;
                 if (amount <= 0) {
-                  _snack(dialogCtx, 'يرجى إدخال مبلغ صحيح', Colors.orange);
+                  setDialogState(
+                      () => error = 'مبلغ المصروف يجب أن يكون أكبر من صفر');
                   return;
                 }
                 final categoryName = category == _manual
                     ? manualCategoryCtrl.text.trim()
                     : category;
                 if (categoryName.isEmpty) {
-                  _snack(dialogCtx, 'يرجى إدخال اسم بند المصروف', Colors.orange);
+                  setDialogState(() => error = 'يرجى إدخال اسم بند المصروف');
                   return;
                 }
                 final treasuryName = treasury == _manual
@@ -274,7 +282,8 @@ class _ExpensesTabState extends State<ExpensesTab> {
                   _load();
                   _feedback('تم تسجيل المصروف بنجاح');
                 } catch (e) {
-                  if (dialogCtx.mounted) _snack(dialogCtx, 'تعذّر حفظ المصروف: $e', Colors.red);
+                  setDialogState(() => error = InputValidators.friendlyError(e,
+                      fallback: 'تعذّر حفظ المصروف — راجع البيانات وحاول مرة أخرى'));
                 }
               },
               child: const Text('حفظ المصروف'),
@@ -299,6 +308,7 @@ class _ExpensesTabState extends State<ExpensesTab> {
     final dateCtrl = TextEditingController(text: _s(row, 'expenseDate'));
     String payment = _s(row, 'paymentMethod').isEmpty ? 'نقدي' : _s(row, 'paymentMethod');
     if (!_paymentMethods.contains(payment)) payment = 'نقدي';
+    String? error;
     showDialog<void>(
       context: context,
       builder: (ctx) => StatefulBuilder(
@@ -317,6 +327,7 @@ class _ExpensesTabState extends State<ExpensesTab> {
                   TextFormField(controller: dateCtrl, decoration: const InputDecoration(labelText: 'التاريخ')),
                   const SizedBox(height: 10),
                   DropdownButtonFormField<String>(
+                    key: ValueKey('expense-edit-payment-$payment'),
                     initialValue: payment,
                     isExpanded: true,
                     decoration: const InputDecoration(labelText: 'طريقة الدفع'),
@@ -325,6 +336,7 @@ class _ExpensesTabState extends State<ExpensesTab> {
                   ),
                   const SizedBox(height: 10),
                   TextFormField(controller: descCtrl, decoration: const InputDecoration(labelText: 'الوصف')),
+                  DialogErrorText(message: error),
                 ],
               ),
             ),
@@ -335,11 +347,17 @@ class _ExpensesTabState extends State<ExpensesTab> {
               style: ElevatedButton.styleFrom(backgroundColor: Colors.teal, foregroundColor: Colors.white),
               onPressed: () async {
                 final amount = double.tryParse(amountCtrl.text.trim()) ?? 0;
-                if (amount <= 0 || categoryCtrl.text.trim().isEmpty) {
-                  _snack(dialogCtx, 'أدخل مبلغاً وبنداً صحيحين', Colors.orange);
+                if (amount <= 0) {
+                  setDialogState(
+                      () => error = 'مبلغ المصروف يجب أن يكون أكبر من صفر');
                   return;
                 }
-                await _service.updateExpense(
+                if (categoryCtrl.text.trim().isEmpty) {
+                  setDialogState(() => error = 'يرجى إدخال بند المصروف');
+                  return;
+                }
+                try {
+                  await _service.updateExpense(
                   id,
                   amount: amount,
                   categoryName: categoryCtrl.text.trim(),
@@ -347,9 +365,15 @@ class _ExpensesTabState extends State<ExpensesTab> {
                   description: descCtrl.text.trim(),
                   paymentMethod: payment,
                   expenseDate: dateCtrl.text.trim(),
-                );
+                  );
+                } catch (e) {
+                  setDialogState(() => error = InputValidators.friendlyError(e,
+                      fallback: 'تعذّر حفظ المصروف — راجع البيانات وحاول مرة أخرى'));
+                  return;
+                }
                 if (ctx.mounted) Navigator.pop(ctx);
                 _load();
+                _feedback('تم حفظ المصروف بنجاح');
               },
               child: const Text('حفظ'),
             ),
@@ -388,7 +412,7 @@ class _ExpensesTabState extends State<ExpensesTab> {
       _load();
       _feedback('تم حذف المصروف');
     } catch (e) {
-      _feedback('تعذّر الحذف: $e', Colors.red);
+      _feedback(InputValidators.friendlyError(e, fallback: 'تعذّر إتمام العملية — راجع البيانات وحاول مرة أخرى'), Colors.red);
     }
   }
 

@@ -6,6 +6,7 @@ import '../../../../core/services/locker_service.dart';
 import '../../../../core/widgets/payment_method_field.dart';
 import '../../../../injection_container.dart';
 import '../../domain/entities/locker.dart';
+import 'renew_locker_dialog.dart';
 import 'package:gym/core/utils/platform_utils.dart';
 import 'package:gym/core/utils/external_launcher.dart';
 
@@ -313,9 +314,9 @@ class _LockerDetailsDialogState extends State<LockerDetailsDialog> {
                         valueColor: widget.locker.isExpired ? Colors.red : Colors.green,
                       ),
                       const Divider(height: 16),
-                      _buildRow('💰 رسوم الإيجار:', '${widget.locker.rentalFee.toStringAsFixed(1)} $currency'),
+                      _buildRow('💰 رسوم الإيجار:', '${widget.locker.rentalFee.toStringAsFixed(2)} $currency'),
                       const Divider(height: 16),
-                      _buildRow('🛡️ تأمين المفتاح:', '${widget.locker.depositFee.toStringAsFixed(1)} $currency (مسترد)'),
+                      _buildRow('🛡️ تأمين المفتاح:', '${widget.locker.depositFee.toStringAsFixed(2)} $currency (مسترد)'),
                       if (widget.locker.notes != null && widget.locker.notes!.isNotEmpty) ...[
                         const Divider(height: 16),
                         _buildRow('📝 ملاحظات:', widget.locker.notes!),
@@ -326,6 +327,28 @@ class _LockerDetailsDialogState extends State<LockerDetailsDialog> {
                 const SizedBox(height: 16),
 
                 // Action buttons
+                ElevatedButton.icon(
+                  icon: const Icon(Icons.autorenew_rounded, size: 16),
+                  label: const Text('تجديد'),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppTheme.accentColor,
+                    foregroundColor: Colors.white,
+                    minimumSize: const Size.fromHeight(46),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                  ),
+                  onPressed: () async {
+                    final nav = Navigator.of(context);
+                    await RenewLockerDialog.show(
+                      context,
+                      locker: widget.locker,
+                      onRenewed: () {
+                        widget.onUpdated?.call();
+                        if (mounted) nav.pop();
+                      },
+                    );
+                  },
+                ),
+                const SizedBox(height: 10),
                 Row(
                   children: [
                     Expanded(
@@ -461,12 +484,16 @@ class _LockerDetailsDialogState extends State<LockerDetailsDialog> {
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
         Text(label, style: const TextStyle(color: AppTheme.textLightColor, fontSize: 13)),
-        Text(
-          value,
-          style: TextStyle(
-            fontWeight: FontWeight.bold,
-            fontSize: 13,
-            color: valueColor ?? Colors.black87,
+        const SizedBox(width: 12),
+        Flexible(
+          child: Text(
+            value,
+            textAlign: TextAlign.end,
+            style: TextStyle(
+              fontWeight: FontWeight.bold,
+              fontSize: 13,
+              color: valueColor ?? Colors.black87,
+            ),
           ),
         ),
       ],

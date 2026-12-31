@@ -85,7 +85,7 @@ class _TrainerPayoutsWidgetState extends State<TrainerPayoutsWidget> {
                     children: [
                       const Text('إجمالي المستحق المعلق:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
                       Text(
-                        '${pendingAmount.toStringAsFixed(1)} ${sl<GymProfileService>().profile.currency}',
+                        '${pendingAmount.toStringAsFixed(2)} ${sl<GymProfileService>().profile.currency}',
                         style: TextStyle(fontWeight: FontWeight.w900, color: Colors.green.shade900, fontSize: 15),
                       ),
                     ],
@@ -326,14 +326,14 @@ class _TrainerPayoutsWidgetState extends State<TrainerPayoutsWidget> {
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
                             const Text('إجمالي ما استحقه المدرب:', style: TextStyle(fontSize: 12, color: Colors.grey)),
-                            Text('${earned.toStringAsFixed(1)} $currency', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
+                            Text('${earned.toStringAsFixed(2)} $currency', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
                           ],
                         ),
                         Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
                             const Text('المسدد له سابقاً:', style: TextStyle(fontSize: 12, color: Colors.grey)),
-                            Text('${paid.toStringAsFixed(1)} $currency', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: Colors.green.shade700)),
+                            Text('${paid.toStringAsFixed(2)} $currency', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: Colors.green.shade700)),
                           ],
                         ),
                         const Divider(height: 10),
@@ -351,7 +351,7 @@ class _TrainerPayoutsWidgetState extends State<TrainerPayoutsWidget> {
                             children: [
                               const Text('المتبقي غير المصروف:', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
                               Text(
-                                '${pending.toStringAsFixed(1)} $currency',
+                                '${pending.toStringAsFixed(2)} $currency',
                                 style: TextStyle(
                                   fontWeight: FontWeight.w900,
                                   fontSize: 13,
@@ -369,7 +369,7 @@ class _TrainerPayoutsWidgetState extends State<TrainerPayoutsWidget> {
                           child: ElevatedButton.icon(
                             onPressed: () => _showPayoutDialog(trainer, pending, completedSessions),
                             icon: const Icon(Icons.handshake_outlined, size: 16),
-                            label: Text(isSettled ? 'تسجيل صرف إضافي' : 'صرف المستحقات (${pending.toStringAsFixed(0)} $currency)'),
+                            label: Text(isSettled ? 'تسجيل صرف إضافي' : 'صرف المستحقات (${pending.toStringAsFixed(2)} $currency)'),
                             style: ElevatedButton.styleFrom(
                               backgroundColor: isSettled ? Colors.blueGrey : Colors.green.shade700,
                               foregroundColor: Colors.white,
@@ -423,7 +423,7 @@ class _TrainerPayoutsWidgetState extends State<TrainerPayoutsWidget> {
                       cells: [
                         DataCell(Text('${p.date}  ${p.time}', style: const TextStyle(fontSize: 12))),
                         DataCell(Text(p.trainerName ?? 'مدرب #${p.trainerId}', style: const TextStyle(fontWeight: FontWeight.bold))),
-                        DataCell(Text('${p.amount.toStringAsFixed(1)} $currency', style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.green))),
+                        DataCell(Text('${p.amount.toStringAsFixed(2)} $currency', style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.green))),
                         DataCell(Text('${p.sessionsCount} حصة')),
                         DataCell(Text(p.paymentMethod)),
                         DataCell(Text(p.notes ?? '-')),

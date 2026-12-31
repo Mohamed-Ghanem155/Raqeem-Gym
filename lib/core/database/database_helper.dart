@@ -659,6 +659,13 @@ CREATE TABLE IF NOT EXISTS login_attempts (
       'pos_orders',
       'pos_products',
       'shifts',
+      'expenses',
+      'purchases',
+      'stock_movements',
+      'employees',
+      'treasuries',
+      'day_passes',
+      'gym_halls',
     ]) {
       try {
         await db.execute(

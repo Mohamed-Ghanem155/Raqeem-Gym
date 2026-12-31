@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:gym/core/services/gym_erp_service.dart';
 import 'package:gym/core/services/branch_scope_service.dart';
+import 'package:gym/core/utils/input_validators.dart';
 import 'package:gym/core/utils/platform_utils.dart';
+import 'package:gym/core/widgets/dialog_error_text.dart';
 import 'package:gym/core/widgets/custom_card_widget.dart';
 import 'package:gym/injection_container.dart';
 
@@ -57,7 +59,7 @@ class _EmployeesTabState extends State<EmployeesTab> {
     } catch (err) {
       if (mounted) {
         setState(() => _loading = false);
-        _snack(context, 'تعذّر تحميل الموظفين: $err', Colors.red);
+        _snack(context, InputValidators.friendlyError(err, fallback: 'تعذّر إتمام العملية — راجع البيانات وحاول مرة أخرى'), Colors.red);
       }
     }
   }
@@ -67,9 +69,11 @@ class _EmployeesTabState extends State<EmployeesTab> {
     final phone = TextEditingController();
     final position = TextEditingController();
     final salary = TextEditingController(text: '0');
+    String? error;
     showDialog<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => StatefulBuilder(
+        builder: (dialogCtx, setDialogState) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         title: const Row(
           children: [
@@ -104,6 +108,7 @@ class _EmployeesTabState extends State<EmployeesTab> {
                 keyboardType: TextInputType.number,
                 decoration: const InputDecoration(labelText: 'الراتب الشهري', prefixIcon: Icon(Icons.attach_money_rounded)),
               ),
+              DialogErrorText(message: error),
             ],
           ),
         ),
@@ -112,22 +117,35 @@ class _EmployeesTabState extends State<EmployeesTab> {
           ElevatedButton(
             style: ElevatedButton.styleFrom(backgroundColor: Colors.teal, foregroundColor: Colors.white),
             onPressed: () async {
-              if (name.text.trim().isEmpty) {
-                _snack(context, 'يرجى إدخال الاسم', Colors.orange);
+              final validation = name.text.trim().isEmpty
+                  ? 'يرجى إدخال اسم الموظف'
+                  : InputValidators.phoneError(phone.text);
+              if (validation != null) {
+                setDialogState(() => error = validation);
                 return;
               }
-              await _service.addEmployee(
-                name: name.text.trim(),
-                phone: phone.text.trim().isEmpty ? null : phone.text.trim(),
-                position: position.text.trim().isEmpty ? null : position.text.trim(),
-                salary: double.tryParse(salary.text) ?? 0,
-              );
+              try {
+                await _service.addEmployee(
+                  name: name.text.trim(),
+                  phone: phone.text.trim().isEmpty ? null : phone.text.trim(),
+                  position: position.text.trim().isEmpty ? null : position.text.trim(),
+                  salary: double.tryParse(salary.text) ?? 0,
+                );
+              } catch (e) {
+                setDialogState(() => error = InputValidators.friendlyError(e,
+                    fallback: 'تعذّر حفظ الموظف — راجع البيانات وحاول مرة أخرى'));
+                return;
+              }
               if (ctx.mounted) Navigator.pop(ctx);
               _load();
+              if (mounted) {
+                _snack(context, 'تمت إضافة الموظف "${name.text.trim()}" بنجاح');
+              }
             },
             child: const Text('إضافة'),
           ),
         ],
+        ),
       ),
     ).whenComplete(() {
       name.dispose();
@@ -256,9 +274,11 @@ class _EmployeesTabState extends State<EmployeesTab> {
     final phone = TextEditingController(text: _text(employee, 'phone'));
     final position = TextEditingController(text: _text(employee, 'position'));
     final salary = TextEditingController(text: _num(employee, 'salary').toStringAsFixed(2));
+    String? error;
     showDialog<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => StatefulBuilder(
+        builder: (dialogCtx, setDialogState) => AlertDialog(
         title: const Text('تعديل بيانات الموظف'),
         content: SizedBox(
           width: PlatformUtils.dialogWidth(context, 480),
@@ -272,6 +292,7 @@ class _EmployeesTabState extends State<EmployeesTab> {
               TextFormField(controller: phone, decoration: const InputDecoration(labelText: 'الهاتف')),
               const SizedBox(height: 10),
               TextFormField(controller: salary, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'الراتب')),
+              DialogErrorText(message: error),
             ],
           ),
         ),
@@ -280,20 +301,34 @@ class _EmployeesTabState extends State<EmployeesTab> {
           ElevatedButton(
             style: ElevatedButton.styleFrom(backgroundColor: Colors.teal, foregroundColor: Colors.white),
             onPressed: () async {
-              if (name.text.trim().isEmpty) return;
-              await _service.updateEmployee(
-                id,
-                name: name.text.trim(),
-                position: position.text.trim(),
-                phone: phone.text.trim(),
-                salary: double.tryParse(salary.text),
-              );
+              final validation = name.text.trim().isEmpty
+                  ? 'يرجى إدخال اسم الموظف'
+                  : InputValidators.phoneError(phone.text);
+              if (validation != null) {
+                setDialogState(() => error = validation);
+                return;
+              }
+              try {
+                await _service.updateEmployee(
+                  id,
+                  name: name.text.trim(),
+                  position: position.text.trim(),
+                  phone: phone.text.trim(),
+                  salary: double.tryParse(salary.text),
+                );
+              } catch (e) {
+                setDialogState(() => error = InputValidators.friendlyError(e,
+                    fallback: 'تعذّر حفظ الموظف — راجع البيانات وحاول مرة أخرى'));
+                return;
+              }
               if (ctx.mounted) Navigator.pop(ctx);
               _load();
+              if (mounted) _snack(context, 'تم حفظ بيانات الموظف بنجاح');
             },
             child: const Text('حفظ'),
           ),
         ],
+        ),
       ),
     ).whenComplete(() {
       name.dispose(); phone.dispose(); position.dispose(); salary.dispose();
@@ -364,7 +399,7 @@ class _EmployeesTabState extends State<EmployeesTab> {
                   _snack(context, 'تم تسجيل القسط وإضافة المبلغ للخزنة');
                 }
               } catch (e) {
-                if (mounted) _snack(context, 'فشل: $e', Colors.red);
+                if (mounted) _snack(context, InputValidators.friendlyError(e, fallback: 'تعذّر إتمام العملية — راجع البيانات وحاول مرة أخرى'), Colors.red);
               }
             },
             child: const Text('سداد'),

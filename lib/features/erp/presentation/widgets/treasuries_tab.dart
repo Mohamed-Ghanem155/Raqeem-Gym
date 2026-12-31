@@ -4,7 +4,9 @@ import 'package:gym/core/widgets/custom_card_widget.dart';
 import 'package:gym/core/services/gym_erp_service.dart';
 import 'package:gym/core/services/branch_scope_service.dart';
 import 'package:gym/injection_container.dart';
+import 'package:gym/core/utils/input_validators.dart';
 import 'package:gym/core/utils/platform_utils.dart';
+import 'package:gym/core/widgets/dialog_error_text.dart';
 
 void _snack(BuildContext context, String message, [Color color = Colors.teal]) {
   ScaffoldMessenger.of(context).showSnackBar(
@@ -22,7 +24,12 @@ double _d(Map<String, dynamic> row, String key, [String? alt]) =>
 
 int _id(dynamic value) => value is int ? value : int.tryParse(value?.toString() ?? '') ?? 0;
 
-const _types = <String, String>{'cash': 'نقدية', 'bank': 'بنك', 'other': 'أخرى'};
+const _types = <String, String>{
+  'cash': 'نقدية',
+  'bank': 'بنك',
+  'drawer': 'درج',
+  'other': 'أخرى',
+};
 
 Widget _info(IconData icon, String label, String value) {
   return Padding(
@@ -67,7 +74,7 @@ class _TreasuriesTabState extends State<TreasuriesTab> {
     } catch (e) {
       if (mounted) {
         setState(() => _isLoading = false);
-        _snack(context, 'تعذّر تحميل الخزائن: $e', Colors.red);
+        _snack(context, InputValidators.friendlyError(e, fallback: 'تعذّر إتمام العملية — راجع البيانات وحاول مرة أخرى'), Colors.red);
       }
     }
   }
@@ -87,6 +94,7 @@ class _TreasuriesTabState extends State<TreasuriesTab> {
   void _showAddDialog() {
     final nameCtrl = TextEditingController();
     String type = 'cash';
+    String? error;
 
     showDialog<void>(
       context: context,
@@ -116,6 +124,7 @@ class _TreasuriesTabState extends State<TreasuriesTab> {
                   ),
                   const SizedBox(height: 12),
                   DropdownButtonFormField<String>(
+                    key: ValueKey('treasury-type-$type'),
                     initialValue: type,
                     isExpanded: true,
                     decoration: const InputDecoration(
@@ -127,6 +136,7 @@ class _TreasuriesTabState extends State<TreasuriesTab> {
                         .toList(),
                     onChanged: (v) => setDialogState(() => type = v ?? 'cash'),
                   ),
+                  DialogErrorText(message: error),
                 ],
               ),
             ),
@@ -138,7 +148,7 @@ class _TreasuriesTabState extends State<TreasuriesTab> {
               onPressed: () async {
                 final name = nameCtrl.text.trim();
                 if (name.isEmpty) {
-                  _snack(dialogCtx, 'يرجى إدخال اسم الخزنة', Colors.orange);
+                  setDialogState(() => error = 'يرجى إدخال اسم الخزنة');
                   return;
                 }
                 try {
@@ -147,7 +157,8 @@ class _TreasuriesTabState extends State<TreasuriesTab> {
                   _load();
                   _feedback('تمت إضافة الخزنة "$name" بنجاح');
                 } catch (e) {
-                  if (dialogCtx.mounted) _snack(dialogCtx, 'تعذّر حفظ الخزنة: $e', Colors.red);
+                  setDialogState(() => error = InputValidators.friendlyError(e,
+                      fallback: 'تعذّر حفظ الخزنة — راجع البيانات وحاول مرة أخرى'));
                 }
               },
               child: const Text('إضافة الخزنة'),
@@ -163,6 +174,7 @@ class _TreasuriesTabState extends State<TreasuriesTab> {
     final noteCtrl = TextEditingController();
     int? fromId = _rows.isNotEmpty ? _id(_rows.first['id']) : null;
     int? toId = _rows.length > 1 ? _id(_rows[1]['id']) : null;
+    String? error;
 
     showDialog<void>(
       context: context,
@@ -183,6 +195,7 @@ class _TreasuriesTabState extends State<TreasuriesTab> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   DropdownButtonFormField<int>(
+                    key: ValueKey('transfer-from-$fromId'),
                     initialValue: fromId,
                     isExpanded: true,
                     decoration: const InputDecoration(
@@ -194,6 +207,7 @@ class _TreasuriesTabState extends State<TreasuriesTab> {
                   ),
                   const SizedBox(height: 12),
                   DropdownButtonFormField<int>(
+                    key: ValueKey('transfer-to-$toId'),
                     initialValue: toId,
                     isExpanded: true,
                     decoration: const InputDecoration(
@@ -221,6 +235,7 @@ class _TreasuriesTabState extends State<TreasuriesTab> {
                       prefixIcon: Icon(Icons.notes_rounded),
                     ),
                   ),
+                  DialogErrorText(message: error),
                 ],
               ),
             ),
@@ -231,8 +246,14 @@ class _TreasuriesTabState extends State<TreasuriesTab> {
               style: ElevatedButton.styleFrom(backgroundColor: Colors.teal, foregroundColor: Colors.white),
               onPressed: () async {
                 final amount = double.tryParse(amountCtrl.text.trim()) ?? 0;
-                if (fromId == null || toId == null || fromId == toId || amount <= 0) {
-                  _snack(dialogCtx, 'اختر خزنتين مختلفتين وأدخل مبلغاً صحيحاً', Colors.orange);
+                if (fromId == null || toId == null || fromId == toId) {
+                  setDialogState(
+                      () => error = 'اختر خزنتين مختلفتين للتحويل بينهما');
+                  return;
+                }
+                if (amount <= 0) {
+                  setDialogState(
+                      () => error = 'مبلغ التحويل يجب أن يكون أكبر من صفر');
                   return;
                 }
                 try {
@@ -246,7 +267,8 @@ class _TreasuriesTabState extends State<TreasuriesTab> {
                   _load();
                   _feedback('تم تسجيل التحويل بين الخزائن بنجاح');
                 } catch (e) {
-                  if (dialogCtx.mounted) _snack(dialogCtx, 'تعذّر تسجيل التحويل: $e', Colors.red);
+                  setDialogState(() => error = InputValidators.friendlyError(e,
+                      fallback: 'تعذّر تسجيل التحويل — راجع الرصيد وحاول مرة أخرى'));
                 }
               },
               child: const Text('تأكيد التحويل'),
@@ -264,6 +286,8 @@ class _TreasuriesTabState extends State<TreasuriesTab> {
     final id = _id(row['id']);
     final name = TextEditingController(text: _s(row, 'name'));
     String type = _s(row, 'type').isEmpty ? 'cash' : _s(row, 'type');
+    if (!_types.containsKey(type) && type != 'drawer') type = 'cash';
+    String? error;
     showDialog<void>(
       context: context,
       builder: (ctx) => StatefulBuilder(
@@ -277,6 +301,7 @@ class _TreasuriesTabState extends State<TreasuriesTab> {
                 TextFormField(controller: name, decoration: const InputDecoration(labelText: 'اسم الخزنة')),
                 const SizedBox(height: 12),
                 DropdownButtonFormField<String>(
+                  key: ValueKey('treasury-edit-type-$type'),
                   initialValue: type,
                   isExpanded: true,
                   decoration: const InputDecoration(labelText: 'النوع'),
@@ -287,6 +312,7 @@ class _TreasuriesTabState extends State<TreasuriesTab> {
                   ],
                   onChanged: (v) => setDialogState(() => type = v ?? 'cash'),
                 ),
+                DialogErrorText(message: error),
               ],
             ),
           ),
@@ -295,10 +321,20 @@ class _TreasuriesTabState extends State<TreasuriesTab> {
             ElevatedButton(
               style: ElevatedButton.styleFrom(backgroundColor: Colors.teal, foregroundColor: Colors.white),
               onPressed: () async {
-                if (name.text.trim().isEmpty) return;
-                await _service.updateTreasury(id, name: name.text.trim(), type: type);
+                if (name.text.trim().isEmpty) {
+                  setDialogState(() => error = 'يرجى إدخال اسم الخزنة');
+                  return;
+                }
+                try {
+                  await _service.updateTreasury(id, name: name.text.trim(), type: type);
+                } catch (e) {
+                  setDialogState(() => error = InputValidators.friendlyError(e,
+                      fallback: 'تعذّر حفظ الخزنة — راجع البيانات وحاول مرة أخرى'));
+                  return;
+                }
                 if (ctx.mounted) Navigator.pop(ctx);
                 _load();
+                _feedback('تم حفظ الخزنة بنجاح');
               },
               child: const Text('حفظ'),
             ),
@@ -336,7 +372,7 @@ class _TreasuriesTabState extends State<TreasuriesTab> {
       _load();
       _feedback('تم حذف الخزنة "$name"');
     } catch (e) {
-      _feedback('تعذّر الحذف: $e', Colors.red);
+      _feedback(InputValidators.friendlyError(e, fallback: 'تعذّر إتمام العملية — راجع البيانات وحاول مرة أخرى'), Colors.red);
     }
   }
 

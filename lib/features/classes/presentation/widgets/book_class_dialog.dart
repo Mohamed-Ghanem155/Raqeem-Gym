@@ -1,13 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:sqflite/sqflite.dart';
-import 'package:intl/intl.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/services/fitness_class_service.dart';
+import '../../../../core/services/gym_profile_service.dart';
 import '../../../../core/widgets/payment_method_field.dart';
 import '../../../../injection_container.dart';
 import '../../domain/entities/fitness_class.dart';
-import '../../../payments/domain/entities/payment.dart';
-import '../../../payments/domain/repositories/payments_repository.dart';
 import 'package:gym/core/utils/platform_utils.dart';
 
 class BookClassDialog extends StatefulWidget {
@@ -34,6 +32,7 @@ class _BookClassDialogState extends State<BookClassDialog> {
   List<Map<String, Object?>> _members = [];
   Map<String, Object?>? _selectedMember;
   String _paymentMethod = 'نقدي';
+  String? _error;
 
   @override
   void initState() {
@@ -92,40 +91,26 @@ class _BookClassDialogState extends State<BookClassDialog> {
       return;
     }
 
-    setState(() => _isLoading = true);
+    setState(() {
+      _isLoading = true;
+      _error = null;
+    });
 
     try {
       final memberId = (_selectedMember!['id'] as num).toInt();
       final memberName = (_selectedMember!['name'] as String?) ?? '';
       final memberPhone = _selectedMember!['phone'] as String?;
 
+      // الحجز والتحصيل في معاملة واحدة مربوطة برقم الحجز، عشان إلغاء
+      // الحجز يقدر يرد المبلغ بنفس طريقة الدفع.
       await sl<FitnessClassService>().bookClass(
         classId: widget.fitnessClass.id!,
         memberId: memberId,
         memberName: memberName,
         memberPhone: (memberPhone == null || memberPhone.trim().isEmpty) ? null : memberPhone.trim(),
         bookingDate: widget.bookingDate,
+        paymentMethod: _paymentMethod,
       );
-
-      // تحصيل سعر الحصة تلقائياً إن كان محدداً للفئة.
-      // فشل التحصيل لا يُلغي الحجز الذي تم بالفعل — يُسجّل تحذيراً فقط.
-      final sessionPrice = widget.fitnessClass.pricePerSession;
-      if (sessionPrice > 0) {
-        try {
-          await sl<PaymentsRepository>().addPayment(
-            Payment(
-              memberId: memberId,
-              description: 'حصة جماعية: ${widget.fitnessClass.title}',
-              amount: sessionPrice,
-              type: 'إيراد',
-              date: DateFormat('yyyy-MM-dd').format(DateTime.now()),
-              paymentMethod: _paymentMethod,
-            ),
-          );
-        } catch (e) {
-          debugPrint('[BookClass] automatic payment failed: $e');
-        }
-      }
 
       if (mounted) {
         Navigator.pop(context);
@@ -139,9 +124,8 @@ class _BookClassDialogState extends State<BookClassDialog> {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('فشل الحجز: $e'), backgroundColor: Colors.red),
-        );
+        // رسالة عربية نظيفة جوه الديالوج — بلا «Exception:» خام.
+        setState(() => _error = FitnessClassService.cleanError(e));
       }
     } finally {
       if (mounted) setState(() => _isLoading = false);
@@ -210,7 +194,8 @@ class _BookClassDialogState extends State<BookClassDialog> {
                       size: 20,
                     ),
                     const SizedBox(width: 8),
-                    Text(
+                    Flexible(
+                      child: Text(
                       fc.isFull
                           ? 'اكتملت المقاعد المتاحة في هذه الحصة'
                           : 'المقاعد المتبقية: ${fc.spotsLeft} من إجمالي ${fc.capacity} مقعد',
@@ -218,6 +203,7 @@ class _BookClassDialogState extends State<BookClassDialog> {
                         fontWeight: FontWeight.bold,
                         color: fc.isFull ? Colors.red : Colors.blue,
                         fontSize: 13,
+                      ),
                       ),
                     ),
                   ],
@@ -300,6 +286,44 @@ class _BookClassDialogState extends State<BookClassDialog> {
                               );
                             },
                           ),
+              ),
+              if (_error != null) ...[
+                const SizedBox(height: 16),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: Colors.red.shade50,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: Colors.red.shade300),
+                  ),
+                  child: Text(
+                    _error!,
+                    style: TextStyle(
+                        color: Colors.red.shade800,
+                        fontWeight: FontWeight.bold,
+                        fontSize: 13),
+                  ),
+                ),
+              ],
+              const SizedBox(height: 16),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                decoration: BoxDecoration(
+                  color: Colors.green.shade50,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: Colors.green.shade200),
+                ),
+                child: Text(
+                  fc.pricePerSession > 0
+                      ? 'سعر الحصة: ${fc.pricePerSession.toStringAsFixed(2)} ${sl<GymProfileService>().profile.currency} — هيتحصّل عند تأكيد الحجز'
+                      : 'سعر الحصة: مجانًا',
+                  style: TextStyle(
+                      fontWeight: FontWeight.bold,
+                      color: Colors.green.shade800,
+                      fontSize: 13),
+                ),
               ),
               if (fc.pricePerSession > 0) ...[
                 const SizedBox(height: 16),

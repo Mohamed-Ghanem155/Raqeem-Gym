@@ -145,7 +145,7 @@ class _MediaShareDialogState extends State<MediaShareDialog> {
       if (dir == null) return;
 
       final fileName = _generateFileName('png');
-      final file = File('$dir\\$fileName');
+      final file = File(exportFilePath(dir, fileName));
       await file.writeAsBytes(pngBytes);
 
       if (!mounted) return;
@@ -202,7 +202,7 @@ class _MediaShareDialogState extends State<MediaShareDialog> {
       if (dir == null) return;
 
       final fileName = _generateFileName('pdf');
-      final file = File('$dir\\$fileName');
+      final file = File(exportFilePath(dir, fileName));
       await file.writeAsBytes(pdfBytes);
 
       if (!mounted) return;

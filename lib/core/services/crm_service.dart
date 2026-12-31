@@ -614,7 +614,7 @@ class CrmService {
       final expiringMembers = await _db.rawQuery('''
         SELECT id, name, phone, code, endDate, subscriptionType
         FROM members
-        WHERE status = 'نشط' AND endDate >= ? AND endDate <= ? AND phone IS NOT NULL AND phone != ''
+        WHERE status = 'نشط' AND endDate >= ? AND endDate <= ? AND phone IS NOT NULL AND phone != '' AND (subscriptionType IS NULL OR subscriptionType != 'دخول يومي')
       ''', [todayStr, limitDateStr]);
 
       for (final m in expiringMembers) {
@@ -660,10 +660,12 @@ class CrmService {
         FROM members m
         LEFT JOIN attendance a ON m.id = a.memberId
         WHERE m.status = 'نشط' AND m.phone IS NOT NULL AND m.phone != ''
+          AND (m.subscriptionType IS NULL OR m.subscriptionType != 'دخول يومي')
         GROUP BY m.id
-        HAVING lastDate IS NULL OR lastDate <= ?
+        HAVING (lastDate IS NOT NULL AND lastDate <= ? AND m.startDate <= ?)
+            OR (lastDate IS NULL AND m.startDate <= ?)
         LIMIT 20
-      ''', [cutoffDate]);
+      ''', [cutoffDate, cutoffDate, cutoffDate]);
 
       for (final m in inactiveMembers) {
         if (sentCount >= limit) break;
@@ -704,6 +706,7 @@ class CrmService {
         SELECT id, name, phone, code, endDate, subscriptionType
         FROM members
         WHERE status = 'منتهي' AND phone IS NOT NULL AND phone != ''
+          AND (subscriptionType IS NULL OR subscriptionType != 'دخول يومي')
           AND (endDate IS NULL OR (endDate >= ? AND endDate <= ?))
       ''', [since30Str, todayStr]);
 
@@ -761,7 +764,7 @@ class CrmService {
       final expiringMembers = await _db.rawQuery('''
         SELECT id, name, phone, code, endDate, subscriptionType
         FROM members
-        WHERE status = 'نشط' AND endDate >= ? AND endDate <= ? AND phone IS NOT NULL AND phone != ''
+        WHERE status = 'نشط' AND endDate >= ? AND endDate <= ? AND phone IS NOT NULL AND phone != '' AND (subscriptionType IS NULL OR subscriptionType != 'دخول يومي')
       ''', [todayStr, limitDateStr]);
 
       for (final m in expiringMembers) {
@@ -800,10 +803,12 @@ class CrmService {
         FROM members m
         LEFT JOIN attendance a ON m.id = a.memberId
         WHERE m.status = 'نشط' AND m.phone IS NOT NULL AND m.phone != ''
+          AND (m.subscriptionType IS NULL OR m.subscriptionType != 'دخول يومي')
         GROUP BY m.id
-        HAVING lastDate IS NULL OR lastDate <= ?
+        HAVING (lastDate IS NOT NULL AND lastDate <= ? AND m.startDate <= ?)
+            OR (lastDate IS NULL AND m.startDate <= ?)
         LIMIT 20
-      ''', [cutoffDate]);
+      ''', [cutoffDate, cutoffDate, cutoffDate]);
 
       for (final m in inactiveMembers) {
         final name = m['name'] as String;
@@ -835,6 +840,7 @@ class CrmService {
         SELECT id, name, phone, code, endDate, subscriptionType
         FROM members
         WHERE status = 'منتهي' AND phone IS NOT NULL AND phone != ''
+          AND (subscriptionType IS NULL OR subscriptionType != 'دخول يومي')
           AND (endDate IS NULL OR (endDate >= ? AND endDate <= ?))
       ''', [since30Str, todayStr]);
 
@@ -874,9 +880,9 @@ class CrmService {
 
     switch (audience) {
       case 'النشطين':
-        return (query: "SELECT name, phone FROM members WHERE status = 'نشط' AND phone IS NOT NULL AND phone != ''", args: <dynamic>[]);
+        return (query: "SELECT name, phone FROM members WHERE status = 'نشط' AND phone IS NOT NULL AND phone != '' AND (subscriptionType IS NULL OR subscriptionType != 'دخول يومي')", args: <dynamic>[]);
       case 'المنتهين':
-        return (query: "SELECT name, phone FROM members WHERE (status = 'منتهي' OR endDate < ?) AND phone IS NOT NULL AND phone != ''", args: <dynamic>[todayStr]);
+        return (query: "SELECT name, phone FROM members WHERE (status = 'منتهي' OR endDate < ?) AND phone IS NOT NULL AND phone != '' AND (subscriptionType IS NULL OR subscriptionType != 'دخول يومي')", args: <dynamic>[todayStr]);
       case 'الغائبين أكثر من أسبوع':
         final cutoff = now.subtract(const Duration(days: 7)).toIso8601String().substring(0, 10);
         return (
@@ -885,10 +891,12 @@ class CrmService {
         FROM members m
         LEFT JOIN attendance a ON m.id = a.memberId
         WHERE m.status = 'نشط' AND m.phone IS NOT NULL AND m.phone != ''
+          AND (m.subscriptionType IS NULL OR m.subscriptionType != 'دخول يومي')
         GROUP BY m.id
-        HAVING lastDate IS NULL OR lastDate <= ?
+        HAVING (lastDate IS NOT NULL AND lastDate <= ? AND m.startDate <= ?)
+            OR (lastDate IS NULL AND m.startDate <= ?)
       ''',
-          args: <dynamic>[cutoff],
+          args: <dynamic>[cutoff, cutoff, cutoff],
         );
       default: // الكل
         return (query: "SELECT name, phone FROM members WHERE phone IS NOT NULL AND phone != ''", args: <dynamic>[]);

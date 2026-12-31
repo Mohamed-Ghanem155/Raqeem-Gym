@@ -109,7 +109,7 @@ class MemberCardDialog extends StatelessWidget {
       } else if (choice == 'save') {
         final dir = await pickExportDirectory(dialogTitle: 'اختر مجلد حفظ البطاقة');
         if (dir == null) return;
-        final saved = await service.savePdfToFile(bytes, '$dir\\$fileName');
+        final saved = await service.savePdfToFile(bytes, exportFilePath(dir, fileName));
         messenger.showSnackBar(
           SnackBar(content: Text('✅ تم حفظ البطاقة بنجاح: ${saved.path}'), backgroundColor: Colors.green),
         );

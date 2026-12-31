@@ -1,6 +1,8 @@
 import 'package:flutter/foundation.dart';
 import 'package:sqflite/sqflite.dart';
 
+import '../utils/input_validators.dart';
+
 class GymProfile {
   final String gymName;
   final String phone;
@@ -88,6 +90,11 @@ class GymProfileService {
   }
 
   Future<void> updateProfile(GymProfile newProfile) async {
+    if (newProfile.gymName.trim().isEmpty) {
+      throw ArgumentError('اسم الجيم مطلوب');
+    }
+    final phoneErr = InputValidators.phoneError(newProfile.phone);
+    if (phoneErr != null) throw ArgumentError(phoneErr);
     try {
       await database.update('gym_profile', newProfile.toMap(), where: 'id = 1');
       profileNotifier.value = newProfile;

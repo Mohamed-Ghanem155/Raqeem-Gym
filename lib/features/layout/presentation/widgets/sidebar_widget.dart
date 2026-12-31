@@ -343,15 +343,18 @@ class SidebarWidget extends StatelessWidget {
               );
             },
             tooltip: 'تغيير كلمة المرور',
-            padding: EdgeInsets.zero,
-            constraints: const BoxConstraints(),
+            // منطقة دوس مريحة 40×40 — كانت 20×20 فتضيع الدوسات.
+            padding: const EdgeInsets.all(10),
+            constraints:
+                const BoxConstraints(minWidth: 40, minHeight: 40),
           ),
           IconButton(
             icon: const Icon(Icons.logout, color: Colors.redAccent, size: 20),
             onPressed: onLogout,
             tooltip: 'تسجيل خروج',
-            padding: EdgeInsets.zero,
-            constraints: const BoxConstraints(),
+            padding: const EdgeInsets.all(10),
+            constraints:
+                const BoxConstraints(minWidth: 40, minHeight: 40),
           ),
         ],
       ),

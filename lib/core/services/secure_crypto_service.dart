@@ -69,9 +69,16 @@ class SecureCryptoService {
 
   /// استيراد مفتاح محفوظ من جهاز سابق — لازم يكون 32 بايت بالضبط.
   Future<void> importKeyBase64(String encoded) async {
-    final decoded = base64.decode(encoded.trim());
+    final List<int> decoded;
+    try {
+      decoded = base64.decode(encoded.trim());
+    } on FormatException {
+      throw ArgumentError(
+          'المفتاح غير صحيح — الصق مفتاح التشفير كاملًا كما نسخته من الجهاز السابق');
+    }
     if (decoded.length != _keyLength) {
-      throw ArgumentError('مفتاح التشفير يجب أن يكون 32 بايت');
+      throw ArgumentError(
+          'المفتاح غير صحيح — الصق مفتاح التشفير كاملًا كما نسخته من الجهاز السابق');
     }
     await _storage.write(key: _keyStorageKey, value: base64.encode(decoded));
     _inMemoryFallbackKey = Uint8List.fromList(decoded);

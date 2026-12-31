@@ -3,7 +3,9 @@ import 'package:flutter/material.dart';
 import 'package:gym/core/widgets/custom_card_widget.dart';
 import 'package:gym/core/services/gym_erp_service.dart';
 import 'package:gym/injection_container.dart';
+import 'package:gym/core/utils/input_validators.dart';
 import 'package:gym/core/utils/platform_utils.dart';
+import 'package:gym/core/widgets/dialog_error_text.dart';
 
 void _snack(BuildContext context, String message, [Color color = Colors.teal]) {
   ScaffoldMessenger.of(context).showSnackBar(
@@ -62,7 +64,7 @@ class _SuppliersTabState extends State<SuppliersTab> {
     } catch (e) {
       if (mounted) {
         setState(() => _isLoading = false);
-        _snack(context, 'تعذّر تحميل الموردين: $e', Colors.red);
+        _snack(context, InputValidators.friendlyError(e, fallback: 'تعذّر إتمام العملية — راجع البيانات وحاول مرة أخرى'), Colors.red);
       }
     }
   }
@@ -80,9 +82,11 @@ class _SuppliersTabState extends State<SuppliersTab> {
     final addressCtrl = TextEditingController();
     final notesCtrl = TextEditingController();
 
+    String? error;
     showDialog<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => StatefulBuilder(
+        builder: (dialogCtx, setDialogState) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         title: Row(
           children: const [
@@ -146,6 +150,7 @@ class _SuppliersTabState extends State<SuppliersTab> {
                     prefixIcon: Icon(Icons.notes_rounded),
                   ),
                 ),
+                DialogErrorText(message: error),
               ],
             ),
           ),
@@ -156,8 +161,12 @@ class _SuppliersTabState extends State<SuppliersTab> {
             style: ElevatedButton.styleFrom(backgroundColor: Colors.teal, foregroundColor: Colors.white),
             onPressed: () async {
               final name = nameCtrl.text.trim();
-              if (name.isEmpty) {
-                _snack(ctx, 'يرجى إدخال اسم المورد', Colors.orange);
+              final validation = name.isEmpty
+                  ? 'يرجى إدخال اسم المورد'
+                  : InputValidators.emailError(emailCtrl.text) ??
+                      InputValidators.phoneError(phoneCtrl.text);
+              if (validation != null) {
+                setDialogState(() => error = validation);
                 return;
               }
               try {
@@ -173,12 +182,14 @@ class _SuppliersTabState extends State<SuppliersTab> {
                 _load();
                 _feedback('تمت إضافة المورد "$name" بنجاح');
               } catch (e) {
-                if (ctx.mounted) _snack(ctx, 'تعذّر حفظ المورد: $e', Colors.red);
+                setDialogState(() => error = InputValidators.friendlyError(e,
+                    fallback: 'تعذّر حفظ المورد — راجع البيانات وحاول مرة أخرى'));
               }
             },
             child: const Text('إضافة المورد'),
           ),
         ],
+        ),
       ),
     ).whenComplete(() {
       nameCtrl.dispose();
@@ -197,9 +208,11 @@ class _SuppliersTabState extends State<SuppliersTab> {
     final phone = TextEditingController(text: _s(row, 'phone'));
     final email = TextEditingController(text: _s(row, 'email'));
     final address = TextEditingController(text: _s(row, 'address'));
+    String? error;
     showDialog<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => StatefulBuilder(
+        builder: (dialogCtx, setDialogState) => AlertDialog(
         title: const Text('تعديل بيانات المورد'),
         content: SingleChildScrollView(
           child: SizedBox(
@@ -216,6 +229,7 @@ class _SuppliersTabState extends State<SuppliersTab> {
                 TextFormField(controller: email, decoration: const InputDecoration(labelText: 'البريد')),
                 const SizedBox(height: 10),
                 TextFormField(controller: address, decoration: const InputDecoration(labelText: 'العنوان')),
+                DialogErrorText(message: error),
               ],
             ),
           ),
@@ -225,20 +239,35 @@ class _SuppliersTabState extends State<SuppliersTab> {
           ElevatedButton(
             style: ElevatedButton.styleFrom(backgroundColor: Colors.teal, foregroundColor: Colors.white),
             onPressed: () async {
-              if (name.text.trim().isEmpty) return;
-              await _service.updateSupplier(id, {
-                'name': name.text.trim(),
-                'company': company.text.trim(),
-                'phone': phone.text.trim(),
-                'email': email.text.trim(),
-                'address': address.text.trim(),
-              });
+              final validation = name.text.trim().isEmpty
+                  ? 'يرجى إدخال اسم المورد'
+                  : InputValidators.emailError(email.text) ??
+                      InputValidators.phoneError(phone.text);
+              if (validation != null) {
+                setDialogState(() => error = validation);
+                return;
+              }
+              try {
+                await _service.updateSupplier(id, {
+                  'name': name.text.trim(),
+                  'company': company.text.trim(),
+                  'phone': phone.text.trim(),
+                  'email': email.text.trim(),
+                  'address': address.text.trim(),
+                });
+              } catch (e) {
+                setDialogState(() => error = InputValidators.friendlyError(e,
+                    fallback: 'تعذّر حفظ المورد — راجع البيانات وحاول مرة أخرى'));
+                return;
+              }
               if (ctx.mounted) Navigator.pop(ctx);
               _load();
+              _feedback('تم حفظ بيانات المورد بنجاح');
             },
             child: const Text('حفظ'),
           ),
         ],
+        ),
       ),
     ).whenComplete(() {
       name.dispose(); company.dispose(); phone.dispose(); email.dispose(); address.dispose();
@@ -273,7 +302,7 @@ class _SuppliersTabState extends State<SuppliersTab> {
       _load();
       _feedback('تم حذف المورد "$name"');
     } catch (e) {
-      _feedback('تعذّر الحذف: $e', Colors.red);
+      _feedback(InputValidators.friendlyError(e, fallback: 'تعذّر إتمام العملية — راجع البيانات وحاول مرة أخرى'), Colors.red);
     }
   }
 

@@ -3,6 +3,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/utils/app_format.dart';
 import '../../../../core/services/gym_profile_service.dart';
 import '../../../../injection_container.dart';
 import '../../domain/entities/dashboard_stats.dart';
@@ -83,7 +84,10 @@ class _MobileDashboardWidgetState extends State<MobileDashboardWidget> {
                     child: Center(
                       child: Text(
                         state.message,
-                        style: TextStyle(fontSize: 12.sp, color: Colors.red.shade700),
+                        style: TextStyle(
+                          fontSize: 12.sp,
+                          color: Colors.red.shade700,
+                        ),
                       ),
                     ),
                   );
@@ -213,7 +217,7 @@ class _MobileDashboardWidgetState extends State<MobileDashboardWidget> {
       case 0:
         return _CardData(
           title: 'إيرادات اليوم',
-          value: '${s.todaysRevenue.toStringAsFixed(0)} $currency',
+          value: AppFormat.money(s.todaysRevenue, currency),
           subtitle: 'اضغط لعرض المدفوعات',
           icon: Icons.account_balance_wallet_rounded,
           gradient: AppTheme.sidebarGradient,

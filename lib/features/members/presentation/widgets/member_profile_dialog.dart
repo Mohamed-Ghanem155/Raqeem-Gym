@@ -14,6 +14,7 @@ import 'member_card_dialog.dart';
 import 'member_measurements_tab.dart';
 import '../../../payments/presentation/widgets/payment_receipt_dialog.dart';
 import '../../../payments/domain/entities/payment.dart';
+import 'package:gym/core/utils/app_format.dart';
 import 'package:gym/core/utils/platform_utils.dart';
 
 class MemberProfileDialog extends StatelessWidget {
@@ -44,7 +45,7 @@ class MemberProfileDialog extends StatelessWidget {
   Future<List<Map<String, dynamic>>> _getPaymentHistory() async {
     final db = sl<Database>();
     return await db.rawQuery(
-      'SELECT description, amount, date, type FROM payments WHERE memberId = ? ORDER BY id DESC LIMIT 20',
+      'SELECT id, description, amount, date, type, paymentMethod FROM payments WHERE memberId = ? ORDER BY id DESC LIMIT 20',
       [member.id],
     );
   }
@@ -53,7 +54,7 @@ class MemberProfileDialog extends StatelessWidget {
   Widget build(BuildContext context) {
     final isFrozen = member.status == 'مجمد';
     final isActive = member.status == 'نشط';
-    
+
     Color statusColor;
     Color statusBgColor;
     String statusText;
@@ -70,7 +71,7 @@ class MemberProfileDialog extends StatelessWidget {
       statusBgColor = Colors.red.withValues(alpha: 0.1);
       statusText = 'منتهي';
     }
-    
+
     return Dialog(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
       child: Container(
@@ -91,7 +92,11 @@ class MemberProfileDialog extends StatelessWidget {
                   backgroundColor: AppTheme.accentColor.withValues(alpha: 0.1),
                   child: Text(
                     member.name.isNotEmpty ? member.name[0] : '?',
-                    style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: AppTheme.accentColor),
+                    style: const TextStyle(
+                      fontSize: 24,
+                      fontWeight: FontWeight.bold,
+                      color: AppTheme.accentColor,
+                    ),
                   ),
                 ),
                 const SizedBox(width: 16),
@@ -99,19 +104,37 @@ class MemberProfileDialog extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(member.name, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
+                      Text(
+                        member.name,
+                        maxLines: 1,
+                        softWrap: false,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 22,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
                       Row(
                         children: [
                           Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 2,
+                            ),
                             decoration: BoxDecoration(
-                              color: AppTheme.accentColor.withValues(alpha: 0.1),
+                              color: AppTheme.accentColor.withValues(
+                                alpha: 0.1,
+                              ),
                               borderRadius: BorderRadius.circular(6),
                             ),
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                const Icon(Icons.qr_code_2, size: 16, color: AppTheme.accentColor),
+                                const Icon(
+                                  Icons.qr_code_2,
+                                  size: 16,
+                                  color: AppTheme.accentColor,
+                                ),
                                 const SizedBox(width: 4),
                                 Text(
                                   'كود: ${member.code ?? member.id}',
@@ -128,7 +151,10 @@ class MemberProfileDialog extends StatelessWidget {
                             const SizedBox(width: 12),
                             Text(
                               member.phone!,
-                              style: const TextStyle(color: AppTheme.textLightColor, fontSize: 13),
+                              style: const TextStyle(
+                                color: AppTheme.textLightColor,
+                                fontSize: 13,
+                              ),
                             ),
                           ],
                         ],
@@ -137,7 +163,10 @@ class MemberProfileDialog extends StatelessWidget {
                   ),
                 ),
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 6,
+                  ),
                   decoration: BoxDecoration(
                     color: statusBgColor,
                     borderRadius: BorderRadius.circular(20),
@@ -155,21 +184,30 @@ class MemberProfileDialog extends StatelessWidget {
                 if (isFrozen)
                   ElevatedButton.icon(
                     icon: const Icon(Icons.wb_sunny_outlined, size: 15),
-                    label: const Text('فك التجميد', style: TextStyle(fontSize: 12)),
+                    label: const Text(
+                      'فك التجميد',
+                      style: TextStyle(fontSize: 12),
+                    ),
                     style: ElevatedButton.styleFrom(
                       backgroundColor: Colors.cyan.shade700,
                       foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 8,
+                      ),
                     ),
                     onPressed: () async {
                       if (member.id != null) {
-                        await sl<SubscriptionsLocalDataSource>().unfreezeSubscription(member.id!);
+                        await sl<SubscriptionsLocalDataSource>()
+                            .unfreezeSubscription(member.id!);
                         onRenewed?.call();
                         if (context.mounted) {
                           Navigator.pop(context);
                           ScaffoldMessenger.of(context).showSnackBar(
                             const SnackBar(
-                              content: Text('تم إلغاء تجميد الاشتراك واستئنافه بنجاح!'),
+                              content: Text(
+                                'تم إلغاء تجميد الاشتراك واستئنافه بنجاح!',
+                              ),
                               backgroundColor: Colors.green,
                             ),
                           );
@@ -179,11 +217,21 @@ class MemberProfileDialog extends StatelessWidget {
                   )
                 else
                   OutlinedButton.icon(
-                    icon: const Icon(Icons.ac_unit, size: 15, color: Colors.cyan),
-                    label: const Text('تجميد', style: TextStyle(fontSize: 12, color: Colors.cyan)),
+                    icon: const Icon(
+                      Icons.ac_unit,
+                      size: 15,
+                      color: Colors.cyan,
+                    ),
+                    label: const Text(
+                      'تجميد',
+                      style: TextStyle(fontSize: 12, color: Colors.cyan),
+                    ),
                     style: OutlinedButton.styleFrom(
                       side: BorderSide(color: Colors.cyan.shade400),
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 8,
+                      ),
                     ),
                     onPressed: () {
                       showDialog(
@@ -201,17 +249,20 @@ class MemberProfileDialog extends StatelessWidget {
                           ),
                           onFreeze: (freezeDays, reason) async {
                             if (member.id != null) {
-                              await sl<SubscriptionsLocalDataSource>().freezeSubscription(
-                                member.id!,
-                                freezeDays,
-                                reason,
-                              );
+                              await sl<SubscriptionsLocalDataSource>()
+                                  .freezeSubscription(
+                                    member.id!,
+                                    freezeDays,
+                                    reason,
+                                  );
                               onRenewed?.call();
                               if (context.mounted) {
                                 Navigator.pop(context);
                                 ScaffoldMessenger.of(context).showSnackBar(
                                   SnackBar(
-                                    content: Text('تم تجميد اشتراك ${member.name} بنجاح!'),
+                                    content: Text(
+                                      'تم تجميد اشتراك ${member.name} بنجاح!',
+                                    ),
                                     backgroundColor: Colors.cyan.shade800,
                                   ),
                                 );
@@ -229,7 +280,10 @@ class MemberProfileDialog extends StatelessWidget {
                   style: ElevatedButton.styleFrom(
                     backgroundColor: Colors.blue,
                     foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 8,
+                    ),
                   ),
                   onPressed: () {
                     showDialog(
@@ -245,49 +299,65 @@ class MemberProfileDialog extends StatelessWidget {
                           price: 0,
                           status: member.status,
                         ),
-                        onRenew: (newType, price, newEndDate, paymentMethod) async {
-                          if (member.id != null) {
-                            await sl<SubscriptionsLocalDataSource>().renewSubscription(
-                              member.id!,
-                              newType,
-                              price,
-                              newEndDate,
-                              paymentMethod: paymentMethod,
-                            );
-                            // إيصال CRM يُرسل بعد نجاح التجديد فعلياً
-                            try {
-                              await sl<CrmService>().triggerReceipt(
-                                memberName: member.name,
-                                memberId: member.id,
-                                amount: price,
-                                transactionType: 'تجديد اشتراك ($newType)',
-                              );
-                            } catch (e) {
-                              debugPrint('[MemberProfile] CRM receipt failed: $e');
-                            }
-                            onRenewed?.call();
-                          }
-                          if (context.mounted) {
-                            Navigator.pop(context); // Close profile dialog
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
-                                content: Text('تم تجديد اشتراك العضو بنجاح!'),
-                                backgroundColor: Colors.green,
-                              ),
-                            );
-                          }
-                        },
+                        onRenew:
+                            (newType, price, newEndDate, paymentMethod) async {
+                              if (member.id != null) {
+                                await sl<SubscriptionsLocalDataSource>()
+                                    .renewSubscription(
+                                      member.id!,
+                                      newType,
+                                      price,
+                                      newEndDate,
+                                      paymentMethod: paymentMethod,
+                                    );
+                                // إيصال CRM يُرسل بعد نجاح التجديد فعلياً
+                                try {
+                                  await sl<CrmService>().triggerReceipt(
+                                    memberName: member.name,
+                                    memberId: member.id,
+                                    amount: price,
+                                    transactionType: 'تجديد اشتراك ($newType)',
+                                  );
+                                } catch (e) {
+                                  debugPrint(
+                                    '[MemberProfile] CRM receipt failed: $e',
+                                  );
+                                }
+                                onRenewed?.call();
+                              }
+                              if (context.mounted) {
+                                Navigator.pop(context); // Close profile dialog
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(
+                                    content: Text(
+                                      'تم تجديد اشتراك العضو بنجاح!',
+                                    ),
+                                    backgroundColor: Colors.green,
+                                  ),
+                                );
+                              }
+                            },
                       ),
                     );
                   },
                 ),
                 const SizedBox(width: 8),
                 OutlinedButton.icon(
-                  icon: const Icon(Icons.stars_rounded, size: 15, color: Colors.amber),
-                  label: const Text('النقاط', style: TextStyle(fontSize: 12, color: Colors.amber)),
+                  icon: const Icon(
+                    Icons.stars_rounded,
+                    size: 15,
+                    color: Colors.amber,
+                  ),
+                  label: const Text(
+                    'النقاط',
+                    style: TextStyle(fontSize: 12, color: Colors.amber),
+                  ),
                   style: OutlinedButton.styleFrom(
                     side: BorderSide(color: Colors.amber.shade400),
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 8,
+                    ),
                   ),
                   onPressed: () async {
                     final ctrl = TextEditingController(text: '10');
@@ -312,15 +382,23 @@ class MemberProfileDialog extends StatelessWidget {
                               const SizedBox(height: 12),
                               TextFormField(
                                 controller: reasonCtrl,
-                                decoration: const InputDecoration(labelText: 'السبب'),
+                                decoration: const InputDecoration(
+                                  labelText: 'السبب',
+                                ),
                               ),
                             ],
                           ),
                         ),
                         actions: [
-                          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
+                          TextButton(
+                            onPressed: () => Navigator.pop(ctx, false),
+                            child: const Text('إلغاء'),
+                          ),
                           ElevatedButton(
-                            style: ElevatedButton.styleFrom(backgroundColor: Colors.amber.shade700, foregroundColor: Colors.white),
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: Colors.amber.shade700,
+                              foregroundColor: Colors.white,
+                            ),
                             onPressed: () => Navigator.pop(ctx, true),
                             child: const Text('حفظ'),
                           ),
@@ -332,11 +410,16 @@ class MemberProfileDialog extends StatelessWidget {
                       await sl<GymErpService>().adjustLoyaltyPoints(
                         memberId: member.id!,
                         points: points,
-                        reason: reasonCtrl.text.trim().isEmpty ? 'تعديل يدوي' : reasonCtrl.text.trim(),
+                        reason: reasonCtrl.text.trim().isEmpty
+                            ? 'تعديل يدوي'
+                            : reasonCtrl.text.trim(),
                       );
                       if (context.mounted) {
                         ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(content: Text('تم تعديل النقاط بـ $points'), backgroundColor: Colors.green),
+                          SnackBar(
+                            content: Text('تم تعديل النقاط بـ $points'),
+                            backgroundColor: Colors.green,
+                          ),
                         );
                       }
                     }
@@ -346,11 +429,21 @@ class MemberProfileDialog extends StatelessWidget {
                 ),
                 const SizedBox(width: 8),
                 OutlinedButton.icon(
-                  icon: const Icon(Icons.badge_outlined, size: 15, color: Colors.deepPurple),
-                  label: const Text('البطاقة', style: TextStyle(fontSize: 12, color: Colors.deepPurple)),
+                  icon: const Icon(
+                    Icons.badge_outlined,
+                    size: 15,
+                    color: Colors.deepPurple,
+                  ),
+                  label: const Text(
+                    'البطاقة',
+                    style: TextStyle(fontSize: 12, color: Colors.deepPurple),
+                  ),
                   style: OutlinedButton.styleFrom(
                     side: BorderSide(color: Colors.deepPurple.shade300),
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 8,
+                    ),
                   ),
                   onPressed: () {
                     showDialog(
@@ -383,11 +476,23 @@ class MemberProfileDialog extends StatelessWidget {
             // Body stats & Training Program
             Row(
               children: [
-                _buildInfoCard('📏', 'الطول', member.height != null ? '${member.height} سم' : '-'),
+                _buildInfoCard(
+                  '📏',
+                  'الطول',
+                  member.height != null ? '${member.height} سم' : '-',
+                ),
                 const SizedBox(width: 10),
-                _buildInfoCard('⚖️', 'الوزن', member.weight != null ? '${member.weight} كجم' : '-'),
+                _buildInfoCard(
+                  '⚖️',
+                  'الوزن',
+                  member.weight != null ? '${member.weight} كجم' : '-',
+                ),
                 const SizedBox(width: 10),
-                _buildInfoCard('🏋️', 'البرنامج', member.trainingProgram ?? 'عام'),
+                _buildInfoCard(
+                  '🏋️',
+                  'البرنامج',
+                  member.trainingProgram ?? 'عام',
+                ),
                 if (member.notes != null && member.notes!.isNotEmpty) ...[
                   const SizedBox(width: 10),
                   _buildInfoCard('📝', 'ملاحظات', member.notes!),
@@ -413,7 +518,10 @@ class MemberProfileDialog extends StatelessWidget {
                       tabs: const [
                         Tab(text: 'سجل الحضور', icon: Icon(Icons.fingerprint)),
                         Tab(text: 'سجل المدفوعات', icon: Icon(Icons.payment)),
-                        Tab(text: 'القياسات و InBody', icon: Icon(Icons.accessibility_new)),
+                        Tab(
+                          text: 'القياسات و InBody',
+                          icon: Icon(Icons.accessibility_new),
+                        ),
                       ],
                     ),
                     const SizedBox(height: 12),
@@ -448,9 +556,18 @@ class MemberProfileDialog extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('$emoji $label', style: const TextStyle(fontSize: 12, color: AppTheme.textLightColor)),
+            Text(
+              '$emoji $label',
+              style: const TextStyle(
+                fontSize: 12,
+                color: AppTheme.textLightColor,
+              ),
+            ),
             const SizedBox(height: 4),
-            Text(value, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+            Text(
+              value,
+              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+            ),
           ],
         ),
       ),
@@ -471,7 +588,10 @@ class MemberProfileDialog extends StatelessWidget {
               children: [
                 Icon(Icons.fingerprint, size: 48, color: Colors.grey[300]),
                 const SizedBox(height: 8),
-                Text('لا توجد سجلات حضور', style: TextStyle(color: Colors.grey[500])),
+                Text(
+                  'لا توجد سجلات حضور',
+                  style: TextStyle(color: Colors.grey[500]),
+                ),
               ],
             ),
           );
@@ -483,7 +603,10 @@ class MemberProfileDialog extends StatelessWidget {
             return ListTile(
               leading: const Icon(Icons.check_circle, color: Colors.green),
               title: Text(record['date'] ?? ''),
-              trailing: Text(record['time'] ?? '', style: const TextStyle(color: AppTheme.textLightColor)),
+              trailing: Text(
+                record['time'] ?? '',
+                style: const TextStyle(color: AppTheme.textLightColor),
+              ),
             );
           },
         );
@@ -505,7 +628,10 @@ class MemberProfileDialog extends StatelessWidget {
               children: [
                 Icon(Icons.payment, size: 48, color: Colors.grey[300]),
                 const SizedBox(height: 8),
-                Text('لا توجد مدفوعات', style: TextStyle(color: Colors.grey[500])),
+                Text(
+                  'لا توجد مدفوعات',
+                  style: TextStyle(color: Colors.grey[500]),
+                ),
               ],
             ),
           );
@@ -531,7 +657,10 @@ class MemberProfileDialog extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Text(
-                    '${(record['amount'] as num?)?.toStringAsFixed(0) ?? '0'} ${sl<GymProfileService>().profile.currency}',
+                    AppFormat.money(
+                      (record['amount'] as num?)?.toDouble() ?? 0,
+                      sl<GymProfileService>().profile.currency,
+                    ),
                     style: TextStyle(
                       fontWeight: FontWeight.bold,
                       color: isDeposit
@@ -541,18 +670,31 @@ class MemberProfileDialog extends StatelessWidget {
                   ),
                   const SizedBox(width: 6),
                   IconButton(
-                    icon: const Icon(Icons.receipt_long_rounded, color: Colors.blue, size: 20),
+                    icon: const Icon(
+                      Icons.receipt_long_rounded,
+                      color: Colors.blue,
+                      size: 20,
+                    ),
                     tooltip: 'عرض الإيصال الرقمي',
                     onPressed: () {
                       showDialog(
                         context: context,
                         builder: (_) => PaymentReceiptDialog(
                           payment: Payment(
+                            id: record['id'] as int?,
                             memberId: member.id,
                             description: record['description'] ?? '',
-                            amount: (record['amount'] as num?)?.toDouble() ?? 0.0,
+                            amount:
+                                (record['amount'] as num?)?.toDouble() ?? 0.0,
                             date: record['date'] ?? '',
                             type: record['type'] ?? 'إيراد',
+                            paymentMethod:
+                                (record['paymentMethod'] as String?)
+                                        ?.trim()
+                                        .isNotEmpty ==
+                                    true
+                                ? record['paymentMethod'] as String
+                                : 'نقدي',
                           ),
                           memberName: member.name,
                           memberPhone: member.phone,

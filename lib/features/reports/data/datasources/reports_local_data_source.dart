@@ -30,13 +30,13 @@ class ReportsLocalDataSourceImpl implements ReportsLocalDataSource {
 
       // 3. Active Members
       final activeMembersRes = await database.rawQuery(
-        "SELECT COUNT(*) as count FROM members WHERE status = 'نشط'"
+        "SELECT COUNT(*) as count FROM members WHERE status = 'نشط' AND (subscriptionType IS NULL OR subscriptionType != 'دخول يومي')"
       );
       final totalActiveMembers = Sqflite.firstIntValue(activeMembersRes) ?? 0;
 
       // 4. Expired Members
       final expiredMembersRes = await database.rawQuery(
-        "SELECT COUNT(*) as count FROM members WHERE status = 'منتهي'"
+        "SELECT COUNT(*) as count FROM members WHERE status = 'منتهي' AND (subscriptionType IS NULL OR subscriptionType != 'دخول يومي')"
       );
       final totalExpiredMembers = Sqflite.firstIntValue(expiredMembersRes) ?? 0;
 

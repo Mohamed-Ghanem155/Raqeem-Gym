@@ -20,8 +20,7 @@ abstract class AdminRecoverySecretStorage {
   Future<void> delete(String key);
 }
 
-class FlutterSecureAdminRecoveryStorage
-    implements AdminRecoverySecretStorage {
+class FlutterSecureAdminRecoveryStorage implements AdminRecoverySecretStorage {
   final FlutterSecureStorage _storage;
 
   const FlutterSecureAdminRecoveryStorage([
@@ -99,11 +98,11 @@ class AdminRecoveryService {
     required AuditLogService auditLogService,
     AdminRecoverySecretStorage? storage,
     Duration failureDelay = const Duration(milliseconds: 500),
-  })  : _authService = authService,
-        _licensingService = licensingService,
-        _auditLogService = auditLogService,
-        _storage = storage ?? const FlutterSecureAdminRecoveryStorage(),
-        _failureDelay = failureDelay;
+  }) : _authService = authService,
+       _licensingService = licensingService,
+       _auditLogService = auditLogService,
+       _storage = storage ?? const FlutterSecureAdminRecoveryStorage(),
+       _failureDelay = failureDelay;
 
   static const String hashStorageKey = 'raqeem_gym_admin_recovery_hash_v1';
   static const String setAtStorageKey = 'raqeem_gym_admin_recovery_set_at_v1';
@@ -115,6 +114,10 @@ class AdminRecoveryService {
 
   static const String genericFailureMessage =
       'اسم المستخدم أو كود الاسترداد غير صحيح';
+
+  /// نفس الرسالة لتبويب كود الشركة — باسم الكود الصحيح لهذا التبويب.
+  static const String vendorFailureMessage =
+      'اسم المستخدم أو كود الشركة غير صحيح';
 
   /// توليد كود خام من 16 رمزاً بلا أحرف متشابهة الشكل.
   static String generateRecoveryCode({Random? random}) {
@@ -191,9 +194,7 @@ class AdminRecoveryService {
     }
 
     await _audit(
-      regenerated
-          ? 'recovery_code_regenerated'
-          : 'recovery_code_generated',
+      regenerated ? 'recovery_code_regenerated' : 'recovery_code_generated',
       username: _normalizeUsername(username),
       details: regenerated ? 'regenerated' : 'generated',
     );
@@ -229,6 +230,7 @@ class AdminRecoveryService {
       username: username,
       newPassword: newPassword,
       path: 'vendor_reset_code',
+      failureMessage: vendorFailureMessage,
       verifyProof: () async {
         final machineId = await _licensingService.getMachineId();
         final jti = _licensingService.verifyPasswordResetToken(
@@ -250,20 +252,16 @@ class AdminRecoveryService {
     required String newPassword,
     required String path,
     required Future<_RecoveryProof?> Function() verifyProof,
+    String failureMessage = genericFailureMessage,
   }) async {
     final normalizedUsername = _normalizeUsername(username);
 
     // شاشة الاسترداد غير موثّقة بطبيعتها؛ لا نسمح باستخدامها من جلسة قائمة.
     if (_authService.currentUser != null) {
-      throw const AdminRecoveryException(
-        genericFailureMessage,
-        isValidationError: true,
-      );
+      throw AdminRecoveryException(failureMessage, isValidationError: true);
     }
 
-    final locked = await _authService.recoveryLockRemaining(
-      normalizedUsername,
-    );
+    final locked = await _authService.recoveryLockRemaining(normalizedUsername);
     if (locked != null) {
       await _audit(
         'recovery_locked_out',
@@ -288,8 +286,9 @@ class AdminRecoveryService {
 
     _RecoveryProof? proof;
     try {
-      final isAdmin =
-          await _authService.isExistingAdminUsername(normalizedUsername);
+      final isAdmin = await _authService.isExistingAdminUsername(
+        normalizedUsername,
+      );
       proof = isAdmin ? await verifyProof() : null;
     } catch (_) {
       proof = null;
@@ -305,7 +304,7 @@ class AdminRecoveryService {
         username: normalizedUsername,
         details: path,
       );
-      throw const AdminRecoveryException(genericFailureMessage);
+      throw AdminRecoveryException(failureMessage);
     }
 
     final oldHash = await _storage.read(hashStorageKey);

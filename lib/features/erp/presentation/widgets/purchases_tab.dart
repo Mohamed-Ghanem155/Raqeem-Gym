@@ -4,7 +4,9 @@ import 'package:gym/core/widgets/custom_card_widget.dart';
 import 'package:gym/core/services/gym_erp_service.dart';
 import 'package:gym/core/services/branch_scope_service.dart';
 import 'package:gym/injection_container.dart';
+import 'package:gym/core/utils/input_validators.dart';
 import 'package:gym/core/utils/platform_utils.dart';
+import 'package:gym/core/widgets/dialog_error_text.dart';
 
 void _snack(BuildContext context, String message, [Color color = Colors.teal]) {
   ScaffoldMessenger.of(context).showSnackBar(
@@ -91,7 +93,7 @@ class _PurchasesTabState extends State<PurchasesTab> {
     } catch (e) {
       if (mounted) {
         setState(() => _isLoading = false);
-        _snack(context, 'تعذّر تحميل المشتريات: $e', Colors.red);
+        _snack(context, InputValidators.friendlyError(e, fallback: 'تعذّر إتمام العملية — راجع البيانات وحاول مرة أخرى'), Colors.red);
       }
     }
   }
@@ -108,6 +110,7 @@ class _PurchasesTabState extends State<PurchasesTab> {
     final notesCtrl = TextEditingController();
     final itemsCtrl = TextEditingController();
     String payment = 'نقدي';
+    String? error;
 
     showDialog<void>(
       context: context,
@@ -156,6 +159,7 @@ class _PurchasesTabState extends State<PurchasesTab> {
                   ),
                   const SizedBox(height: 12),
                   DropdownButtonFormField<String>(
+                    key: ValueKey('purchase-payment-$payment'),
                     initialValue: payment,
                     isExpanded: true,
                     decoration: const InputDecoration(
@@ -175,6 +179,8 @@ class _PurchasesTabState extends State<PurchasesTab> {
                       prefixIcon: Icon(Icons.notes_rounded),
                     ),
                   ),
+                  const SizedBox(height: 12),
+                  DialogErrorText(message: error),
                   const SizedBox(height: 12),
                   TextFormField(
                     controller: itemsCtrl,
@@ -198,13 +204,23 @@ class _PurchasesTabState extends State<PurchasesTab> {
                 final supplier = supplierCtrl.text.trim();
                 final total = double.tryParse(totalCtrl.text.trim()) ?? 0;
                 final paid = double.tryParse(paidCtrl.text.trim()) ?? 0;
-                if (supplier.isEmpty || total <= 0) {
-                  _snack(dialogCtx, 'يرجى إدخال المورد والإجمالي بشكل صحيح', Colors.orange);
+                if (supplier.isEmpty) {
+                  setDialogState(() => error = 'يرجى إدخال اسم المورد');
+                  return;
+                }
+                if (total <= 0) {
+                  setDialogState(
+                      () => error = 'إجمالي المشترى يجب أن يكون أكبر من صفر');
+                  return;
+                }
+                if (paid < 0 || paid > total) {
+                  setDialogState(() => error =
+                      'المبلغ المدفوع لا يمكن أن يكون أكبر من الإجمالي — راجع الأرقام');
                   return;
                 }
                 final items = _parseItems(
                   itemsCtrl.text,
-                  (error) => _snack(dialogCtx, error, Colors.orange),
+                  (e) => setDialogState(() => error = e),
                 );
                 if (items == null && itemsCtrl.text.trim().isNotEmpty) return;
                 try {
@@ -220,7 +236,8 @@ class _PurchasesTabState extends State<PurchasesTab> {
                   _load();
                   _feedback('تم تسجيل المشترى من "$supplier" بنجاح');
                 } catch (e) {
-                  if (dialogCtx.mounted) _snack(dialogCtx, 'تعذّر حفظ المشترى: $e', Colors.red);
+                  setDialogState(() => error = InputValidators.friendlyError(e,
+                      fallback: 'تعذّر حفظ المشترى — راجع الأرقام وحاول مرة أخرى'));
                 }
               },
               child: const Text('حفظ المشترى'),
@@ -265,7 +282,7 @@ class _PurchasesTabState extends State<PurchasesTab> {
       _load();
       _feedback('تم حذف المشترى');
     } catch (e) {
-      _feedback('تعذّر الحذف: $e', Colors.red);
+      _feedback(InputValidators.friendlyError(e, fallback: 'تعذّر إتمام العملية — راجع البيانات وحاول مرة أخرى'), Colors.red);
     }
   }
 

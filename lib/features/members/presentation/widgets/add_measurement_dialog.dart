@@ -6,6 +6,7 @@ import '../../../../core/theme/app_theme.dart';
 import '../../../../core/services/external_scanner_service.dart';
 import '../../../../injection_container.dart';
 import '../../domain/entities/body_measurement.dart';
+import 'package:gym/core/utils/input_validators.dart';
 import 'package:gym/core/utils/platform_utils.dart';
 
 class AddMeasurementDialog extends StatefulWidget {
@@ -48,8 +49,12 @@ class _AddMeasurementDialogState extends State<AddMeasurementDialog> {
     super.initState();
     final today = DateFormat('yyyy-MM-dd').format(DateTime.now());
     _dateController = TextEditingController(text: today);
-    _weightController = TextEditingController(text: widget.initialWeight != null ? widget.initialWeight.toString() : '');
-    _heightController = TextEditingController(text: widget.initialHeight != null ? widget.initialHeight.toString() : '');
+    _weightController = TextEditingController(
+      text: widget.initialWeight != null ? widget.initialWeight.toString() : '',
+    );
+    _heightController = TextEditingController(
+      text: widget.initialHeight != null ? widget.initialHeight.toString() : '',
+    );
 
     // الميزان المتصل (Serial/Bluetooth) بيحدّث الوزن تلقائيًا.
     _scaleSub = sl<ExternalScannerService>().weights.listen((weight) {
@@ -120,8 +125,12 @@ class _AddMeasurementDialogState extends State<AddMeasurementDialog> {
       waist: waist,
       arms: arms,
       thighs: thighs,
-      bmi: height != null && height > 0 ? BodyMeasurement.calculateBmi(weight, height) : null,
-      bmr: height != null && height > 0 ? BodyMeasurement.calculateBmr(weightKg: weight, heightCm: height) : null,
+      bmi: height != null && height > 0
+          ? BodyMeasurement.calculateBmi(weight, height)
+          : null,
+      bmr: height != null && height > 0
+          ? BodyMeasurement.calculateBmr(weightKg: weight, heightCm: height)
+          : null,
       notes: notes.isNotEmpty ? notes : null,
     );
 
@@ -135,10 +144,13 @@ class _AddMeasurementDialogState extends State<AddMeasurementDialog> {
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
       child: Container(
         width: PlatformUtils.dialogWidth(context, 600),
-        constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.88),
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.of(context).size.height * 0.88,
+        ),
         padding: const EdgeInsets.all(24),
         child: Form(
           key: _formKey,
+          autovalidateMode: AutovalidateMode.onUserInteraction,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -155,14 +167,27 @@ class _AddMeasurementDialogState extends State<AddMeasurementDialog> {
                           color: AppTheme.primaryColor.withValues(alpha: 0.1),
                           borderRadius: BorderRadius.circular(12),
                         ),
-                        child: const Icon(Icons.accessibility_new_rounded, color: AppTheme.primaryColor, size: 24),
+                        child: const Icon(
+                          Icons.accessibility_new_rounded,
+                          color: AppTheme.primaryColor,
+                          size: 24,
+                        ),
                       ),
                       const SizedBox(width: 12),
                       const Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text('تسجيل فحص InBody وقياسات جديدة', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-                          Text('سجل قياسات المشترك لتتبع تطوره البدني', style: TextStyle(fontSize: 12, color: Colors.grey)),
+                          Text(
+                            'تسجيل فحص InBody وقياسات جديدة',
+                            style: TextStyle(
+                              fontSize: 18,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          Text(
+                            'سجل قياسات المشترك لتتبع تطوره البدني',
+                            style: TextStyle(fontSize: 12, color: Colors.grey),
+                          ),
                         ],
                       ),
                     ],
@@ -189,11 +214,15 @@ class _AddMeasurementDialogState extends State<AddMeasurementDialog> {
                               controller: _dateController,
                               decoration: const InputDecoration(
                                 labelText: 'تاريخ القياس *',
-                                prefixIcon: Icon(Icons.calendar_today, size: 18),
+                                prefixIcon: Icon(
+                                  Icons.calendar_today,
+                                  size: 18,
+                                ),
                                 border: OutlineInputBorder(),
                                 isDense: true,
                               ),
-                              validator: (v) => v == null || v.isEmpty ? 'مطلوب' : null,
+                              validator: (v) =>
+                                  v == null || v.isEmpty ? 'مطلوب' : null,
                             ),
                           ),
                           const SizedBox(width: 12),
@@ -209,11 +238,14 @@ class _AddMeasurementDialogState extends State<AddMeasurementDialog> {
                                 border: OutlineInputBorder(),
                                 isDense: true,
                               ),
-                              validator: (v) {
-                                if (v == null || v.isEmpty) return 'مطلوب';
-                                if (double.tryParse(v) == null) return 'رقم غير صحيح';
-                                return null;
-                              },
+                              validator: (v) => InputValidators.rangeError(
+                                v,
+                                label: 'الوزن',
+                                min: 20,
+                                max: 400,
+                                unit: 'كجم',
+                                requiredField: true,
+                              ),
                             ),
                           ),
                           const SizedBox(width: 12),
@@ -224,10 +256,20 @@ class _AddMeasurementDialogState extends State<AddMeasurementDialog> {
                               onChanged: (_) => _updateBmi(),
                               decoration: const InputDecoration(
                                 labelText: 'الطول (سم)',
-                                prefixIcon: Icon(Icons.height_rounded, size: 18),
+                                prefixIcon: Icon(
+                                  Icons.height_rounded,
+                                  size: 18,
+                                ),
                                 suffixText: 'سم',
                                 border: OutlineInputBorder(),
                                 isDense: true,
+                              ),
+                              validator: (v) => InputValidators.rangeError(
+                                v,
+                                label: 'الطول',
+                                min: 50,
+                                max: 250,
+                                unit: 'سم',
                               ),
                             ),
                           ),
@@ -238,7 +280,10 @@ class _AddMeasurementDialogState extends State<AddMeasurementDialog> {
                       if (_calculatedBmi > 0) ...[
                         const SizedBox(height: 12),
                         Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 10,
+                          ),
                           decoration: BoxDecoration(
                             color: Colors.blue.shade50,
                             borderRadius: BorderRadius.circular(12),
@@ -246,16 +291,33 @@ class _AddMeasurementDialogState extends State<AddMeasurementDialog> {
                           ),
                           child: Row(
                             children: [
-                              const Icon(Icons.info_outline_rounded, color: Colors.blue, size: 20),
+                              const Icon(
+                                Icons.info_outline_rounded,
+                                color: Colors.blue,
+                                size: 20,
+                              ),
                               const SizedBox(width: 8),
                               Text(
                                 'مؤشر كتلة الجسم (BMI): ${_calculatedBmi.toStringAsFixed(1)}',
-                                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Colors.blue),
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 13,
+                                  color: Colors.blue,
+                                ),
                               ),
                               const Spacer(),
                               Text(
-                                BodyMeasurement(memberId: 0, date: '', weight: 0, bmi: _calculatedBmi).bmiCategory,
-                                style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.blue.shade800),
+                                BodyMeasurement(
+                                  memberId: 0,
+                                  date: '',
+                                  weight: 0,
+                                  bmi: _calculatedBmi,
+                                ).bmiCategory,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.bold,
+                                  color: Colors.blue.shade800,
+                                ),
                               ),
                             ],
                           ),
@@ -263,7 +325,13 @@ class _AddMeasurementDialogState extends State<AddMeasurementDialog> {
                       ],
 
                       const SizedBox(height: 16),
-                      const Text('مؤشرات تحليل الجسم (InBody Analysis)', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                      const Text(
+                        'مؤشرات تحليل الجسم (InBody Analysis)',
+                        style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 14,
+                        ),
+                      ),
                       const SizedBox(height: 10),
 
                       // Fat %, Muscle, Water
@@ -275,10 +343,21 @@ class _AddMeasurementDialogState extends State<AddMeasurementDialog> {
                               keyboardType: TextInputType.number,
                               decoration: const InputDecoration(
                                 labelText: 'نسبة الدهون (%)',
-                                prefixIcon: Icon(Icons.local_fire_department_rounded, size: 18, color: Colors.deepOrange),
+                                prefixIcon: Icon(
+                                  Icons.local_fire_department_rounded,
+                                  size: 18,
+                                  color: Colors.deepOrange,
+                                ),
                                 suffixText: '%',
                                 border: OutlineInputBorder(),
                                 isDense: true,
+                              ),
+                              validator: (v) => InputValidators.rangeError(
+                                v,
+                                label: 'نسبة الدهون',
+                                min: 0,
+                                max: 100,
+                                unit: '%',
                               ),
                             ),
                           ),
@@ -289,10 +368,21 @@ class _AddMeasurementDialogState extends State<AddMeasurementDialog> {
                               keyboardType: TextInputType.number,
                               decoration: const InputDecoration(
                                 labelText: 'الكتلة العضلية (كجم)',
-                                prefixIcon: Icon(Icons.fitness_center_rounded, size: 18, color: Colors.purple),
+                                prefixIcon: Icon(
+                                  Icons.fitness_center_rounded,
+                                  size: 18,
+                                  color: Colors.purple,
+                                ),
                                 suffixText: 'كجم',
                                 border: OutlineInputBorder(),
                                 isDense: true,
+                              ),
+                              validator: (v) => InputValidators.rangeError(
+                                v,
+                                label: 'الكتلة العضلية',
+                                min: 0,
+                                max: 100,
+                                unit: 'كجم',
                               ),
                             ),
                           ),
@@ -303,10 +393,21 @@ class _AddMeasurementDialogState extends State<AddMeasurementDialog> {
                               keyboardType: TextInputType.number,
                               decoration: const InputDecoration(
                                 labelText: 'نسبة الماء والسوائل (%)',
-                                prefixIcon: Icon(Icons.water_drop_rounded, size: 18, color: Colors.blue),
+                                prefixIcon: Icon(
+                                  Icons.water_drop_rounded,
+                                  size: 18,
+                                  color: Colors.blue,
+                                ),
                                 suffixText: '%',
                                 border: OutlineInputBorder(),
                                 isDense: true,
+                              ),
+                              validator: (v) => InputValidators.rangeError(
+                                v,
+                                label: 'نسبة الماء',
+                                min: 0,
+                                max: 100,
+                                unit: '%',
                               ),
                             ),
                           ),
@@ -314,7 +415,13 @@ class _AddMeasurementDialogState extends State<AddMeasurementDialog> {
                       ),
 
                       const SizedBox(height: 16),
-                      const Text('القياسات بالسنتيمتر (Circumferences)', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                      const Text(
+                        'القياسات بالسنتيمتر (Circumferences)',
+                        style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 14,
+                        ),
+                      ),
                       const SizedBox(height: 10),
 
                       // Chest, Waist, Arms, Thighs
@@ -330,6 +437,13 @@ class _AddMeasurementDialogState extends State<AddMeasurementDialog> {
                                 border: OutlineInputBorder(),
                                 isDense: true,
                               ),
+                              validator: (v) => InputValidators.rangeError(
+                                v,
+                                label: 'الصدر',
+                                min: 10,
+                                max: 300,
+                                unit: 'سم',
+                              ),
                             ),
                           ),
                           const SizedBox(width: 10),
@@ -342,6 +456,13 @@ class _AddMeasurementDialogState extends State<AddMeasurementDialog> {
                                 suffixText: 'سم',
                                 border: OutlineInputBorder(),
                                 isDense: true,
+                              ),
+                              validator: (v) => InputValidators.rangeError(
+                                v,
+                                label: 'الوسط',
+                                min: 10,
+                                max: 300,
+                                unit: 'سم',
                               ),
                             ),
                           ),
@@ -356,6 +477,13 @@ class _AddMeasurementDialogState extends State<AddMeasurementDialog> {
                                 border: OutlineInputBorder(),
                                 isDense: true,
                               ),
+                              validator: (v) => InputValidators.rangeError(
+                                v,
+                                label: 'الذراع',
+                                min: 10,
+                                max: 300,
+                                unit: 'سم',
+                              ),
                             ),
                           ),
                           const SizedBox(width: 10),
@@ -369,6 +497,13 @@ class _AddMeasurementDialogState extends State<AddMeasurementDialog> {
                                 border: OutlineInputBorder(),
                                 isDense: true,
                               ),
+                              validator: (v) => InputValidators.rangeError(
+                                v,
+                                label: 'الفخذ',
+                                min: 10,
+                                max: 300,
+                                unit: 'سم',
+                              ),
                             ),
                           ),
                         ],
@@ -379,7 +514,8 @@ class _AddMeasurementDialogState extends State<AddMeasurementDialog> {
                         controller: _notesController,
                         maxLines: 2,
                         decoration: const InputDecoration(
-                          labelText: 'ملاحظات وتوصيات المدرب (النظام الغذائي / التمارين)',
+                          labelText:
+                              'ملاحظات وتوصيات المدرب (النظام الغذائي / التمارين)',
                           prefixIcon: Icon(Icons.note_alt_outlined),
                           border: OutlineInputBorder(),
                           isDense: true,
@@ -402,12 +538,27 @@ class _AddMeasurementDialogState extends State<AddMeasurementDialog> {
                   const SizedBox(width: 12),
                   ElevatedButton.icon(
                     onPressed: _submit,
-                    icon: const Icon(Icons.check_circle_rounded, color: Colors.white, size: 18),
-                    label: const Text('حفظ القياسات', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+                    icon: const Icon(
+                      Icons.check_circle_rounded,
+                      color: Colors.white,
+                      size: 18,
+                    ),
+                    label: const Text(
+                      'حفظ القياسات',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
                     style: ElevatedButton.styleFrom(
                       backgroundColor: AppTheme.primaryColor,
-                      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 20,
+                        vertical: 12,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
                     ),
                   ),
                 ],

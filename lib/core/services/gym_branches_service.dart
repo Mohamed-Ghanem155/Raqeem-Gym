@@ -1,6 +1,8 @@
 import 'package:flutter/foundation.dart';
 import 'package:sqflite/sqflite.dart';
 
+import '../utils/input_validators.dart';
+
 class GymBranch {
   final int? id;
   final String name;
@@ -115,6 +117,11 @@ class GymBranchesService {
     bool isMain = false,
     String? notes,
   }) async {
+    if (name.trim().isEmpty) {
+      throw ArgumentError('يرجى كتابة اسم الفرع');
+    }
+    final phoneErr = InputValidators.phoneError(phone);
+    if (phoneErr != null) throw ArgumentError(phoneErr);
     if (isMain) {
       await database.update('gym_branches', {'isMain': 0});
     }
@@ -130,6 +137,8 @@ class GymBranchesService {
 
   Future<void> updateBranch(GymBranch branch) async {
     if (branch.id == null) return;
+    final phoneErr = InputValidators.phoneError(branch.phone);
+    if (phoneErr != null) throw ArgumentError(phoneErr);
     if (branch.isMain) {
       await database.update('gym_branches', {'isMain': 0});
     }
@@ -159,7 +168,8 @@ class GymBranchesService {
       List<dynamic> args = [];
 
       if (branchId != null) {
-        where.add('branchId = ?');
+        // صالة قديمة بلا فرع تظهر ولا تختفي (C-D5).
+        where.add('(branchId IS NULL OR branchId = ?)');
         args.add(branchId);
       }
       if (type != null && type.isNotEmpty && type != 'الكل') {
@@ -188,6 +198,12 @@ class GymBranchesService {
     int capacity = 30,
     String? notes,
   }) async {
+    if (name.trim().isEmpty) {
+      throw ArgumentError('يرجى إدخال اسم الصالة');
+    }
+    if (capacity <= 0) {
+      throw ArgumentError('الطاقة الاستيعابية يجب أن تكون أكبر من صفر');
+    }
     return await database.insert('gym_halls', {
       'branchId': branchId,
       'branchName': branchName,

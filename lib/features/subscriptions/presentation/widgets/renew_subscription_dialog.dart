@@ -10,7 +10,13 @@ import 'package:gym/core/utils/platform_utils.dart';
 
 class RenewSubscriptionDialog extends StatefulWidget {
   final Subscription subscription;
-  final Function(String newType, double price, String newEndDate, String paymentMethod) onRenew;
+  final Function(
+    String newType,
+    double price,
+    String newEndDate,
+    String paymentMethod,
+  )
+  onRenew;
 
   const RenewSubscriptionDialog({
     super.key,
@@ -19,31 +25,41 @@ class RenewSubscriptionDialog extends StatefulWidget {
   });
 
   @override
-  State<RenewSubscriptionDialog> createState() => _RenewSubscriptionDialogState();
+  State<RenewSubscriptionDialog> createState() =>
+      _RenewSubscriptionDialogState();
 }
 
 class _RenewSubscriptionDialogState extends State<RenewSubscriptionDialog> {
   final _formKey = GlobalKey<FormState>();
   late TextEditingController _priceController;
   String _subType = 'شهر';
+  bool _priceEditedManually = false;
   String _paymentMethod = 'نقدي';
 
   @override
   void initState() {
     super.initState();
     final types = ['شهر', '3 شهور', '6 شهور', 'سنة'];
-    _subType = types.contains(widget.subscription.type) ? widget.subscription.type : 'شهر';
-    final initialPrice = widget.subscription.price > 0 ? widget.subscription.price.toStringAsFixed(0) : _suggestPrice(_subType);
+    _subType = types.contains(widget.subscription.type)
+        ? widget.subscription.type
+        : 'شهر';
+    final initialPrice = widget.subscription.price > 0
+        ? widget.subscription.price.toStringAsFixed(2)
+        : _suggestPrice(_subType);
     _priceController = TextEditingController(text: initialPrice);
   }
 
   String _suggestPrice(String type) {
     switch (type) {
-      case '3 شهور': return '800';
-      case '6 شهور': return '1500';
-      case 'سنة': return '2500';
+      case '3 شهور':
+        return '800';
+      case '6 شهور':
+        return '1500';
+      case 'سنة':
+        return '2500';
       case 'شهر':
-      default: return '300';
+      default:
+        return '300';
     }
   }
 
@@ -59,7 +75,7 @@ class _RenewSubscriptionDialogState extends State<RenewSubscriptionDialog> {
     } catch (_) {
       baseDate = DateTime.now();
     }
-    
+
     DateTime newEndDate;
     if (_subType == 'شهر') {
       newEndDate = baseDate.add(const Duration(days: 30));
@@ -92,7 +108,10 @@ class _RenewSubscriptionDialogState extends State<RenewSubscriptionDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: Text('تجديد اشتراك - ${widget.subscription.memberName}', style: const TextStyle(fontWeight: FontWeight.bold)),
+      title: Text(
+        'تجديد اشتراك - ${widget.subscription.memberName}',
+        style: const TextStyle(fontWeight: FontWeight.bold),
+      ),
       content: SizedBox(
         width: PlatformUtils.dialogWidth(context, 440),
         child: Form(
@@ -102,7 +121,10 @@ class _RenewSubscriptionDialogState extends State<RenewSubscriptionDialog> {
             children: [
               DropdownButtonFormField<String>(
                 initialValue: _subType,
-                decoration: const InputDecoration(labelText: 'نوع الاشتراك الجديد', border: OutlineInputBorder()),
+                decoration: const InputDecoration(
+                  labelText: 'نوع الاشتراك الجديد',
+                  border: OutlineInputBorder(),
+                ),
                 items: ['شهر', '3 شهور', '6 شهور', 'سنة'].map((type) {
                   return DropdownMenuItem(value: type, child: Text(type));
                 }).toList(),
@@ -110,7 +132,9 @@ class _RenewSubscriptionDialogState extends State<RenewSubscriptionDialog> {
                   if (val != null) {
                     setState(() {
                       _subType = val;
-                      _priceController.text = _suggestPrice(val);
+                      if (!_priceEditedManually) {
+                        _priceController.text = _suggestPrice(val);
+                      }
                     });
                   }
                 },
@@ -118,12 +142,15 @@ class _RenewSubscriptionDialogState extends State<RenewSubscriptionDialog> {
               const SizedBox(height: 16),
               CustomTextFieldWidget(
                 controller: _priceController,
-                labelText: 'المبلغ المدفوع (${sl<GymProfileService>().profile.currency})',
+                labelText:
+                    'المبلغ المدفوع (${sl<GymProfileService>().profile.currency})',
                 keyboardType: TextInputType.number,
+                onChanged: (_) => _priceEditedManually = true,
                 validator: (val) {
                   if (val == null || val.isEmpty) return 'الرجاء إدخال المبلغ';
                   final parsed = double.tryParse(val);
-                  if (parsed == null || parsed <= 0) return 'الرجاء إدخال مبلغ صحيح أكبر من صفر';
+                  if (parsed == null || parsed <= 0)
+                    return 'الرجاء إدخال مبلغ صحيح أكبر من صفر';
                   return null;
                 },
               ),
@@ -146,16 +173,39 @@ class _RenewSubscriptionDialogState extends State<RenewSubscriptionDialog> {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        const Text('الانتهاء الحالي:', style: TextStyle(color: Colors.grey, fontSize: 12)),
-                        Text(widget.subscription.endDate, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
+                        const Text(
+                          'الانتهاء الحالي:',
+                          style: TextStyle(color: Colors.grey, fontSize: 12),
+                        ),
+                        Text(
+                          widget.subscription.endDate,
+                          style: const TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 12,
+                          ),
+                        ),
                       ],
                     ),
                     const Divider(height: 14),
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        const Text('الانتهاء الجديد بعد التمديد:', style: TextStyle(color: Colors.blue, fontWeight: FontWeight.bold, fontSize: 12)),
-                        Text(_computeNewEndDate(), style: const TextStyle(color: Colors.green, fontWeight: FontWeight.bold, fontSize: 13)),
+                        const Text(
+                          'الانتهاء الجديد بعد التمديد:',
+                          style: TextStyle(
+                            color: Colors.blue,
+                            fontWeight: FontWeight.bold,
+                            fontSize: 12,
+                          ),
+                        ),
+                        Text(
+                          _computeNewEndDate(),
+                          style: const TextStyle(
+                            color: Colors.green,
+                            fontWeight: FontWeight.bold,
+                            fontSize: 13,
+                          ),
+                        ),
                       ],
                     ),
                   ],
@@ -170,10 +220,7 @@ class _RenewSubscriptionDialogState extends State<RenewSubscriptionDialog> {
           onPressed: () => Navigator.of(context).pop(),
           child: const Text('إلغاء', style: TextStyle(color: Colors.red)),
         ),
-        ElevatedButton(
-          onPressed: _submit,
-          child: const Text('تأكيد التجديد'),
-        ),
+        ElevatedButton(onPressed: _submit, child: const Text('تأكيد التجديد')),
       ],
     );
   }

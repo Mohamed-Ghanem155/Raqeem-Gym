@@ -22,7 +22,7 @@ class PaymentsLocalDataSourceImpl implements PaymentsLocalDataSource {
           await BranchScopeService(database: database).activeBranchId();
       final List<Map<String, dynamic>> maps = await database.query(
         'payments',
-        where: branchId == null ? null : 'branchId = ?',
+        where: branchId == null ? null : '(branchId IS NULL OR branchId = ?)',
         whereArgs: branchId == null ? null : [branchId],
         orderBy: 'id DESC', // Latest first
       );

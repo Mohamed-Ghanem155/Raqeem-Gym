@@ -53,17 +53,35 @@ class _ErpPageState extends State<ErpPage> with SingleTickerProviderStateMixin {
     AuditTab(),
   ];
 
+  Map<String, int> _summary = const {
+    'suppliers': 0,
+    'treasuries': 0,
+    'passes': 0,
+  };
+
   @override
   void initState() {
     super.initState();
     _tabController = TabController(length: _tabs.length, vsync: this);
     _tabController.addListener(() {
-      if (!_tabController.indexIsChanging && mounted) setState(() {});
+      if (!_tabController.indexIsChanging && mounted) {
+        setState(() {});
+        _refreshSummary();
+      }
     });
+    // أي إضافة/تعديل/حذف داخل التبويبات يحدّث شيبس العدّ فورًا (C-D6).
+    _service.changes.addListener(_refreshSummary);
+    _refreshSummary();
+  }
+
+  Future<void> _refreshSummary() async {
+    final summary = await _fetchSummary();
+    if (mounted) setState(() => _summary = summary);
   }
 
   @override
   void dispose() {
+    _service.changes.removeListener(_refreshSummary);
     _tabController.dispose();
     super.dispose();
   }
@@ -116,20 +134,14 @@ class _ErpPageState extends State<ErpPage> with SingleTickerProviderStateMixin {
                   subtitle: 'إدارة الموردين والمشتريات والمصروفات والخزائن والمخزون والصلاحيات وسجل التدقيق',
                 ),
                 const SizedBox(height: 14),
-                FutureBuilder<Map<String, int>>(
-                  future: _fetchSummary(),
-                  builder: (context, snap) {
-                    final data = snap.data ?? {};
-                    return Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: [
-                        _chip('الموردون', data['suppliers'] ?? 0),
-                        _chip('الخزائن', data['treasuries'] ?? 0),
-                        _chip('تذاكر اليوم', data['passes'] ?? 0),
-                      ],
-                    );
-                  },
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    _chip('الموردون', _summary['suppliers'] ?? 0),
+                    _chip('الخزائن', _summary['treasuries'] ?? 0),
+                    _chip('تذاكر اليوم', _summary['passes'] ?? 0),
+                  ],
                 ),
                 const SizedBox(height: 16),
                 CustomCardWidget(

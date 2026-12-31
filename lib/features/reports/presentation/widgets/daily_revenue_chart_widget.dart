@@ -4,6 +4,7 @@ import '../../../../core/widgets/custom_card_widget.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/services/gym_profile_service.dart';
 import '../../../../injection_container.dart';
+import '../../../../core/utils/app_format.dart';
 
 class DailyRevenueChartWidget extends StatelessWidget {
   final List<Map<String, dynamic>> dailyFinancials;
@@ -99,7 +100,7 @@ class DailyRevenueChartWidget extends StatelessWidget {
                   const SizedBox(width: 6),
                   Flexible(
                     child: Text(
-                      'أعلى إيراد يومي: ${highestIncomeVal.toStringAsFixed(0)} ${sl<GymProfileService>().profile.currency} (بتاريخ $highestIncomeDate)',
+                      'أعلى إيراد يومي: ${AppFormat.money(highestIncomeVal, sl<GymProfileService>().profile.currency)} (بتاريخ $highestIncomeDate)',
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(color: Colors.green, fontWeight: FontWeight.bold, fontSize: 12),
@@ -134,7 +135,7 @@ class DailyRevenueChartWidget extends StatelessWidget {
                         // Value label on top
                         if (inc > 0)
                           Text(
-                            inc.toStringAsFixed(0),
+                            AppFormat.amount(inc),
                             style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.green),
                           ),
                         const SizedBox(height: 4),
@@ -145,7 +146,7 @@ class DailyRevenueChartWidget extends StatelessWidget {
                           children: [
                             // Income bar
                             Tooltip(
-                              message: 'إيراد: ${inc.toStringAsFixed(0)} ${sl<GymProfileService>().profile.currency} ($date)',
+                              message: 'إيراد: ${AppFormat.money(inc, sl<GymProfileService>().profile.currency)} ($date)',
                               child: Container(
                                 width: 14,
                                 height: max(incHeight, 4),
@@ -158,7 +159,7 @@ class DailyRevenueChartWidget extends StatelessWidget {
                             const SizedBox(width: 3),
                             // Expense bar
                             Tooltip(
-                              message: 'مصروف: ${exp.toStringAsFixed(0)} ${sl<GymProfileService>().profile.currency} ($date)',
+                              message: 'مصروف: ${AppFormat.money(exp, sl<GymProfileService>().profile.currency)} ($date)',
                               child: Container(
                                 width: 14,
                                 height: max(expHeight, 4),

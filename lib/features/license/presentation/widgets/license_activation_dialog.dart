@@ -31,6 +31,7 @@ class _LicenseActivationDialogState extends State<LicenseActivationDialog> {
   String? _errorMessage;
   bool _isSuccess = false;
   bool _isTrialAvailable = true;
+  bool _copied = false;
   String _activatedTierText = '🎉 تم تفعيل رخصة البرنامج بنجاح! جاري الدخول...';
 
   @override
@@ -66,19 +67,28 @@ class _LicenseActivationDialogState extends State<LicenseActivationDialog> {
 
   void _copyMachineId() {
     Clipboard.setData(ClipboardData(text: _machineId));
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('✅ تم نسخ كود الجهاز إلى الحافظة بنجاح! أرسله للمطور لإصدار الترخيص.'),
-        backgroundColor: Colors.teal,
-      ),
-    );
+    // تأكيد ظاهر داخل الديالوج نفسه — SnackBar يختفي خلف حاجزه (C-D10).
+    setState(() => _copied = true);
+  }
+
+  /// رسالة عربية بسيطة بلا نص تقني خام من مكتبة التوقيع.
+  String _plainLicenseError(LicenseInfo result) {
+    final raw = result.errorMessage ?? '';
+    if (raw.contains('مخصص لجهاز') ||
+        raw.contains('انتهت صلاحية') ||
+        raw.contains('مخصص لتطبيق') ||
+        raw.contains('ليس كود ترخيص')) {
+      return raw;
+    }
+    return 'كود الترخيص غير صحيح — تأكد أنك نسخته كاملًا كما استلمته، '
+        'وأن هذا الكود صادر لكود هذا الجهاز الظاهر أعلاه.';
   }
 
   Future<void> _activate() async {
     final token = _tokenController.text.trim();
     if (token.isEmpty) {
       setState(() {
-        _errorMessage = 'يرجى لصق كود الترخيص المستلم من المطور أولاً.';
+        _errorMessage = 'الصق كود الترخيص المستلم أولًا ثم اضغط تفعيل.';
       });
       return;
     }
@@ -118,7 +128,7 @@ class _LicenseActivationDialogState extends State<LicenseActivationDialog> {
       } else {
         AudioFeedbackService.playWarning();
         setState(() {
-          _errorMessage = result.errorMessage ?? result.statusArabic;
+          _errorMessage = _plainLicenseError(result);
         });
       }
     }
@@ -261,13 +271,28 @@ class _LicenseActivationDialogState extends State<LicenseActivationDialog> {
                                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                                   visualDensity: VisualDensity.compact,
                                 ),
-                                icon: const Icon(Icons.copy_rounded, size: 14),
-                                label: const Text('نسخ الكود', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                                icon: Icon(
+                                    _copied
+                                        ? Icons.check_circle_rounded
+                                        : Icons.copy_rounded,
+                                    size: 14),
+                                label: Text(_copied ? 'تم النسخ ✓' : 'نسخ الكود',
+                                    style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
                                 onPressed: _copyMachineId,
                               ),
                             ],
                           ),
                           const SizedBox(height: 6),
+                          if (_copied) ...[
+                            const Text(
+                              '✅ تم نسخ كود الجهاز — الصقه الآن في رسالتك للمطوّر لإصدار الترخيص.',
+                              style: TextStyle(
+                                  color: Colors.teal,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.bold),
+                            ),
+                            const SizedBox(height: 6),
+                          ],
                           SelectableText(
                             _machineId,
                             style: const TextStyle(
@@ -308,6 +333,11 @@ class _LicenseActivationDialogState extends State<LicenseActivationDialog> {
                     TextField(
                       controller: _tokenController,
                       maxLines: 4,
+                      onChanged: (_) {
+                        if (_errorMessage != null) {
+                          setState(() => _errorMessage = null);
+                        }
+                      },
                       style: const TextStyle(fontFamily: 'Consolas', fontSize: 11),
                       decoration: InputDecoration(
                         hintText: 'eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9...',

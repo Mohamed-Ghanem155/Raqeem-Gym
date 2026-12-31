@@ -2,6 +2,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:file_picker/file_picker.dart';
 import '../../../../core/utils/export_directory.dart';
+import '../../../../core/utils/input_validators.dart';
 import 'package:intl/intl.dart';
 import '../../../../core/widgets/custom_header_widget.dart';
 import '../../../../core/widgets/custom_card_widget.dart';
@@ -92,6 +93,14 @@ class _SettingsPageState extends State<SettingsPage> {
       );
       return;
     }
+    final phoneError =
+        InputValidators.phoneError(_gymPhoneController.text);
+    if (phoneError != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('❌ $phoneError'), backgroundColor: Colors.red),
+      );
+      return;
+    }
     if (currency.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -109,7 +118,20 @@ class _SettingsPageState extends State<SettingsPage> {
       slogan: _gymSloganController.text.trim(),
       currency: currency,
     );
-    await _profileService.updateProfile(updated);
+    try {
+      await _profileService.updateProfile(updated);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+                '❌ ${InputValidators.friendlyError(e, fallback: 'تعذّر حفظ بيانات الجيم — راجع البيانات وحاول مرة أخرى')}'),
+            backgroundColor: Colors.red,
+          ),
+        );
+      }
+      return;
+    }
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -161,7 +183,7 @@ class _SettingsPageState extends State<SettingsPage> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('❌ خطأ أثناء النسخ الاحتياطي: $e'),
+            content: Text('❌ ${InputValidators.friendlyError(e, fallback: 'تعذّر إنشاء النسخة الاحتياطية — راجع مساحة القرص وصلاحيات مجلد المستندات')}'),
             backgroundColor: Colors.red,
           ),
         );
@@ -194,7 +216,7 @@ class _SettingsPageState extends State<SettingsPage> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('تعذر قراءة المفتاح: $e')),
+          SnackBar(content: Text(InputValidators.friendlyError(e, fallback: 'تعذّرت قراءة مفتاح التشفير على هذا الجهاز'))),
         );
       }
     }
@@ -226,7 +248,18 @@ class _SettingsPageState extends State<SettingsPage> {
         ],
       ),
     );
-    if (ok != true || controller.text.trim().isEmpty) return;
+    if (ok != true) return;
+    if (controller.text.trim().isEmpty) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('المفتاح غير صحيح — الصق مفتاح التشفير أولًا'),
+            backgroundColor: Colors.red,
+          ),
+        );
+      }
+      return;
+    }
     try {
       await di.sl<SecureCryptoService>().importKeyBase64(controller.text);
       if (mounted) {
@@ -240,7 +273,7 @@ class _SettingsPageState extends State<SettingsPage> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('مفتاح غير صالح: $e'), backgroundColor: Colors.red),
+          SnackBar(content: Text(InputValidators.friendlyError(e, fallback: 'المفتاح غير صحيح — الصق مفتاح التشفير كاملًا كما نسخته من الجهاز السابق')), backgroundColor: Colors.red),
         );
       }
     }
@@ -330,7 +363,7 @@ class _SettingsPageState extends State<SettingsPage> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('❌ خطأ أثناء اكتشاف الفلاشات: $e'),
+            content: Text('❌ ${InputValidators.friendlyError(e, fallback: 'تعذّر اكتشاف فلاشات USB — تأكد من توصيل الفلاشة وحاول مرة أخرى')}'),
             backgroundColor: Colors.red,
           ),
         );
@@ -365,7 +398,7 @@ class _SettingsPageState extends State<SettingsPage> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('❌ خطأ أثناء التصدير: $e'),
+            content: Text('❌ ${InputValidators.friendlyError(e, fallback: 'تعذّر تصدير النسخة الاحتياطية — جرّب «نسخ الآن» ثم «سجل النسخ المحفوظة»')}'),
             backgroundColor: Colors.red,
           ),
         );
@@ -409,7 +442,7 @@ class _SettingsPageState extends State<SettingsPage> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('❌ خطأ أثناء اختيار الملف: $e'),
+            content: Text('❌ ${InputValidators.friendlyError(e, fallback: 'تعذّر اختيار ملف النسخة — استخدم «سجل النسخ المحفوظة» للاستعادة من داخل التطبيق')}'),
             backgroundColor: Colors.red,
           ),
         );
@@ -505,7 +538,7 @@ class _SettingsPageState extends State<SettingsPage> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('❌ خطأ أثناء الاستعادة: $e'),
+            content: Text('❌ ${InputValidators.friendlyError(e, fallback: 'تعذّرت استعادة النسخة — تأكد أن الملف نسخة صحيحة من هذا البرنامج ومفتاح التشفير مطابق')}'),
             backgroundColor: Colors.red,
           ),
         );

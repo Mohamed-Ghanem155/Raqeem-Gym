@@ -1,4 +1,4 @@
-﻿import 'dart:convert';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
@@ -17,10 +17,7 @@ enum LicenseStatus {
   unlicensed,
 }
 
-enum LicenseTier {
-  standard,
-  premium,
-}
+enum LicenseTier { standard, premium }
 
 class LicenseInfo {
   final LicenseStatus status;
@@ -48,9 +45,9 @@ class LicenseInfo {
   /// هل يسمح البرنامج بالعمل الآن (ترخيص ساري أو تجربة نشطة فقط)؟
   bool get isUsable => isValid || isTrialMode;
 
-  bool get isPremium =>
-      (isValid && tier == LicenseTier.premium) || isTrialMode;
-  bool get isStandard => isValid && tier == LicenseTier.standard && !isTrialMode;
+  bool get isPremium => (isValid && tier == LicenseTier.premium) || isTrialMode;
+  bool get isStandard =>
+      isValid && tier == LicenseTier.standard && !isTrialMode;
 
   bool get isUnlicensed => status == LicenseStatus.unlicensed;
 
@@ -62,7 +59,9 @@ class LicenseInfo {
 
   String get tierArabic {
     if (isTrialMode) return 'النسخة التجريبية (15 يوماً) ⏳';
-    return tier == LicenseTier.premium ? 'الباقة الاحترافية (PRO 👑)' : 'الباقة الأساسية (Standard 🛡️)';
+    return tier == LicenseTier.premium
+        ? 'الباقة الاحترافية (PRO 👑)'
+        : 'الباقة الأساسية (Standard 🛡️)';
   }
 
   String get trialInfo {
@@ -115,7 +114,7 @@ class LicensingService {
 
   /// مدة النسخة التجريبية المجانية بالأيام (نصف شهر = 15 يوماً).
   static const int trialDays = 15;
-  
+
   /// أسعار الاشتراكات الشهرية (بالجنيه المصري)
   static const int standardMonthlyPrice = 200;
   static const int premiumMonthlyPrice = 300;
@@ -138,8 +137,8 @@ XQIDAQAB
     required this.database,
     SecureCryptoService? crypto,
     String? publicKeyPem,
-  })  : _crypto = crypto ?? SecureCryptoService(),
-        _publicKeyPem = publicKeyPem ?? publicKeyPemDefault {
+  }) : _crypto = crypto ?? SecureCryptoService(),
+       _publicKeyPem = publicKeyPem ?? publicKeyPemDefault {
     licenseNotifier = ValueNotifier<LicenseInfo>(
       const LicenseInfo(
         status: LicenseStatus.unlicensed,
@@ -175,20 +174,24 @@ XQIDAQAB
         }
       }
     } catch (e) {
-      debugPrint('[LicensingService] DB read installation_machine_id error: $e');
+      debugPrint(
+        '[LicensingService] DB read installation_machine_id error: $e',
+      );
     }
 
     // 2. On Windows: Try reading the hardware MachineGuid from Registry
     if (Platform.isWindows) {
       try {
-        final result = await Process.run(
-          'cmd',
-          ['/c', 'reg query HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Cryptography /v MachineGuid'],
-        );
+        final result = await Process.run('cmd', [
+          '/c',
+          'reg query HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Cryptography /v MachineGuid',
+        ]);
 
         if (result.exitCode == 0) {
           final output = result.stdout.toString();
-          final match = RegExp(r'MachineGuid\s+REG_SZ\s+([A-Fa-f0-9\-]+)').firstMatch(output);
+          final match = RegExp(
+            r'MachineGuid\s+REG_SZ\s+([A-Fa-f0-9\-]+)',
+          ).firstMatch(output);
           if (match != null && match.group(1) != null) {
             final guid = match.group(1)!.trim().toUpperCase();
             _cachedMachineId = guid;
@@ -204,8 +207,16 @@ XQIDAQAB
     // 3. Fallback for Android / non-Windows: Generate a stable, persistent unique ID
     // and persist it permanently in SQLite so it never changes for this device.
     final rand = Random();
-    final p1 = rand.nextInt(0xFFFFFF).toRadixString(16).padLeft(6, '0').toUpperCase();
-    final p2 = rand.nextInt(0xFFFFFF).toRadixString(16).padLeft(6, '0').toUpperCase();
+    final p1 = rand
+        .nextInt(0xFFFFFF)
+        .toRadixString(16)
+        .padLeft(6, '0')
+        .toUpperCase();
+    final p2 = rand
+        .nextInt(0xFFFFFF)
+        .toRadixString(16)
+        .padLeft(6, '0')
+        .toUpperCase();
     final fallback = 'GYM-AND-$p1-$p2';
 
     _cachedMachineId = fallback;
@@ -215,11 +226,10 @@ XQIDAQAB
 
   Future<void> _persistMachineId(String id) async {
     try {
-      await database.insert(
-        'app_settings',
-        {'key': 'installation_machine_id', 'value': id},
-        conflictAlgorithm: ConflictAlgorithm.replace,
-      );
+      await database.insert('app_settings', {
+        'key': 'installation_machine_id',
+        'value': id,
+      }, conflictAlgorithm: ConflictAlgorithm.replace);
     } catch (e) {
       debugPrint('[LicensingService] Failed to persist machine ID: $e');
     }
@@ -261,7 +271,7 @@ XQIDAQAB
       final info = LicenseInfo(
         status: LicenseStatus.invalidSignature,
         machineId: machineId,
-        errorMessage: 'خطأ أثناء قراءة الترخيص: $e',
+        errorMessage: 'تعذّرت قراءة كود الترخيص — تأكد من الكود وحاول مرة أخرى',
       );
       licenseNotifier.value = info;
       return info;
@@ -273,7 +283,8 @@ XQIDAQAB
     late String dirPath;
     if (Platform.isWindows) {
       // احتفظ بمسار الويندوز الحالي عشان ملفات التجربة القديمة تفضل مقروءة.
-      final localAppData = Platform.environment['LOCALAPPDATA'] ??
+      final localAppData =
+          Platform.environment['LOCALAPPDATA'] ??
           Platform.environment['APPDATA'] ??
           r'C:\ProgramData';
       dirPath = '$localAppData\\RaqeemGym';
@@ -282,8 +293,9 @@ XQIDAQAB
       // القديمة تفضل مقروءة. أندرويد/iOS: HOME غالبًا مش متاح أو للقراءة فقط،
       // فنرجع لمجلد التطبيق المضمون.
       final home = Platform.environment['HOME'];
-      final legacy =
-          home != null && home.isNotEmpty ? Directory('$home/.raqeem_gym') : null;
+      final legacy = home != null && home.isNotEmpty
+          ? Directory('$home/.raqeem_gym')
+          : null;
       var usableLegacy = false;
       if (legacy != null) {
         try {
@@ -312,9 +324,10 @@ XQIDAQAB
     final key = legacy
         ? await _crypto.exportKeyBase64()
         : await _crypto.derivedKeyBase64('trial-hmac-v1');
-    final mac = Hmac(sha256, utf8.encode(key))
-        .convert(utf8.encode('$iso|$machineId'))
-        .toString();
+    final mac = Hmac(
+      sha256,
+      utf8.encode(key),
+    ).convert(utf8.encode('$iso|$machineId')).toString();
     return legacy ? mac : 'v2:$mac';
   }
 
@@ -335,16 +348,21 @@ XQIDAQAB
 
     // 1. فحص قاعدة البيانات SQLite
     try {
-      final rows = await database.query('app_settings',
-          where: 'key IN (?, ?, ?)',
-          whereArgs: [trialSettingKey, trialConsumedKey, trialSignatureKey]);
+      final rows = await database.query(
+        'app_settings',
+        where: 'key IN (?, ?, ?)',
+        whereArgs: [trialSettingKey, trialConsumedKey, trialSignatureKey],
+      );
       for (final r in rows) {
         final k = r['key'] as String?;
         final v = (r['value'] as String? ?? '').trim();
         if (k == trialSettingKey && v.isNotEmpty) {
           final d = DateTime.tryParse(v);
           if (d != null) {
-            earliestStartedAt = (earliestStartedAt == null || d.isBefore(earliestStartedAt)) ? d : earliestStartedAt;
+            earliestStartedAt =
+                (earliestStartedAt == null || d.isBefore(earliestStartedAt))
+                ? d
+                : earliestStartedAt;
           }
         } else if (k == trialConsumedKey && v == '1') {
           isConsumed = true;
@@ -362,18 +380,27 @@ XQIDAQAB
         final res = await Process.run('reg', ['query', registryTrialKey]);
         if (res.exitCode == 0) {
           final out = res.stdout.toString();
-          final mStarted = RegExp(r'TrialStartedAt\s+REG_SZ\s+([^\r\n]+)').firstMatch(out);
+          final mStarted = RegExp(
+            r'TrialStartedAt\s+REG_SZ\s+([^\r\n]+)',
+          ).firstMatch(out);
           if (mStarted != null && mStarted.group(1) != null) {
             final d = DateTime.tryParse(mStarted.group(1)!.trim());
             if (d != null) {
-              earliestStartedAt = (earliestStartedAt == null || d.isBefore(earliestStartedAt)) ? d : earliestStartedAt;
+              earliestStartedAt =
+                  (earliestStartedAt == null || d.isBefore(earliestStartedAt))
+                  ? d
+                  : earliestStartedAt;
             }
           }
-          final mConsumed = RegExp(r'TrialConsumed\s+REG_SZ\s+([^\r\n]+)').firstMatch(out);
+          final mConsumed = RegExp(
+            r'TrialConsumed\s+REG_SZ\s+([^\r\n]+)',
+          ).firstMatch(out);
           if (mConsumed != null && mConsumed.group(1)?.trim() == '1') {
             isConsumed = true;
           }
-          final mSig = RegExp(r'TrialSig\s+REG_SZ\s+([^\r\n]+)').firstMatch(out);
+          final mSig = RegExp(
+            r'TrialSig\s+REG_SZ\s+([^\r\n]+)',
+          ).firstMatch(out);
           if (mSig != null && mSig.group(1)!.trim().isNotEmpty) {
             storedSig = mSig.group(1)!.trim();
           }
@@ -392,7 +419,10 @@ XQIDAQAB
         if (parts.isNotEmpty) {
           final d = DateTime.tryParse(parts[0].trim());
           if (d != null) {
-            earliestStartedAt = (earliestStartedAt == null || d.isBefore(earliestStartedAt)) ? d : earliestStartedAt;
+            earliestStartedAt =
+                (earliestStartedAt == null || d.isBefore(earliestStartedAt))
+                ? d
+                : earliestStartedAt;
           }
         }
         if (parts.length > 1 && parts[1].trim() == 'CONSUMED') {
@@ -413,7 +443,10 @@ XQIDAQAB
     // أي تعديل على تاريخ البداية يكسر التوقيع → نعتبر التجربة مستهلكة.
     if (storedSig != null && storedSig.isNotEmpty) {
       final expected = storedSig.startsWith('v2:')
-          ? await _trialSignature(earliestStartedAt.toIso8601String(), machineId)
+          ? await _trialSignature(
+              earliestStartedAt.toIso8601String(),
+              machineId,
+            )
           : await _trialSignature(
               earliestStartedAt.toIso8601String(),
               machineId,
@@ -454,34 +487,71 @@ XQIDAQAB
 
     // 1. حفظ في قاعدة بيانات SQLite
     try {
-      await database.insert(
-        'app_settings',
-        {'key': trialSettingKey, 'value': iso},
-        conflictAlgorithm: ConflictAlgorithm.replace,
-      );
-      await database.insert(
-        'app_settings',
-        {'key': trialSignatureKey, 'value': signature},
-        conflictAlgorithm: ConflictAlgorithm.replace,
-      );
+      await database.insert('app_settings', {
+        'key': trialSettingKey,
+        'value': iso,
+      }, conflictAlgorithm: ConflictAlgorithm.replace);
+      await database.insert('app_settings', {
+        'key': trialSignatureKey,
+        'value': signature,
+      }, conflictAlgorithm: ConflictAlgorithm.replace);
       if (state.isConsumed) {
-        await database.insert(
-          'app_settings',
-          {'key': trialConsumedKey, 'value': '1'},
-          conflictAlgorithm: ConflictAlgorithm.replace,
-        );
+        await database.insert('app_settings', {
+          'key': trialConsumedKey,
+          'value': '1',
+        }, conflictAlgorithm: ConflictAlgorithm.replace);
       }
     } catch (_) {}
 
     // 2. تثبيت في Windows Registry (مستقل عن ملفات التطبيق وقاعدة البيانات)
     if (Platform.isWindows) {
       try {
-        await Process.run('reg', ['add', registryTrialKey, '/v', 'TrialStartedAt', '/d', iso, '/f']);
-        await Process.run('reg', ['add', registryTrialKey, '/v', 'TrialMachineId', '/d', state.machineId, '/f']);
-        await Process.run('reg', ['add', registryTrialKey, '/v', 'TrialDays', '/d', '$trialDays', '/f']);
-        await Process.run('reg', ['add', registryTrialKey, '/v', 'TrialSig', '/d', signature, '/f']);
+        await Process.run('reg', [
+          'add',
+          registryTrialKey,
+          '/v',
+          'TrialStartedAt',
+          '/d',
+          iso,
+          '/f',
+        ]);
+        await Process.run('reg', [
+          'add',
+          registryTrialKey,
+          '/v',
+          'TrialMachineId',
+          '/d',
+          state.machineId,
+          '/f',
+        ]);
+        await Process.run('reg', [
+          'add',
+          registryTrialKey,
+          '/v',
+          'TrialDays',
+          '/d',
+          '$trialDays',
+          '/f',
+        ]);
+        await Process.run('reg', [
+          'add',
+          registryTrialKey,
+          '/v',
+          'TrialSig',
+          '/d',
+          signature,
+          '/f',
+        ]);
         if (state.isConsumed) {
-          await Process.run('reg', ['add', registryTrialKey, '/v', 'TrialConsumed', '/d', '1', '/f']);
+          await Process.run('reg', [
+            'add',
+            registryTrialKey,
+            '/v',
+            'TrialConsumed',
+            '/d',
+            '1',
+            '/f',
+          ]);
         }
       } catch (_) {}
     }
@@ -489,7 +559,8 @@ XQIDAQAB
     // 3. تثبيت في ملف القفل العتادي المخفي لنظام التشغيل
     try {
       final file = await _getHardwareTrialFile();
-      final content = '$iso|${state.isConsumed ? 'CONSUMED' : 'ACTIVE'}|${state.machineId}|$signature';
+      final content =
+          '$iso|${state.isConsumed ? 'CONSUMED' : 'ACTIVE'}|${state.machineId}|$signature';
       file.writeAsStringSync(content);
     } catch (_) {}
   }
@@ -507,13 +578,14 @@ XQIDAQAB
   /// يفعّل النسخة التجريبية المجانية (15 يوماً) مرة واحدة فقط وقطعية لكل جهاز
   Future<LicenseInfo> startTrial() async {
     final machineId = await getMachineId();
-    
+
     // منع تكرار أو إعادة بدء التجربة على نفس الجهاز
     final existing = await _readMachineTrialRecord(machineId);
     if (existing != null) {
       final elapsed = DateTime.now().difference(existing.startedAt);
       if (existing.isConsumed || elapsed.inDays >= trialDays) {
-        const errorMsg = 'لقد تم استهلاك الفترة التجريبية المجانية (15 يوماً) بالكامل على هذا الجهاز سابقاً. لا يمكن بدء فترة تجريبية جديدة، يلزم تفعيل كود الاشتراك الرسمي للاستمرار.';
+        const errorMsg =
+            'لقد تم استهلاك الفترة التجريبية المجانية (15 يوماً) بالكامل على هذا الجهاز سابقاً. لا يمكن بدء فترة تجريبية جديدة، يلزم تفعيل كود الاشتراك الرسمي للاستمرار.';
         final unlicensed = LicenseInfo(
           status: LicenseStatus.unlicensed,
           machineId: machineId,
@@ -531,7 +603,7 @@ XQIDAQAB
         return currentTrial;
       }
     }
-    
+
     // تشغيل التجربة لأول مرة قطعية على هذا الجهاز
     final now = DateTime.now();
     final newState = _MachineTrialState(
@@ -548,7 +620,8 @@ XQIDAQAB
       expiryDate: now.add(const Duration(days: trialDays)),
       daysRemaining: trialDays,
       isTrialMode: true,
-      errorMessage: 'أنت الآن في النسخة التجريبية المجانية لمدة $trialDays يوماً.',
+      errorMessage:
+          'أنت الآن في النسخة التجريبية المجانية لمدة $trialDays يوماً.',
     );
     licenseNotifier.value = info;
     return info;
@@ -625,7 +698,9 @@ XQIDAQAB
         );
       }
 
-      final tokenMachineId = (payload['machine_id'] as String? ?? '').trim().toUpperCase();
+      final tokenMachineId = (payload['machine_id'] as String? ?? '')
+          .trim()
+          .toUpperCase();
       final clientName = (payload['client'] as String? ?? '').trim();
       final expTimestamp = payload['exp'] as int? ?? 0;
 
@@ -635,12 +710,15 @@ XQIDAQAB
           status: LicenseStatus.machineMismatch,
           machineId: currentMachineId,
           clientName: clientName,
-          errorMessage: 'كود الترخيص هذا مخصص لجهاز كمبيوتر آخر.\n(كود هذا الجهاز: $currentMachineId)',
+          errorMessage:
+              'كود الترخيص هذا مخصص لجهاز كمبيوتر آخر.\n(كود هذا الجهاز: $currentMachineId)',
         );
       }
 
       // 2. Expiration Check
-      final expiryDate = DateTime.fromMillisecondsSinceEpoch(expTimestamp * 1000);
+      final expiryDate = DateTime.fromMillisecondsSinceEpoch(
+        expTimestamp * 1000,
+      );
       final now = DateTime.now();
 
       if (now.isAfter(expiryDate)) {
@@ -650,16 +728,18 @@ XQIDAQAB
           clientName: clientName,
           expiryDate: expiryDate,
           daysRemaining: 0,
-          errorMessage: 'انتهت صلاحية هذا الترخيص بتاريخ ${expiryDate.toLocal().toString().split(" ").first}. يرجى التجديد.',
+          errorMessage:
+              'انتهت صلاحية هذا الترخيص بتاريخ ${expiryDate.toLocal().toString().split(" ").first}. يرجى التجديد.',
         );
       }
 
       final daysRemaining = expiryDate.difference(now).inDays;
-      final tierStr = (payload['tier'] as String? ??
-              payload['plan'] as String? ??
-              'premium')
-          .trim()
-          .toLowerCase();
+      final tierStr =
+          (payload['tier'] as String? ??
+                  payload['plan'] as String? ??
+                  'premium')
+              .trim()
+              .toLowerCase();
       if (tierStr != 'standard' && tierStr != 'premium' && tierStr != 'pro') {
         return LicenseInfo(
           status: LicenseStatus.invalidSignature,
@@ -667,8 +747,9 @@ XQIDAQAB
           errorMessage: 'باقة غير معروفة داخل كود الترخيص ($tierStr)',
         );
       }
-      final tier =
-          (tierStr == 'standard') ? LicenseTier.standard : LicenseTier.premium;
+      final tier = (tierStr == 'standard')
+          ? LicenseTier.standard
+          : LicenseTier.premium;
 
       return LicenseInfo(
         status: LicenseStatus.active,
@@ -679,16 +760,21 @@ XQIDAQAB
         daysRemaining: daysRemaining,
       );
     } on JWTException catch (e) {
+      // التفاصيل التقنية للسجل فقط، والمشغّل يرى رسالة عربية بسيطة.
+      debugPrint('[LicensingService] JWT verify failed: ${e.message}');
       return LicenseInfo(
         status: LicenseStatus.invalidSignature,
         machineId: currentMachineId,
-        errorMessage: 'توقيع كود الترخيص غير صالح: ${e.message}',
+        errorMessage:
+            'كود الترخيص غير صحيح — تأكد أنك نسخت الكود كاملًا وحاول مرة أخرى',
       );
     } catch (e) {
+      debugPrint('[LicensingService] Token verify failed: $e');
       return LicenseInfo(
         status: LicenseStatus.invalidSignature,
         machineId: currentMachineId,
-        errorMessage: 'كود ترخيص غير صالح: $e',
+        errorMessage:
+            'كود الترخيص غير صحيح — تأكد أنك نسخت الكود كاملًا وحاول مرة أخرى',
       );
     }
   }
@@ -728,8 +814,7 @@ XQIDAQAB
           !payload.keys.toSet().containsAll(expectedClaims)) {
         return null;
       }
-      if (payload['app'] != 'gym' ||
-          payload['purpose'] != 'password_reset') {
+      if (payload['app'] != 'gym' || payload['purpose'] != 'password_reset') {
         return null;
       }
 
@@ -748,8 +833,7 @@ XQIDAQAB
       final iat = _epochSeconds(payload['iat']);
       final exp = _epochSeconds(payload['exp']);
       if (iat == null || exp == null) return null;
-      final nowSeconds =
-          (now ?? DateTime.now()).millisecondsSinceEpoch ~/ 1000;
+      final nowSeconds = (now ?? DateTime.now()).millisecondsSinceEpoch ~/ 1000;
       const clockSkewSeconds = 5 * 60;
       const maxLifetimeSeconds = 7 * 24 * 60 * 60;
       if (exp <= nowSeconds ||
@@ -786,17 +870,15 @@ XQIDAQAB
     final result = verifyToken(cleanToken, machineId);
 
     if (result.status == LicenseStatus.active) {
-      await database.insert(
-        'app_license',
-        {
-          'id': 1,
-          'licenseToken': cleanToken,
-          'activatedAt': DateTime.now().toIso8601String(),
-        },
-        conflictAlgorithm: ConflictAlgorithm.replace,
-      );
+      await database.insert('app_license', {
+        'id': 1,
+        'licenseToken': cleanToken,
+        'activatedAt': DateTime.now().toIso8601String(),
+      }, conflictAlgorithm: ConflictAlgorithm.replace);
       licenseNotifier.value = result;
-      debugPrint('[LicensingService] Software successfully activated for $machineId until ${result.expiryDate}');
+      debugPrint(
+        '[LicensingService] Software successfully activated for $machineId until ${result.expiryDate}',
+      );
     }
 
     return result;

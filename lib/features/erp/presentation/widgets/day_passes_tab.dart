@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:gym/core/utils/input_validators.dart';
+import 'package:gym/core/widgets/dialog_error_text.dart';
 
 import 'package:gym/core/widgets/custom_card_widget.dart';
 import 'package:gym/core/services/gym_erp_service.dart';
@@ -65,7 +67,7 @@ class _DayPassesTabState extends State<DayPassesTab> {
     } catch (e) {
       if (mounted) {
         setState(() => _isLoading = false);
-        _snack(context, 'تعذّر تحميل تذاكر اليوم: $e', Colors.red);
+        _snack(context, InputValidators.friendlyError(e, fallback: 'تعذّر إتمام العملية — راجع البيانات وحاول مرة أخرى'), Colors.red);
       }
     }
   }
@@ -81,6 +83,7 @@ class _DayPassesTabState extends State<DayPassesTab> {
     final priceCtrl = TextEditingController();
     final notesCtrl = TextEditingController();
     String payment = 'نقدي';
+    String? error;
 
     showDialog<void>(
       context: context,
@@ -128,6 +131,7 @@ class _DayPassesTabState extends State<DayPassesTab> {
                   ),
                   const SizedBox(height: 12),
                   DropdownButtonFormField<String>(
+                    key: ValueKey('daypass-payment-$payment'),
                     initialValue: payment,
                     isExpanded: true,
                     decoration: const InputDecoration(
@@ -147,6 +151,7 @@ class _DayPassesTabState extends State<DayPassesTab> {
                       prefixIcon: Icon(Icons.notes_rounded),
                     ),
                   ),
+                  DialogErrorText(message: error),
                 ],
               ),
             ),
@@ -158,8 +163,18 @@ class _DayPassesTabState extends State<DayPassesTab> {
               onPressed: () async {
                 final name = nameCtrl.text.trim();
                 final price = double.tryParse(priceCtrl.text.trim()) ?? 0;
-                if (name.isEmpty || price <= 0) {
-                  _snack(dialogCtx, 'يرجى إدخال اسم العضو وسعر صحيح', Colors.orange);
+                if (name.isEmpty) {
+                  setDialogState(() => error = 'يرجى إدخال اسم الزائر');
+                  return;
+                }
+                if (price <= 0) {
+                  setDialogState(
+                      () => error = 'سعر التذكرة يجب أن يكون أكبر من صفر');
+                  return;
+                }
+                final phoneError = InputValidators.phoneError(phoneCtrl.text);
+                if (phoneError != null) {
+                  setDialogState(() => error = phoneError);
                   return;
                 }
                 try {
@@ -175,7 +190,7 @@ class _DayPassesTabState extends State<DayPassesTab> {
                   _load();
                   _feedback('تم إصدار تذكرة يوم باسم "$name"');
                 } catch (e) {
-                  if (dialogCtx.mounted) _snack(dialogCtx, 'تعذّر إصدار التذكرة: $e', Colors.red);
+                  setDialogState(() => error = InputValidators.friendlyError(e, fallback: 'تعذّر إصدار التذكرة — راجع البيانات وحاول مرة أخرى'));
                 }
               },
               child: const Text('إصدار التذكرة'),

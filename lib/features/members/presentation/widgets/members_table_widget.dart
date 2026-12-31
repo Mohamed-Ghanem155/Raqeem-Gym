@@ -51,14 +51,18 @@ class MembersTableWidget extends StatelessWidget {
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             child: DataTable(
+              // مسافات أضيق حتى يظهر عمود «إجراءات» كاملًا عند 1280×720
+              // (المحتوى بعد السايدبار ≈ 940) بدل ما يتقص بره الشاشة.
+              columnSpacing: 8,
+              horizontalMargin: 8,
               columns: const [
-                DataColumn(label: Text('كود')),
-                DataColumn(label: Text('اسم العضو')),
-                DataColumn(label: Text('رقم الهاتف')),
-                DataColumn(label: Text('النظام / القياسات')),
-                DataColumn(label: Text('تاريخ الانتهاء')),
-                DataColumn(label: Text('الحالة')),
-                DataColumn(label: Text('إجراءات')),
+                DataColumn(label: _HeaderLabel('كود')),
+                DataColumn(label: _HeaderLabel('اسم العضو')),
+                DataColumn(label: _HeaderLabel('رقم الهاتف')),
+                DataColumn(label: _HeaderLabel('النظام / القياسات')),
+                DataColumn(label: _HeaderLabel('تاريخ الانتهاء')),
+                DataColumn(label: _HeaderLabel('الحالة')),
+                DataColumn(label: _HeaderLabel('إجراءات')),
               ],
               rows: members.map((member) => _buildDataRow(context, member)).toList(),
             ),
@@ -107,13 +111,19 @@ class MembersTableWidget extends StatelessWidget {
                   child: Text(member.name.isNotEmpty ? member.name.substring(0, 1) : '?', style: const TextStyle(color: AppTheme.accentColor, fontWeight: FontWeight.bold, fontSize: 12)),
                 ),
                 const SizedBox(width: 12),
-                Text(
-                  member.name, 
-                  style: const TextStyle(
-                    fontWeight: FontWeight.w600,
-                    color: AppTheme.accentColor,
-                    decoration: TextDecoration.underline,
-                  )
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 90),
+                  child: Text(
+                    member.name,
+                    maxLines: 1,
+                    softWrap: false,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w600,
+                      color: AppTheme.accentColor,
+                      decoration: TextDecoration.underline,
+                    ),
+                  ),
                 ),
               ],
             ),
@@ -130,7 +140,16 @@ class MembersTableWidget extends StatelessWidget {
                   const Icon(Icons.info_outline, size: 16, color: Colors.blue),
                 if (member.notes != null && member.notes!.isNotEmpty) 
                   const SizedBox(width: 6),
-                Text(measurementsText, style: const TextStyle(color: Colors.black87)),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 85),
+                  child: Text(
+                    measurementsText,
+                    maxLines: 1,
+                    softWrap: false,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(color: Colors.black87),
+                  ),
+                ),
               ],
             ),
           )
@@ -157,6 +176,9 @@ class MembersTableWidget extends StatelessWidget {
                 label: 'بطاقة العضوية الرقمية',
                 button: true,
                 child: IconButton(
+                  visualDensity: VisualDensity.compact,
+                  padding: const EdgeInsets.all(4),
+                  constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
                   icon: const Icon(Icons.badge_outlined, size: 20, color: Colors.deepPurple),
                   tooltip: 'بطاقة العضوية الرقمية',
                   onPressed: () {
@@ -171,6 +193,9 @@ class MembersTableWidget extends StatelessWidget {
                 label: 'تعديل بيانات العضو',
                 button: true,
                 child: IconButton(
+                  visualDensity: VisualDensity.compact,
+                  padding: const EdgeInsets.all(4),
+                  constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
                   icon: Icon(Icons.edit, size: 20, color: Colors.blue.shade700),
                   tooltip: 'تعديل بيانات العضو',
                   onPressed: () => onEdit(member),
@@ -182,6 +207,9 @@ class MembersTableWidget extends StatelessWidget {
                   label: 'حذف العضو',
                   button: true,
                   child: IconButton(
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.all(4),
+                    constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
                     icon: Icon(Icons.delete, size: 20, color: Colors.red.shade700),
                     tooltip: 'حذف العضو',
                     onPressed: () => member.id != null ? onDelete(member) : null,
@@ -191,6 +219,25 @@ class MembersTableWidget extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// عنوان عمود بعرض مقيّد حتى لا يوسّع الجدول ويقصّ «إجراءات» عند 1280.
+class _HeaderLabel extends StatelessWidget {
+  final String text;
+  const _HeaderLabel(this.text);
+
+  @override
+  Widget build(BuildContext context) {
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 110),
+      child: Text(
+        text,
+        maxLines: 1,
+        softWrap: false,
+        overflow: TextOverflow.ellipsis,
+      ),
     );
   }
 }

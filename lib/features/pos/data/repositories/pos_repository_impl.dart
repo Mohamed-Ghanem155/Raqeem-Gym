@@ -19,7 +19,7 @@ class PosRepositoryImpl implements PosRepository {
       final products = await localDataSource.getProducts(query: query, category: category);
       return Right(products);
     } catch (e) {
-      return Left(DatabaseFailure(e.toString()));
+      return Left(DatabaseFailure(_cleanMessage(e)));
     }
   }
 
@@ -29,7 +29,7 @@ class PosRepositoryImpl implements PosRepository {
       final product = await localDataSource.getProductByBarcode(barcode);
       return Right(product);
     } catch (e) {
-      return Left(DatabaseFailure(e.toString()));
+      return Left(DatabaseFailure(_cleanMessage(e)));
     }
   }
 
@@ -39,7 +39,7 @@ class PosRepositoryImpl implements PosRepository {
       final id = await localDataSource.addProduct(ProductModel.fromEntity(product));
       return Right(id);
     } catch (e) {
-      return Left(DatabaseFailure(e.toString()));
+      return Left(DatabaseFailure(_cleanMessage(e)));
     }
   }
 
@@ -49,7 +49,7 @@ class PosRepositoryImpl implements PosRepository {
       await localDataSource.updateProduct(ProductModel.fromEntity(product));
       return const Right(unit);
     } catch (e) {
-      return Left(DatabaseFailure(e.toString()));
+      return Left(DatabaseFailure(_cleanMessage(e)));
     }
   }
 
@@ -59,7 +59,7 @@ class PosRepositoryImpl implements PosRepository {
       await localDataSource.deleteProduct(productId);
       return const Right(unit);
     } catch (e) {
-      return Left(DatabaseFailure(e.toString()));
+      return Left(DatabaseFailure(_cleanMessage(e)));
     }
   }
 
@@ -79,7 +79,7 @@ class PosRepositoryImpl implements PosRepository {
       );
       return const Right(unit);
     } catch (e) {
-      return Left(DatabaseFailure(e.toString()));
+      return Left(DatabaseFailure(_cleanMessage(e)));
     }
   }
 
@@ -123,8 +123,13 @@ class PosRepositoryImpl implements PosRepository {
 
   /// رسائل مصدر البيانات العربية توصل للكاشير زي ما هي من غير زوائد.
   String _cleanMessage(Object e) {
-    final text = e.toString();
-    return text.startsWith('Exception: ') ? text.substring(11) : text;
+    var text = e.toString();
+    if (text.startsWith('Exception: ')) text = text.substring(11);
+    // خطأ قاعدة خام (زي تكرار قيد) ما يوصلش للكاشير بصيغته التقنية.
+    if (text.contains('UNIQUE constraint') && text.contains('barcode')) {
+      return 'الباركود مستخدم في صنف تاني — غيّر الباركود';
+    }
+    return text;
   }
 
   @override
@@ -133,7 +138,7 @@ class PosRepositoryImpl implements PosRepository {
       await localDataSource.voidOrder(orderId, reason: reason);
       return const Right(unit);
     } catch (e) {
-      return Left(DatabaseFailure(e.toString()));
+      return Left(DatabaseFailure(_cleanMessage(e)));
     }
   }
 
@@ -143,7 +148,7 @@ class PosRepositoryImpl implements PosRepository {
       final orders = await localDataSource.getOrders(date: date, query: query);
       return Right(orders);
     } catch (e) {
-      return Left(DatabaseFailure(e.toString()));
+      return Left(DatabaseFailure(_cleanMessage(e)));
     }
   }
 
@@ -153,7 +158,7 @@ class PosRepositoryImpl implements PosRepository {
       final metrics = await localDataSource.getPosMetrics();
       return Right(metrics);
     } catch (e) {
-      return Left(DatabaseFailure(e.toString()));
+      return Left(DatabaseFailure(_cleanMessage(e)));
     }
   }
 }

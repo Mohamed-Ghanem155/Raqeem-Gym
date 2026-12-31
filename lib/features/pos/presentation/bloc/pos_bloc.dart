@@ -503,6 +503,7 @@ class PosBloc extends Bloc<PosEvent, PosState> {
 
     if (errorMessage != null) {
       emit(state.copyWith(isLoading: false, errorMessage: errorMessage, clearSuccess: true));
+      event.onDone?.call(errorMessage);
       return;
     }
 
@@ -528,6 +529,7 @@ class PosBloc extends Bloc<PosEvent, PosState> {
           ? 'تمت إضافة الصنف "${event.product.name}" وظهر في المخزون ✅'
           : 'تم حفظ تعديل الصنف "${event.product.name}" ✅',
     ));
+    event.onDone?.call(null);
   }
 
   Future<void> _onDeleteProduct(DeleteProductEvent event, Emitter<PosState> emit) async {

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:gym/core/utils/input_validators.dart';
 
 import 'package:gym/core/widgets/custom_card_widget.dart';
 import 'package:gym/core/services/gym_erp_service.dart';
@@ -72,7 +73,7 @@ class _PermissionsTabState extends State<PermissionsTab> {
     } catch (e) {
       if (mounted) {
         setState(() => _isLoading = false);
-        _snack(context, 'تعذّر تحميل الصلاحيات: $e', Colors.red);
+        _snack(context, InputValidators.friendlyError(e, fallback: 'تعذّر إتمام العملية — حاول مرة أخرى'), Colors.red);
       }
     }
   }
@@ -90,7 +91,7 @@ class _PermissionsTabState extends State<PermissionsTab> {
     } catch (e) {
       if (mounted) {
         setState(() => _permissions[key] = !value);
-        _snack(context, 'تعذّر تحديث الصلاحية: $e', Colors.red);
+        _snack(context, InputValidators.friendlyError(e, fallback: 'تعذّر إتمام العملية — حاول مرة أخرى'), Colors.red);
       }
     }
   }

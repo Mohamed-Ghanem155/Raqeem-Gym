@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/utils/app_format.dart';
 import '../../../../core/utils/platform_utils.dart';
 import '../../domain/entities/dashboard_stats.dart';
 import '../../../../core/widgets/custom_card_widget.dart';
@@ -74,7 +75,9 @@ class StatsRowWidget extends StatelessWidget {
                               ),
                               decoration: BoxDecoration(
                                 color: Colors.white.withValues(alpha: 0.2),
-                                borderRadius: BorderRadius.circular(isMobile ? 8.r : 12),
+                                borderRadius: BorderRadius.circular(
+                                  isMobile ? 8.r : 12,
+                                ),
                               ),
                               child: Text(
                                 'إيرادات اليوم',
@@ -96,7 +99,7 @@ class StatsRowWidget extends StatelessWidget {
                           duration: const Duration(milliseconds: 900),
                           curve: Curves.easeOutCubic,
                           builder: (context, value, _) => Text(
-                            '${value.toStringAsFixed(0)} $currency',
+                            AppFormat.money(value, currency),
                             style: TextStyle(
                               fontSize: isMobile ? 24.sp : 32,
                               fontWeight: FontWeight.bold,
@@ -136,9 +139,9 @@ class StatsRowWidget extends StatelessWidget {
         );
 
         final expiringCard = _buildBentoCard(
-          title: 'اشتراكات منتهية',
+          title: 'اشتراكات تحتاج متابعة',
           value: stats.subscriptionsToFollowUp.toString(),
-          subtitle: 'تحتاج تجديد فوراً',
+          subtitle: 'منتهية أو تنتهي خلال 7 أيام',
           icon: Icons.warning_rounded,
           color: Colors.amber.shade600,
           compact: veryNarrow,

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:gym/core/utils/input_validators.dart';
 
 import 'package:gym/core/widgets/custom_card_widget.dart';
 import 'package:gym/core/services/audit_log_service.dart';
@@ -67,7 +68,7 @@ class _AuditTabState extends State<AuditTab> {
       if (mounted) {
         setState(() => _isLoading = false);
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('تعذّر تحميل سجل التدقيق: $e'), backgroundColor: Colors.red),
+          SnackBar(content: Text(InputValidators.friendlyError(e, fallback: 'تعذّر تحميل سجل التدقيق — أعد فتح التبويب وحاول مرة أخرى')), backgroundColor: Colors.red),
         );
       }
     }

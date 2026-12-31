@@ -8,6 +8,7 @@ import 'package:printing/printing.dart';
 import 'package:sqflite/sqflite.dart';
 import 'package:win32/win32.dart';
 
+import '../utils/input_validators.dart';
 import 'receipt_pdf_service.dart';
 
 /// يُرمى عندما لا توجد أي طابعة فعلية (طابعات OneNote/PDF مستبعدة).
@@ -46,7 +47,7 @@ class ThermalPrinterService {
 
   /// طابعات وهمية لا تصلح للإيصالات حتى لو كانت هي الطابعة الافتراضية.
   static final RegExp virtualPrinterPattern = RegExp(
-    r'microsoft print to pdf|microsoft xps|onenote|fax|pdf|cloud|virtual',
+    r'microsoft print to pdf|print to file|microsoft xps|onenote|fax|pdf|cloud|virtual',
     caseSensitive: false,
   );
 
@@ -137,8 +138,12 @@ class ThermalPrinterService {
   /// عنوان طابعة الشبكة بصيغة `host:port` (عادةً 9100). فارغ = طابعة محلية.
   Future<String> networkPrinter() async => (await _read(_networkKey))?.trim() ?? '';
 
-  Future<void> setNetworkPrinter(String target) =>
-      _write(_networkKey, target.trim());
+  Future<void> setNetworkPrinter(String target) async {
+    final error = InputValidators.networkPrinterError(target);
+    if (error != null) throw ArgumentError(error);
+    await _write(
+        _networkKey, InputValidators.normalizeNetworkPrinter(target));
+  }
 
   static List<int> escPosFromLines(
     List<String> lines, {
@@ -200,8 +205,10 @@ class ThermalPrinterService {
     return bytes;
   }
 
-  /// طباعة إيصال مباشرة على الطابعة المكتشفة، ثم قص الورق وفتح الدرج.
-  Future<bool> printReceipt({
+  /// نتيجة مفصلة للطباعة: هل طُبع فعلًا؟ وهل وصل أمر فتح الدرج؟
+  /// لا نجاح وهمي: نجاح الطباعة وحده لا يعني أن الدرج فُتح (C-D8).
+  Future<({bool printed, bool drawerSent, String? printerName})>
+      _printDetailed({
     required String jobName,
     required List<String> lines,
     bool kickDrawer = true,
@@ -225,7 +232,7 @@ class ThermalPrinterService {
       if (!ok && enqueueOnFailure) {
         await enqueueJob(jobName, lines, kickDrawer: kickDrawer);
       }
-      return ok;
+      return (printed: ok, drawerSent: ok && kickDrawer, printerName: network);
     }
 
     final printer = await detectPrinter();
@@ -257,8 +264,9 @@ class ThermalPrinterService {
       );
     }
 
+    var drawerSent = false;
     if (printed) {
-      await _writeRaw(
+      drawerSent = await _writeRaw(
         printer.name,
         trailingCommands(
           kickDrawer: kickDrawer,
@@ -269,7 +277,76 @@ class ThermalPrinterService {
     } else if (enqueueOnFailure) {
       await enqueueJob(jobName, lines, kickDrawer: kickDrawer);
     }
-    return printed;
+    return (printed: printed, drawerSent: drawerSent, printerName: printer.name);
+  }
+
+  /// طباعة إيصال مباشرة على الطابعة المكتشفة، ثم قص الورق وفتح الدرج.
+  Future<bool> printReceipt({
+    required String jobName,
+    required List<String> lines,
+    bool kickDrawer = true,
+    double fontSize = 9,
+    bool enqueueOnFailure = true,
+  }) async {
+    final result = await _printDetailed(
+      jobName: jobName,
+      lines: lines,
+      kickDrawer: kickDrawer,
+      fontSize: fontSize,
+      enqueueOnFailure: enqueueOnFailure,
+    );
+    return result.printed;
+  }
+
+  /// اختبار طباعة ودرج برسالة صادقة حسب نتيجة الجهاز الفعلية.
+  /// `ok` لا تكون صحيحة إلا إذا طُبع ووصل أمر فتح الدرج فعلًا.
+  Future<({bool ok, String message})> testPrintAndDrawer() async {
+    try {
+      final result = await _printDetailed(
+        jobName: 'اختبار طابعة الإيصالات',
+        lines: const [
+          '================================',
+          'MG-Raqeem — اختبار الطابعة',
+          '================================',
+          'طابعة الإيصالات تعمل',
+          'سيتم فتح درج الكاشير الآن',
+          '================================',
+        ],
+        kickDrawer: true,
+        enqueueOnFailure: false,
+      );
+      if (!result.printed) {
+        return (
+          ok: false,
+          message:
+              'لم تصل الطباعة إلى الطابعة (${result.printerName ?? 'غير معروفة'}) — راجع توصيل الطابعة ودرايفرها ثم أعد الكشف',
+        );
+      }
+      if (!result.drawerSent) {
+        return (
+          ok: false,
+          message:
+              'وصلت الطباعة إلى الطابعة (${result.printerName}) لكن أمر فتح الدرج لم يصل — الدرج غير متاح أو غير موصول بالطابعة على هذا الجهاز',
+        );
+      }
+      return (
+        ok: true,
+        message:
+            'تمت الطباعة على (${result.printerName}) وأُرسل أمر فتح الدرج — تأكد أن الدرج فتح فعلًا',
+      );
+    } on NoPrinterConnectedException {
+      return (
+        ok: false,
+        message:
+            'لا توجد طابعة حقيقية متصلة — وصّل طابعة الإيصالات وثبّت درايفرها ثم اضغط إعادة كشف',
+      );
+    } catch (e) {
+      return (
+        ok: false,
+        message: InputValidators.friendlyError(e,
+            fallback: 'تعذّر اختبار الطابعة — راجع توصيلها ثم حاول مرة أخرى'),
+      );
+    }
   }
 
   /// فتح درج الكاشير عبر الطابعة (بدون طباعة).

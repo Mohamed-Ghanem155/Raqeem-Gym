@@ -146,38 +146,85 @@ class LockerService {
     }
   }
 
+  /// تجديد حجز دولاب محجوز: التاريخ النهائي يتمدد، رسوم التجديد إيراد،
+  /// وأي تأمين إضافي أمانة تُرد عند الإخلاء (مش إيراد).
   Future<void> renewLocker({
     required int lockerId,
     required String lockerNumber,
     required DateTime newEndDate,
     required double renewalFee,
+    double additionalDeposit = 0.0,
     int? memberId,
     String? memberName,
     String paymentMethod = 'نقدي',
   }) async {
-    final endStr = newEndDate.toIso8601String().substring(0, 10);
-    await _db.update(
+    if (!renewalFee.isFinite || renewalFee < 0) {
+      throw StateError('اكتب رسوم التجديد رقم صح صفر أو أكثر');
+    }
+    if (!additionalDeposit.isFinite || additionalDeposit < 0) {
+      throw StateError('اكتب التأمين الإضافي رقم صح صفر أو أكثر');
+    }
+    final rows = await _db.query(
       'lockers',
-      {
-        'rentalEndDate': endStr,
-        'rentalFee': renewalFee,
-      },
       where: 'id = ?',
       whereArgs: [lockerId],
+      limit: 1,
     );
-
-    if (renewalFee > 0) {
-      final nowStr = DateTime.now().toIso8601String().substring(0, 10);
-      await _db.insert('payments', {
-        'memberId': memberId,
-        'description': 'تجديد حجز دولاب #$lockerNumber - ${memberName ?? ""}',
-        'amount': renewalFee,
-        'date': nowStr,
-        'createdAt': DateTime.now().toIso8601String(),
-        'paymentMethod': paymentMethod,
-        'type': 'إيراد',
-      });
+    if (rows.isEmpty) {
+      throw StateError('الدولاب مش موجود');
     }
+    final row = rows.first;
+    if (row['status'] != 'rented') {
+      throw StateError('الدولاب ده مش محجوز — التجديد للحجز القائم بس');
+    }
+    final currentEnd = DateTime.tryParse(row['rentalEndDate'] as String? ?? '');
+    final newEndDay = DateTime(newEndDate.year, newEndDate.month, newEndDate.day);
+    if (currentEnd != null &&
+        !newEndDay.isAfter(
+            DateTime(currentEnd.year, currentEnd.month, currentEnd.day))) {
+      throw StateError(
+          'تاريخ نهاية التجديد لازم يكون بعد تاريخ نهاية الحجز الحالي');
+    }
+    final currentDeposit = (row['depositFee'] as num?)?.toDouble() ?? 0.0;
+    final endStr = newEndDate.toIso8601String().substring(0, 10);
+    final nowStr = DateTime.now().toIso8601String().substring(0, 10);
+    final createdAt = DateTime.now().toIso8601String();
+
+    await _db.transaction((txn) async {
+      await txn.update(
+        'lockers',
+        {
+          'rentalEndDate': endStr,
+          'rentalFee': renewalFee,
+          'depositFee': currentDeposit + additionalDeposit,
+        },
+        where: 'id = ?',
+        whereArgs: [lockerId],
+      );
+      if (renewalFee > 0) {
+        await txn.insert('payments', {
+          'memberId': memberId ?? row['currentMemberId'],
+          'description': 'تجديد حجز دولاب #$lockerNumber - ${memberName ?? row['currentMemberName'] ?? ''}',
+          'amount': renewalFee,
+          'date': nowStr,
+          'createdAt': createdAt,
+          'paymentMethod': paymentMethod,
+          'type': 'إيراد',
+        });
+      }
+      if (additionalDeposit > 0) {
+        await txn.insert('payments', {
+          'memberId': memberId ?? row['currentMemberId'],
+          'description':
+              'تأمين إضافي دولاب #$lockerNumber - ${memberName ?? row['currentMemberName'] ?? ''} (أمانة تُرد عند الإخلاء)',
+          'amount': additionalDeposit,
+          'date': nowStr,
+          'createdAt': createdAt,
+          'paymentMethod': paymentMethod,
+          'type': 'أمانة',
+        });
+      }
+    });
   }
 
   Future<void> releaseLocker({
@@ -253,8 +300,19 @@ class LockerService {
     required String lockerNumber,
     required String section,
   }) async {
+    final number = lockerNumber.trim().toUpperCase();
+    final existing = await _db.query(
+      'lockers',
+      columns: ['id'],
+      where: 'UPPER(lockerNumber) = ?',
+      whereArgs: [number],
+      limit: 1,
+    );
+    if (existing.isNotEmpty) {
+      throw StateError('رقم الدولاب $number موجود بالفعل، اختر رقمًا آخر');
+    }
     await _db.insert('lockers', {
-      'lockerNumber': lockerNumber.trim().toUpperCase(),
+      'lockerNumber': number,
       'section': section.trim(),
       'status': 'available',
       'rentalFee': 0.0,

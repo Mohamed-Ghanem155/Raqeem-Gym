@@ -8,6 +8,34 @@ class FitnessClassService {
 
   FitnessClassService({required Database database}) : _db = database;
 
+  /// رسالة عربية نظيفة للمشغّل من أي خطأ — بلا «Exception:» خام.
+  static String cleanError(Object e) {
+    var text = e.toString();
+    if (text.startsWith('Exception: ')) text = text.substring(11);
+    if (text.startsWith('Bad state: ')) text = text.substring(11);
+    return text;
+  }
+
+  void _validateClass({
+    required String title,
+    required String instructor,
+    required int capacity,
+    required double pricePerSession,
+  }) {
+    if (title.trim().isEmpty) {
+      throw StateError('اكتب اسم الحصة');
+    }
+    if (instructor.trim().isEmpty) {
+      throw StateError('اختر أو اكتب اسم المدرب');
+    }
+    if (capacity <= 0) {
+      throw StateError('السعة لازم تكون أكبر من صفر');
+    }
+    if (!pricePerSession.isFinite || pricePerSession < 0) {
+      throw StateError('سعر الحصة مينفعش يبقى بالسالب');
+    }
+  }
+
   Future<List<FitnessClass>> getClasses({String? dayOfWeek, String? targetDate}) async {
     try {
       final date = targetDate ?? DateTime.now().toIso8601String().substring(0, 10);
@@ -61,6 +89,12 @@ class FitnessClassService {
     String? notes,
     double pricePerSession = 0.0,
   }) async {
+    _validateClass(
+      title: title,
+      instructor: instructor,
+      capacity: capacity,
+      pricePerSession: pricePerSession,
+    );
     return await _db.insert('fitness_classes', {
       'title': title.trim(),
       'instructor': instructor.trim(),
@@ -89,7 +123,14 @@ class FitnessClassService {
     String room = 'صالة 1',
     String colorHex = '#FF7643',
     String? notes,
+    double pricePerSession = 0.0,
   }) async {
+    _validateClass(
+      title: title,
+      instructor: instructor,
+      capacity: capacity,
+      pricePerSession: pricePerSession,
+    );
     await _db.update(
       'fitness_classes',
       {
@@ -104,24 +145,65 @@ class FitnessClassService {
         'room': room.trim(),
         'colorHex': colorHex,
         'notes': notes?.trim(),
+        'pricePerSession': pricePerSession,
       },
       where: 'id = ?',
       whereArgs: [id],
     );
   }
 
+  /// حذف حصة: ممنوع لو فيها حجوزات مدفوعة لسه ما اتردتش — الفلوس ما
+  /// تتمسحش صامتًا. الإلغاء من كشف الحضور بيرد المبلغ الأول، وبعدها
+  /// الحذف يمشي.
   Future<void> deleteClass(int id) async {
-    await _db.delete('class_bookings', where: 'classId = ?', whereArgs: [id]);
-    await _db.delete('fitness_classes', where: 'id = ?', whereArgs: [id]);
+    final bookings = await _db.query(
+      'class_bookings',
+      columns: ['id', 'status'],
+      where: 'classId = ?',
+      whereArgs: [id],
+    );
+    final classRows = await _db.query('fitness_classes',
+        columns: ['pricePerSession'],
+        where: 'id = ?',
+        whereArgs: [id],
+        limit: 1);
+    final price = classRows.isEmpty
+        ? 0.0
+        : (classRows.first['pricePerSession'] as num?)?.toDouble() ?? 0.0;
+    var hasPaidActive =
+        price > 0 && bookings.any((b) => b['status'] != 'cancelled');
+    for (final b in bookings) {
+      if (b['status'] == 'cancelled') continue;
+      final rows = await _db.rawQuery(
+        "SELECT COUNT(*) AS cnt FROM payments WHERE type = 'إيراد' "
+        "AND amount > 0 AND description LIKE ?",
+        ['%(حجز #${b['id']})%'],
+      );
+      if ((Sqflite.firstIntValue(rows) ?? 0) > 0) {
+        hasPaidActive = true;
+        break;
+      }
+    }
+    if (hasPaidActive) {
+      throw StateError(
+          'الحصة دي فيها حجوزات مدفوعة — الغي الحجوزات من كشف الحضور الأول عشان الفلوس تترد، وبعدين احذف الحصة');
+    }
+    await _db.transaction((txn) async {
+      await txn.delete('class_bookings', where: 'classId = ?', whereArgs: [id]);
+      await txn.delete('fitness_classes', where: 'id = ?', whereArgs: [id]);
+    });
   }
 
-  /// يحجز مقعدًا لعضو فعلي في الحصة مع التحقق من السعة ومنع التكرار.
+  /// يحجز مقعدًا لعضو فعلي في الحصة مع التحقق من السعة ومنع التكرار،
+  /// ويحصّل سعر الحصة في نفس المعاملة مربوطًا برقم الحجز عشان الإلغاء
+  /// يقدر يردّه بنفس طريقة الدفع.
   Future<ClassBooking> bookClass({
     required int classId,
     required int memberId,
     required String memberName,
     String? memberPhone,
     required String bookingDate,
+    String paymentMethod = 'نقدي',
   }) async {
     return await _db.transaction((txn) async {
       final classRows = await txn.query(
@@ -131,7 +213,7 @@ class FitnessClassService {
         limit: 1,
       );
       if (classRows.isEmpty) {
-        throw Exception('الحصة التدريبية غير موجودة');
+        throw StateError('الحصة التدريبية غير موجودة');
       }
       final fitnessClass = FitnessClass.fromMap(classRows.first);
 
@@ -142,7 +224,7 @@ class FitnessClassService {
         limit: 1,
       );
       if (memberRows.isEmpty) {
-        throw Exception('العضو غير موجود في قاعدة البيانات');
+        throw StateError('العضو غير موجود في قاعدة البيانات');
       }
 
       final bookedRes = await txn.rawQuery(
@@ -152,7 +234,7 @@ class FitnessClassService {
       final booked = Sqflite.firstIntValue(bookedRes) ?? 0;
 
       if (fitnessClass.capacity > 0 && booked >= fitnessClass.capacity) {
-        throw Exception('اكتملت المقاعد المتاحة في هذه الحصة (${fitnessClass.capacity} مقعد)');
+        throw StateError('اكتملت المقاعد المتاحة في هذه الحصة (${fitnessClass.capacity} مقعد)');
       }
 
       final duplicateRes = await txn.rawQuery(
@@ -161,7 +243,7 @@ class FitnessClassService {
       );
       final duplicates = Sqflite.firstIntValue(duplicateRes) ?? 0;
       if (duplicates > 0) {
-        throw Exception('العضو محجوز بالفعل في هذه الحصة');
+        throw StateError('العضو محجوز بالفعل في هذه الحصة');
       }
 
       final id = await txn.insert('class_bookings', {
@@ -172,6 +254,21 @@ class FitnessClassService {
         'bookingDate': bookingDate,
         'status': 'confirmed',
       });
+
+      // تحصيل سعر الحصة مربوط برقم الحجز — الإلغاء يردّه من القيد ده.
+      if (fitnessClass.pricePerSession > 0) {
+        final now = DateTime.now();
+        await txn.insert('payments', {
+          'memberId': memberId,
+          'description':
+              'حصة جماعية: ${fitnessClass.title} - ${memberName.trim()} (حجز #$id)',
+          'amount': fitnessClass.pricePerSession,
+          'date': now.toIso8601String().substring(0, 10),
+          'createdAt': now.toIso8601String(),
+          'paymentMethod': paymentMethod,
+          'type': 'إيراد',
+        });
+      }
 
       return ClassBooking(
         id: id,
@@ -185,13 +282,77 @@ class FitnessClassService {
     });
   }
 
-  Future<void> cancelBooking(int bookingId) async {
-    await _db.update(
-      'class_bookings',
-      {'status': 'cancelled'},
-      where: 'id = ?',
-      whereArgs: [bookingId],
-    );
+  /// إلغاء حجز: لو الحجز مدفوع، المبلغ يترد فعليًا بقيد عكسي بنفس
+  /// طريقة الدفع الأصلية — ما يفضلش إيراد صامت بعد الإلغاء.
+  /// بيرجع قيمة الرد (0 لو الحجز مجاني أو ملغي أصلًا).
+  Future<double> cancelBooking(int bookingId) async {
+    return await _db.transaction((txn) async {
+      final rows = await txn.query(
+        'class_bookings',
+        where: 'id = ?',
+        whereArgs: [bookingId],
+        limit: 1,
+      );
+      if (rows.isEmpty) return 0.0;
+      final booking = rows.first;
+      if (booking['status'] == 'cancelled') return 0.0;
+
+      await txn.update(
+        'class_bookings',
+        {'status': 'cancelled'},
+        where: 'id = ?',
+        whereArgs: [bookingId],
+      );
+
+      // القيد الأصلي مربوط برقم الحجز (حجوزات جديدة).
+      var payments = await txn.rawQuery(
+        "SELECT * FROM payments WHERE type = 'إيراد' AND amount > 0 "
+        "AND description LIKE ? ORDER BY id DESC LIMIT 1",
+        ['%(حجز #$bookingId)%'],
+      );
+      if (payments.isEmpty) {
+        // حجز قديم: القيد كان «حصة جماعية: <العنوان>» بلا رقم حجز.
+        // بنطابق بالعضو وعنوان الحصة وسعرها، وبشرط ما يكونش اترد قبل كده.
+        final classRows = await txn.query(
+          'fitness_classes',
+          where: 'id = ?',
+          whereArgs: [booking['classId']],
+          limit: 1,
+        );
+        if (classRows.isNotEmpty) {
+          final title = classRows.first['title'] as String? ?? '';
+          final price =
+              (classRows.first['pricePerSession'] as num?)?.toDouble() ?? 0.0;
+          if (price > 0) {
+            payments = await txn.rawQuery(
+              "SELECT * FROM payments WHERE type = 'إيراد' AND amount = ? "
+              "AND memberId = ? AND description = ? "
+              "AND NOT EXISTS (SELECT 1 FROM payments r "
+              "WHERE r.description LIKE '%رد مبلغ حصة جماعية%' "
+              "AND r.description LIKE '%قيد أصلي #' || payments.id || '%') "
+              "ORDER BY id DESC LIMIT 1",
+              [price, booking['memberId'], 'حصة جماعية: $title'],
+            );
+          }
+        }
+      }
+      if (payments.isEmpty) return 0.0;
+
+      final original = payments.first;
+      final amount = (original['amount'] as num).toDouble();
+      final now = DateTime.now();
+      await txn.insert('payments', {
+        'memberId': booking['memberId'],
+        'description':
+            'رد مبلغ حصة جماعية ملغاة: ${booking['memberName']} (حجز #$bookingId، قيد أصلي #${original['id']})',
+        'amount': -amount,
+        'date': now.toIso8601String().substring(0, 10),
+        'createdAt': now.toIso8601String(),
+        'paymentMethod': original['paymentMethod'] ?? 'نقدي',
+        'type': 'إيراد',
+      });
+      return amount;
+    });
   }
 
   Future<void> markAttendance(int bookingId) async {

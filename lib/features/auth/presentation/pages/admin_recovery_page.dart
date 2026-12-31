@@ -98,7 +98,9 @@ class _AdminRecoveryPageState extends State<AdminRecoveryPage> {
     } catch (_) {
       if (mounted) {
         setState(() {
-          _error = AdminRecoveryService.genericFailureMessage;
+          _error = _path == _RecoveryPath.vendorCode
+              ? AdminRecoveryService.vendorFailureMessage
+              : AdminRecoveryService.genericFailureMessage;
         });
       }
     } finally {
@@ -173,8 +175,9 @@ class _AdminRecoveryPageState extends State<AdminRecoveryPage> {
                                 children: [
                                   const Text(
                                     'معرّف هذا الجهاز',
-                                    style:
-                                        TextStyle(fontWeight: FontWeight.bold),
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                    ),
                                   ),
                                   SelectableText(
                                     _machineId ??
@@ -200,11 +203,13 @@ class _AdminRecoveryPageState extends State<AdminRecoveryPage> {
                                         ClipboardData(text: _machineId!),
                                       );
                                       if (context.mounted) {
-                                        ScaffoldMessenger.of(context)
-                                            .showSnackBar(
+                                        ScaffoldMessenger.of(
+                                          context,
+                                        ).showSnackBar(
                                           const SnackBar(
-                                            content:
-                                                Text('تم نسخ معرّف الجهاز'),
+                                            content: Text(
+                                              'تم نسخ معرّف الجهاز',
+                                            ),
                                           ),
                                         );
                                       }
@@ -329,8 +334,9 @@ class _AdminRecoveryPageState extends State<AdminRecoveryPage> {
                           child: Text(
                             _error!,
                             style: TextStyle(
-                              color:
-                                  Theme.of(context).colorScheme.onErrorContainer,
+                              color: Theme.of(
+                                context,
+                              ).colorScheme.onErrorContainer,
                             ),
                           ),
                         ),

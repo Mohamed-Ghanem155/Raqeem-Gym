@@ -12,6 +12,15 @@ class PosMoney {
 
   static String format(double value) => round(value).toStringAsFixed(2);
 
+  /// مبلغ بإشارة واحدة صحيحة وبالقرش: «+ 15.50» / «- 10.00» / «0.00».
+  /// (قبل كده الهامش السالب كان بيظهر «+ -10.0» بإشارتين.)
+  static String signed(double value) {
+    final v = round(value);
+    if (v > 0) return '+ ${format(v)}';
+    if (v < 0) return '- ${format(-v)}';
+    return format(0);
+  }
+
   /// هل المبلغ مظبوط لحد القرش؟
   static bool isExact(double value) =>
       value.isFinite && (value - round(value)).abs() < 0.0000001;

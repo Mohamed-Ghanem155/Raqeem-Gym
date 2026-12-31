@@ -122,15 +122,19 @@ class _AddTrainerDialogState extends State<AddTrainerDialog> {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Row(
-                      children: [
-                        const Icon(Icons.sports_rounded, color: AppTheme.accentColor, size: 26),
-                        const SizedBox(width: 10),
-                        Text(
-                          isEditing ? 'تعديل بيانات وجدولة المدرب' : 'إضافة مدرب جديد (Trainer)',
-                          style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-                        ),
-                      ],
+                    Flexible(
+                      child: Row(
+                        children: [
+                          const Icon(Icons.sports_rounded, color: AppTheme.accentColor, size: 26),
+                          const SizedBox(width: 10),
+                          Flexible(
+                            child: Text(
+                              isEditing ? 'تعديل بيانات وجدولة المدرب' : 'إضافة مدرب جديد (Trainer)',
+                              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                     IconButton(
                       icon: const Icon(Icons.close),
@@ -168,6 +172,17 @@ class _AddTrainerDialogState extends State<AddTrainerDialog> {
                           TextFormField(
                             controller: _phoneController,
                             keyboardType: TextInputType.phone,
+                            validator: (v) {
+                              final text = v?.trim() ?? '';
+                              if (text.isEmpty) return null;
+                              final digits =
+                                  text.replaceAll(RegExp(r'[\s\-()]'), '');
+                              final valid =
+                                  RegExp(r'^\+?\d{10,15}$').hasMatch(digits);
+                              return valid
+                                  ? null
+                                  : 'رقم هاتف صحيح 10-15 رقم';
+                            },
                             decoration: const InputDecoration(
                               hintText: '01xxxxxxxxx',
                               prefixIcon: Icon(Icons.phone_outlined),

@@ -97,7 +97,11 @@ class CheckoutOrder extends PosEvent {
 
 class SaveProduct extends PosEvent {
   final Product product;
-  const SaveProduct(this.product);
+
+  /// نتيجة الحفظ للديالوج: null = اتحفظ، غير كده رسالة الخطأ العربية.
+  /// من غيرها الديالوج كان بيقفل فورًا والرفض (باركود مكرر) يضيع صامتًا.
+  final void Function(String? error)? onDone;
+  const SaveProduct(this.product, {this.onDone});
 
   @override
   List<Object?> get props => [product];

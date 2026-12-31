@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:gym/core/utils/input_validators.dart';
+import 'package:gym/core/widgets/dialog_error_text.dart';
 
 import 'package:gym/core/widgets/custom_card_widget.dart';
 import 'package:gym/core/services/gym_erp_service.dart';
@@ -76,7 +78,7 @@ class _StockTabState extends State<StockTab> {
     } catch (e) {
       if (mounted) {
         setState(() => _isLoading = false);
-        _snack(context, 'تعذّر تحميل حركات المخزون: $e', Colors.red);
+        _snack(context, InputValidators.friendlyError(e, fallback: 'تعذّر إتمام العملية — راجع البيانات وحاول مرة أخرى'), Colors.red);
       }
     }
   }
@@ -86,7 +88,7 @@ class _StockTabState extends State<StockTab> {
       final lots = await _service.getStockLots(productId);
       if (mounted) setState(() { _lots = lots; _lotsSearched = true; });
     } catch (e) {
-      _feedback('تعذّر تحميل الدفعات: $e', Colors.red);
+      _feedback(InputValidators.friendlyError(e, fallback: 'تعذّر إتمام العملية — راجع البيانات وحاول مرة أخرى'), Colors.red);
     }
   }
 
@@ -102,6 +104,7 @@ class _StockTabState extends State<StockTab> {
     final referenceCtrl = TextEditingController();
     final noteCtrl = TextEditingController();
     String type = 'in';
+    String? error;
 
     showDialog<void>(
       context: context,
@@ -131,6 +134,7 @@ class _StockTabState extends State<StockTab> {
                   ),
                   const SizedBox(height: 12),
                   DropdownButtonFormField<String>(
+                    key: ValueKey('stock-type-$type'),
                     initialValue: type,
                     isExpanded: true,
                     decoration: const InputDecoration(
@@ -179,6 +183,7 @@ class _StockTabState extends State<StockTab> {
                       prefixIcon: Icon(Icons.notes_rounded),
                     ),
                   ),
+                  DialogErrorText(message: error),
                 ],
               ),
             ),
@@ -191,8 +196,13 @@ class _StockTabState extends State<StockTab> {
                 final productId = int.tryParse(productCtrl.text.trim()) ?? 0;
                 final qtyIn = double.tryParse(qtyInCtrl.text.trim()) ?? 0;
                 final qtyOut = double.tryParse(qtyOutCtrl.text.trim()) ?? 0;
-                if (productId <= 0 || (qtyIn <= 0 && qtyOut <= 0)) {
-                  _snack(dialogCtx, 'أدخل رقم منتج صحيحاً وكمية أكبر من صفر', Colors.orange);
+                if (productId <= 0) {
+                  setDialogState(() => error = 'أدخل رقم منتج صحيحًا');
+                  return;
+                }
+                if (qtyIn <= 0 && qtyOut <= 0) {
+                  setDialogState(
+                      () => error = 'أدخل كمية داخلة أو خارجة أكبر من صفر');
                   return;
                 }
                 try {
@@ -208,7 +218,7 @@ class _StockTabState extends State<StockTab> {
                   _load();
                   _feedback('تم تسجيل حركة المخزون بنجاح');
                 } catch (e) {
-                  if (dialogCtx.mounted) _snack(dialogCtx, 'تعذّر تسجيل الحركة: $e', Colors.red);
+                  setDialogState(() => error = InputValidators.friendlyError(e, fallback: 'تعذّر تسجيل حركة المخزون — راجع الكمية وحاول مرة أخرى'));
                 }
               },
               child: const Text('تسجيل الحركة'),

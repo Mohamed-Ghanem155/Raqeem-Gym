@@ -269,6 +269,20 @@ class PosReceiptDialog extends StatelessWidget {
                         ),
                       ),
 
+                      const SizedBox(height: 6),
+                      _buildReceiptRow(
+                        'المستلم:',
+                        '${PosMoney.format(order.receivedOrPaid)} $currency',
+                      ),
+                      if (order.changeAmount > 0.001) ...[
+                        const SizedBox(height: 4),
+                        _buildReceiptRow(
+                          'الباقي للعميل:',
+                          '${PosMoney.format(order.changeAmount)} $currency',
+                          isBold: true,
+                          color: Colors.green.shade700,
+                        ),
+                      ],
                       if (order.remainingAmount > 0.001) ...[
                         const SizedBox(height: 8),
                         Container(
@@ -406,6 +420,8 @@ class PosReceiptDialog extends StatelessWidget {
         totalAmount: order.totalAmount,
         discount: order.discount,
         paidAmount: order.paidAmount,
+        receivedAmount: order.receivedOrPaid,
+        changeAmount: order.changeAmount,
         remainingAmount: order.remainingAmount,
         notes: order.notes,
       ),
@@ -440,19 +456,29 @@ class PosReceiptDialog extends StatelessWidget {
             fontWeight: isBold ? FontWeight.bold : FontWeight.normal,
           ),
         ),
-        Text(
-          value,
-          style: TextStyle(
-            fontSize: 12,
-            color: color ?? Colors.black87,
-            fontWeight: isBold ? FontWeight.bold : FontWeight.w600,
+        const SizedBox(width: 12),
+        Flexible(
+          child: Text(
+            value,
+            textAlign: TextAlign.end,
+            style: TextStyle(
+              fontSize: 12,
+              color: color ?? Colors.black87,
+              fontWeight: isBold ? FontWeight.bold : FontWeight.w600,
+            ),
           ),
         ),
       ],
     );
   }
 
-  String _generatePlainText(String gymName, String currency) {
+  String _generatePlainText(String gymName, String currency) =>
+      receiptPlainText(order, gymName, currency);
+
+  /// نص الإيصال للمشاركة/النسخ/الطباعة الحرارية: الصافي والمستلم فعليًا
+  /// والباقي للعميل أو الباقي عليه وطريقة الدفع الحقيقية.
+  static String receiptPlainText(
+      PosOrder order, String gymName, String currency) {
     final sb = StringBuffer();
     sb.writeln('================================');
     sb.writeln('      $gymName      ');
@@ -470,8 +496,12 @@ class PosReceiptDialog extends StatelessWidget {
     if (order.discount > 0) {
       sb.writeln('الخصم: -${PosMoney.format(order.discount)} $currency');
     }
-    sb.writeln('الصافي المطلوب: ${PosMoney.format(order.totalAmount - order.discount)} $currency');
+    sb.writeln('الصافي المطلوب: ${PosMoney.format(order.netTotal)} $currency');
     sb.writeln('المدفوع: ${PosMoney.format(order.paidAmount)} $currency');
+    sb.writeln('المستلم: ${PosMoney.format(order.receivedOrPaid)} $currency');
+    if (order.changeAmount > 0.001) {
+      sb.writeln('الباقي للعميل: ${PosMoney.format(order.changeAmount)} $currency');
+    }
     if (order.remainingAmount > 0.001) {
       sb.writeln('باقي على العميل: ${PosMoney.format(order.remainingAmount)} $currency');
     }

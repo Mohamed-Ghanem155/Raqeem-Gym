@@ -7,6 +7,7 @@ import '../../injection_container.dart';
 import '../services/external_scanner_service.dart';
 import '../services/device_allowlist_service.dart';
 import '../services/thermal_printer_service.dart';
+import '../utils/input_validators.dart';
 
 /// شاشة تشخيص الأجهزة: منافذ متصلة + بيانات خام + الطابعات.
 /// تُستخدم للتحقق على أرض الواقع من الماسح/الميزان/الطابعة/الدرج.
@@ -57,9 +58,9 @@ class _HardwareDiagnosticsDialogState extends State<HardwareDiagnosticsDialog> {
       final printers = await sl<ThermalPrinterService>().availablePrinters();
       if (!mounted) return;
       setState(() => _printerNames = printers.map((p) => p.name).toList());
-      _log(' printers: ${printers.length} found');
+      _log(' الطابعات: وُجدت ${printers.length} طابعة');
     } catch (e) {
-      _log(' printers error: $e');
+      _log(' الطابعات: تعذّر الكشف عنها على هذا الجهاز');
     } finally {
       if (mounted) setState(() => _loadingPrinters = false);
     }
@@ -70,12 +71,15 @@ class _HardwareDiagnosticsDialogState extends State<HardwareDiagnosticsDialog> {
     try {
       final ok = await sl<ThermalPrinterService>().printReceipt(
         jobName: 'Hardware diagnostics',
-        lines: const ['Raqeem Gym', 'اختبار الطابعة', 'تم بنجاح'],
+        lines: const ['Raqeem Gym', 'اختبار الطابعة'],
         kickDrawer: false,
+        enqueueOnFailure: false,
       );
-      _log(ok ? ' print: OK' : ' print: FAILED');
+      _log(ok
+          ? ' الطباعة: وصلت إلى الطابعة'
+          : ' الطباعة: لم تصل إلى أي طابعة');
     } catch (e) {
-      _log(' print error: $e');
+      _log(' الطباعة: ${InputValidators.friendlyError(e, fallback: 'لا توجد طابعة حقيقية متصلة')}');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -85,9 +89,11 @@ class _HardwareDiagnosticsDialogState extends State<HardwareDiagnosticsDialog> {
     setState(() => _busy = true);
     try {
       final ok = await sl<ThermalPrinterService>().openDrawer();
-      _log(ok ? ' drawer: OPENED' : ' drawer: NOT AVAILABLE (mobile?)');
+      _log(ok
+          ? ' الدرج: أُرسل أمر الفتح — تأكد أنه فتح فعلًا'
+          : ' الدرج: غير متاح — لم يصل أمر الفتح (غير موصول أو غير مدعوم على هذا الجهاز)');
     } catch (e) {
-      _log(' drawer error: $e');
+      _log(' الدرج: ${InputValidators.friendlyError(e, fallback: 'لا توجد طابعة حقيقية متصلة لفتح الدرج عبرها')}');
     } finally {
       if (mounted) setState(() => _busy = false);
     }

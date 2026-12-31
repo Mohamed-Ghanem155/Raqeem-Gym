@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../../core/utils/app_format.dart';
 import '../../domain/entities/subscription.dart';
 import '../../../../core/widgets/custom_card_widget.dart';
 import '../../../../core/theme/app_theme.dart';
@@ -33,16 +34,58 @@ class SubscriptionsTableWidget extends StatelessWidget {
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             child: DataTable(
-              headingRowColor: WidgetStateProperty.resolveWith((states) => Colors.grey[50]),
+              headingRowColor: WidgetStateProperty.resolveWith(
+                (states) => Colors.grey[50],
+              ),
               columns: const [
-                DataColumn(label: Text('الكود', style: TextStyle(fontWeight: FontWeight.bold))),
-                DataColumn(label: Text('اسم العضو', style: TextStyle(fontWeight: FontWeight.bold))),
-                DataColumn(label: Text('النوع', style: TextStyle(fontWeight: FontWeight.bold))),
-                DataColumn(label: Text('السعر', style: TextStyle(fontWeight: FontWeight.bold))),
-                DataColumn(label: Text('تاريخ الانتهاء', style: TextStyle(fontWeight: FontWeight.bold))),
-                DataColumn(label: Text('الأيام المتبقية', style: TextStyle(fontWeight: FontWeight.bold))),
-                DataColumn(label: Text('الحالة', style: TextStyle(fontWeight: FontWeight.bold))),
-                DataColumn(label: Text('إجراءات', style: TextStyle(fontWeight: FontWeight.bold))),
+                DataColumn(
+                  label: Text(
+                    'الكود',
+                    style: TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                ),
+                DataColumn(
+                  label: Text(
+                    'اسم العضو',
+                    style: TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                ),
+                DataColumn(
+                  label: Text(
+                    'النوع',
+                    style: TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                ),
+                DataColumn(
+                  label: Text(
+                    'السعر',
+                    style: TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                ),
+                DataColumn(
+                  label: Text(
+                    'تاريخ الانتهاء',
+                    style: TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                ),
+                DataColumn(
+                  label: Text(
+                    'الأيام المتبقية',
+                    style: TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                ),
+                DataColumn(
+                  label: Text(
+                    'الحالة',
+                    style: TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                ),
+                DataColumn(
+                  label: Text(
+                    'إجراءات',
+                    style: TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                ),
               ],
               rows: subscriptions.map((sub) => _buildDataRow(sub)).toList(),
             ),
@@ -54,8 +97,9 @@ class SubscriptionsTableWidget extends StatelessWidget {
 
   DataRow _buildDataRow(Subscription sub) {
     final bool isFrozen = sub.status == 'مجمد';
-    final bool isExpired = !isFrozen && (sub.status == 'منتهي' || sub.remainingDays < 0);
-    
+    final bool isExpired =
+        !isFrozen && (sub.status == 'منتهي' || sub.remainingDays < 0);
+
     // Remaining days badge styling
     Color badgeColor;
     Color badgeTextColor;
@@ -102,10 +146,31 @@ class SubscriptionsTableWidget extends StatelessWidget {
 
     return DataRow(
       cells: [
-        DataCell(Text(sub.memberCode ?? sub.memberId.toString(), style: TextStyle(fontWeight: FontWeight.w700, color: AppTheme.textLightColor))),
-        DataCell(Text(sub.memberName, style: const TextStyle(fontWeight: FontWeight.w600))),
+        DataCell(
+          Text(
+            sub.memberCode ?? sub.memberId.toString(),
+            style: TextStyle(
+              fontWeight: FontWeight.w700,
+              color: AppTheme.textLightColor,
+            ),
+          ),
+        ),
+        DataCell(
+          Text(
+            sub.memberName,
+            style: const TextStyle(fontWeight: FontWeight.w600),
+          ),
+        ),
         DataCell(Text(sub.type)),
-        DataCell(Text('${sub.price.toStringAsFixed(0)} ${sl<GymProfileService>().profile.currency}', style: const TextStyle(fontWeight: FontWeight.bold))),
+        DataCell(
+          Text(
+            AppFormat.money(
+              sub.price,
+              sl<GymProfileService>().profile.currency,
+            ),
+            style: const TextStyle(fontWeight: FontWeight.bold),
+          ),
+        ),
         DataCell(Text(sub.endDate)),
         DataCell(
           Container(
@@ -150,22 +215,38 @@ class SubscriptionsTableWidget extends StatelessWidget {
                 ElevatedButton.icon(
                   onPressed: () => onUnfreeze?.call(sub),
                   icon: Icon(Icons.wb_sunny_outlined, size: 18),
-                  label: const Text('فك التجميد', style: TextStyle(fontSize: 12)),
+                  label: const Text(
+                    'فك التجميد',
+                    style: TextStyle(fontSize: 12),
+                  ),
                   style: ElevatedButton.styleFrom(
                     backgroundColor: Colors.cyan.shade900,
                     foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 6,
+                    ),
                     elevation: 0,
                   ),
                 )
               else
                 OutlinedButton.icon(
                   onPressed: () => onFreeze?.call(sub),
-                  icon: Icon(Icons.ac_unit, size: 18, color: Colors.cyan.shade800),
-                  label: Text('تجميد', style: TextStyle(fontSize: 12, color: Colors.cyan.shade800)),
+                  icon: Icon(
+                    Icons.ac_unit,
+                    size: 18,
+                    color: Colors.cyan.shade800,
+                  ),
+                  label: Text(
+                    'تجميد',
+                    style: TextStyle(fontSize: 12, color: Colors.cyan.shade800),
+                  ),
                   style: OutlinedButton.styleFrom(
                     side: BorderSide(color: Colors.cyan.shade300),
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 6,
+                    ),
                   ),
                 ),
               const SizedBox(width: 8),
@@ -176,7 +257,10 @@ class SubscriptionsTableWidget extends StatelessWidget {
                 style: ElevatedButton.styleFrom(
                   backgroundColor: Colors.blue.shade700,
                   foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 6,
+                  ),
                   elevation: 0,
                 ),
               ),

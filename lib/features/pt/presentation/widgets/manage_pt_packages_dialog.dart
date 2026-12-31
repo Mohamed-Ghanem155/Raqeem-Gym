@@ -45,9 +45,9 @@ class _ManagePtPackagesDialogState extends State<ManagePtPackagesDialog> {
     final formKey = GlobalKey<FormState>();
     final nameCtrl = TextEditingController(text: pkg?.name ?? '');
     final sessionsCtrl = TextEditingController(text: pkg?.sessionsCount.toString() ?? '12');
-    final priceCtrl = TextEditingController(text: pkg?.price.toStringAsFixed(0) ?? '850');
+    final priceCtrl = TextEditingController(text: pkg?.price.toStringAsFixed(2) ?? '850');
     final daysCtrl = TextEditingController(text: pkg?.validityDays.toString() ?? '30');
-    final commCtrl = TextEditingController(text: pkg?.trainerCommission.toStringAsFixed(0) ?? '250');
+    final commCtrl = TextEditingController(text: pkg?.trainerCommission.toStringAsFixed(2) ?? '250');
     final notesCtrl = TextEditingController(text: pkg?.notes ?? '');
     bool isSingle = pkg?.isSingleSession ?? false;
 
@@ -330,14 +330,14 @@ class _ManagePtPackagesDialogState extends State<ManagePtPackagesDialog> {
                         ],
                       ),
                       subtitle: Text(
-                        '${pkg.sessionsCount} حصة • صلاحية ${pkg.validityDays} يوم • عمولة المدرب: ${pkg.trainerCommission.toStringAsFixed(0)} $currency',
+                        '${pkg.sessionsCount} حصة • صلاحية ${pkg.validityDays} يوم • عمولة المدرب: ${pkg.trainerCommission.toStringAsFixed(2)} $currency',
                         style: const TextStyle(fontSize: 11, color: Colors.grey),
                       ),
                       trailing: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           Text(
-                            '${pkg.price.toStringAsFixed(0)} $currency',
+                            '${pkg.price.toStringAsFixed(2)} $currency',
                             style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 15, color: Colors.deepPurple),
                           ),
                           const SizedBox(width: 8),

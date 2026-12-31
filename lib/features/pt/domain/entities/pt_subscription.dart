@@ -38,6 +38,16 @@ class PtSubscription extends Equatable {
     this.paymentMethod = 'نقدي',
   });
 
+  /// وسم الباقة للعرض: لو الوسم المسجل عدد حصص ومش قد العدد الفعلي
+  /// المخصص (باقة 12 اتخصص منها 10)، العرض يقول العدد الفعلي.
+  String get displayPackageType {
+    final match = RegExp(r'^(\d+)\s*حصة$').firstMatch(packageType.trim());
+    if (match != null && int.parse(match.group(1)!) != totalSessions) {
+      return '$totalSessions حصة';
+    }
+    return packageType;
+  }
+
   int get remainingSessions => (totalSessions - completedSessions) > 0 ? (totalSessions - completedSessions) : 0;
   bool get isCompleted => completedSessions >= totalSessions;
 

@@ -50,6 +50,8 @@ class _LoginPageViewState extends State<_LoginPageView> with WindowListener {
   final _passwordController = TextEditingController();
   bool _isMaximized = false;
   String? _localError;
+  // يبقى إعداد أول مدير ظاهرًا أثناء الإنشاء حتى لا تُمسح الحقول المكتوبة.
+  bool _setupRequired = false;
 
   @override
   void initState() {
@@ -128,8 +130,8 @@ class _LoginPageViewState extends State<_LoginPageView> with WindowListener {
     }
     setState(() => _localError = null);
     context.read<AuthBloc>().add(
-          LoginWithPasswordSubmitted(username: user, password: pass),
-        );
+      LoginWithPasswordSubmitted(username: user, password: pass),
+    );
   }
 
   Future<void> _handlePostLogin(bool mustChangePassword) async {
@@ -252,6 +254,12 @@ class _LoginPageViewState extends State<_LoginPageView> with WindowListener {
                         ),
                         child: BlocConsumer<AuthBloc, AuthState>(
                           listener: (context, state) {
+                            if (state is AuthSetupRequired) {
+                              _setupRequired = true;
+                            } else if (state is AuthAuthenticated ||
+                                state is AuthUnauthenticated) {
+                              _setupRequired = false;
+                            }
                             if (state is AuthAuthenticated) {
                               _handlePostLogin(state.mustChangePassword);
                             } else if (state is AuthUnauthenticated &&
@@ -260,13 +268,16 @@ class _LoginPageViewState extends State<_LoginPageView> with WindowListener {
                             }
                           },
                           builder: (context, state) {
-                            if (state is AuthSetupRequired) {
+                            if (state is AuthSetupRequired || _setupRequired) {
                               return FirstAdminSetupWidget(
-                                errorMessage: state.errorMessage,
+                                errorMessage: state is AuthSetupRequired
+                                    ? state.errorMessage
+                                    : null,
                               );
                             }
                             final isLoading = state is AuthLoading;
-                            final activeError = _localError ??
+                            final activeError =
+                                _localError ??
                                 (state is AuthUnauthenticated
                                     ? state.errorMessage
                                     : null);
@@ -289,9 +300,9 @@ class _LoginPageViewState extends State<_LoginPageView> with WindowListener {
                                     setState(() {
                                       _usePinMode = pinMode;
                                       _localError = null;
-                                      context
-                                          .read<AuthBloc>()
-                                          .add(const ClearAuthError());
+                                      context.read<AuthBloc>().add(
+                                        const ClearAuthError(),
+                                      );
                                     });
                                   },
                                 ),
@@ -301,7 +312,8 @@ class _LoginPageViewState extends State<_LoginPageView> with WindowListener {
                                 // Error Banner
                                 if (activeError != null) ...[
                                   LoginErrorBannerWidget(
-                                      errorMessage: activeError),
+                                    errorMessage: activeError,
+                                  ),
                                   SizedBox(height: gap16),
                                 ],
 
@@ -330,7 +342,8 @@ class _LoginPageViewState extends State<_LoginPageView> with WindowListener {
 
                                 SizedBox(height: gap24),
                                 Divider(
-                                    color: Colors.white.withValues(alpha: 0.08)),
+                                  color: Colors.white.withValues(alpha: 0.08),
+                                ),
                                 SizedBox(height: gap10),
 
                                 // Footer

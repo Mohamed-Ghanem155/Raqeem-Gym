@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../domain/entities/product.dart';
+import '../../domain/pos_money.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/services/gym_profile_service.dart';
 import '../../../../injection_container.dart';
@@ -159,7 +160,7 @@ class ProductCardWidget extends StatelessWidget {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          '${product.sellingPrice.toStringAsFixed(1)} $currency',
+                          '${PosMoney.format(product.sellingPrice)} $currency',
                           style: const TextStyle(
                             fontSize: 15,
                             fontWeight: FontWeight.w900,

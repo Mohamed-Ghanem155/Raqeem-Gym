@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/services/fitness_class_service.dart';
+import '../../../../core/services/gym_profile_service.dart';
 import '../../../../injection_container.dart';
 import '../../domain/entities/fitness_class.dart';
 import '../../domain/entities/class_booking.dart';
@@ -52,10 +53,47 @@ class _ClassBookingsDialogState extends State<ClassBookingsDialog> {
     widget.onUpdated?.call();
   }
 
-  Future<void> _cancelBooking(int bookingId) async {
-    await sl<FitnessClassService>().cancelBooking(bookingId);
+  Future<void> _cancelBooking(ClassBooking booking) async {
+    final price = widget.fitnessClass.pricePerSession;
+    final currency = sl<GymProfileService>().profile.currency;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('إلغاء الحجز'),
+        content: Text(
+          price > 0
+              ? 'هيتلغي حجز ${booking.memberName} وهيترد له ${price.toStringAsFixed(2)} $currency بنفس طريقة الدفع اللي دفع بيها.'
+              : 'هيتلغي حجز ${booking.memberName}.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('تراجع'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.red, foregroundColor: Colors.white),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('تأكيد الإلغاء'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    final refunded =
+        await sl<FitnessClassService>().cancelBooking(booking.id!);
     await _loadBookings();
     widget.onUpdated?.call();
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(refunded > 0
+              ? 'اتلغى الحجز واترد ${refunded.toStringAsFixed(2)} $currency للعضو ✅'
+              : 'اتلغى الحجز ✅'),
+          backgroundColor: Colors.green,
+        ),
+      );
+    }
   }
 
   Future<void> _sendReminder(ClassBooking booking) async {
@@ -238,7 +276,7 @@ class _ClassBookingsDialogState extends State<ClassBookingsDialog> {
             IconButton(
               icon: const Icon(Icons.cancel_outlined, color: Colors.red),
               tooltip: 'إلغاء الحجز',
-              onPressed: () => _cancelBooking(booking.id!),
+              onPressed: () => _cancelBooking(booking),
             ),
           ],
         ],

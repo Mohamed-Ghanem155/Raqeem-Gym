@@ -1,13 +1,18 @@
 import 'package:flutter/material.dart';
 import '../../domain/entities/member.dart';
 import '../../../../core/widgets/custom_text_field_widget.dart';
+import 'package:gym/core/utils/input_validators.dart';
 import 'package:gym/core/utils/platform_utils.dart';
 
 class EditMemberDialog extends StatefulWidget {
   final Member member;
   final Function(Member) onEdit;
 
-  const EditMemberDialog({super.key, required this.member, required this.onEdit});
+  const EditMemberDialog({
+    super.key,
+    required this.member,
+    required this.onEdit,
+  });
 
   @override
   State<EditMemberDialog> createState() => _EditMemberDialogState();
@@ -22,7 +27,7 @@ class _EditMemberDialogState extends State<EditMemberDialog> {
   late TextEditingController _weightController;
   late TextEditingController _trainingProgramController;
   late TextEditingController _notesController;
-  
+
   late String _subType;
   late String _status;
 
@@ -32,9 +37,15 @@ class _EditMemberDialogState extends State<EditMemberDialog> {
     _codeController = TextEditingController(text: widget.member.code ?? '');
     _nameController = TextEditingController(text: widget.member.name);
     _phoneController = TextEditingController(text: widget.member.phone ?? '');
-    _heightController = TextEditingController(text: widget.member.height?.toString() ?? '');
-    _weightController = TextEditingController(text: widget.member.weight?.toString() ?? '');
-    _trainingProgramController = TextEditingController(text: widget.member.trainingProgram ?? '');
+    _heightController = TextEditingController(
+      text: widget.member.height?.toString() ?? '',
+    );
+    _weightController = TextEditingController(
+      text: widget.member.weight?.toString() ?? '',
+    );
+    _trainingProgramController = TextEditingController(
+      text: widget.member.trainingProgram ?? '',
+    );
     _notesController = TextEditingController(text: widget.member.notes ?? '');
 
     final availableSubTypes = ['شهر', '3 شهور', '6 شهور', 'سنة'];
@@ -67,9 +78,15 @@ class _EditMemberDialogState extends State<EditMemberDialog> {
         code: _codeController.text.isNotEmpty ? _codeController.text : null,
         name: _nameController.text,
         phone: _phoneController.text.isNotEmpty ? _phoneController.text : null,
-        height: _heightController.text.isNotEmpty ? double.tryParse(_heightController.text) : null,
-        weight: _weightController.text.isNotEmpty ? double.tryParse(_weightController.text) : null,
-        trainingProgram: _trainingProgramController.text.isNotEmpty ? _trainingProgramController.text : null,
+        height: _heightController.text.isNotEmpty
+            ? double.tryParse(_heightController.text)
+            : null,
+        weight: _weightController.text.isNotEmpty
+            ? double.tryParse(_weightController.text)
+            : null,
+        trainingProgram: _trainingProgramController.text.isNotEmpty
+            ? _trainingProgramController.text
+            : null,
         notes: _notesController.text.isNotEmpty ? _notesController.text : null,
         subscriptionType: _subType,
         startDate: widget.member.startDate,
@@ -84,11 +101,15 @@ class _EditMemberDialogState extends State<EditMemberDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: const Text('تعديل بيانات العضو', style: TextStyle(fontWeight: FontWeight.bold)),
+      title: const Text(
+        'تعديل بيانات العضو',
+        style: TextStyle(fontWeight: FontWeight.bold),
+      ),
       content: SizedBox(
         width: PlatformUtils.dialogWidth(context, 500),
         child: Form(
           key: _formKey,
+          autovalidateMode: AutovalidateMode.onUserInteraction,
           child: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -108,7 +129,9 @@ class _EditMemberDialogState extends State<EditMemberDialog> {
                       child: CustomTextFieldWidget(
                         controller: _nameController,
                         labelText: 'اسم العضو',
-                        validator: (val) => val != null && val.isEmpty ? 'مطلوب إدخال الاسم' : null,
+                        validator: (val) => val != null && val.isEmpty
+                            ? 'مطلوب إدخال الاسم'
+                            : null,
                       ),
                     ),
                   ],
@@ -121,15 +144,22 @@ class _EditMemberDialogState extends State<EditMemberDialog> {
                         controller: _phoneController,
                         labelText: 'رقم الهاتف',
                         keyboardType: TextInputType.phone,
+                        validator: InputValidators.phoneError,
                       ),
                     ),
                     const SizedBox(width: 16),
                     Expanded(
                       child: DropdownButtonFormField<String>(
                         initialValue: _subType,
-                        decoration: const InputDecoration(labelText: 'نوع الاشتراك', border: OutlineInputBorder()),
+                        decoration: const InputDecoration(
+                          labelText: 'نوع الاشتراك',
+                          border: OutlineInputBorder(),
+                        ),
                         items: ['شهر', '3 شهور', '6 شهور', 'سنة'].map((type) {
-                          return DropdownMenuItem(value: type, child: Text(type));
+                          return DropdownMenuItem(
+                            value: type,
+                            child: Text(type),
+                          );
                         }).toList(),
                         onChanged: (val) {
                           if (val != null) setState(() => _subType = val);
@@ -146,6 +176,13 @@ class _EditMemberDialogState extends State<EditMemberDialog> {
                         controller: _heightController,
                         labelText: 'الطول (سم)',
                         keyboardType: TextInputType.number,
+                        validator: (val) => InputValidators.rangeError(
+                          val,
+                          label: 'الطول',
+                          min: 50,
+                          max: 250,
+                          unit: 'سم',
+                        ),
                       ),
                     ),
                     const SizedBox(width: 16),
@@ -154,6 +191,13 @@ class _EditMemberDialogState extends State<EditMemberDialog> {
                         controller: _weightController,
                         labelText: 'الوزن (كجم)',
                         keyboardType: TextInputType.number,
+                        validator: (val) => InputValidators.rangeError(
+                          val,
+                          label: 'الوزن',
+                          min: 20,
+                          max: 400,
+                          unit: 'كجم',
+                        ),
                       ),
                     ),
                   ],
@@ -172,7 +216,10 @@ class _EditMemberDialogState extends State<EditMemberDialog> {
                 const SizedBox(height: 16),
                 DropdownButtonFormField<String>(
                   initialValue: _status,
-                  decoration: const InputDecoration(labelText: 'الحالة', border: OutlineInputBorder()),
+                  decoration: const InputDecoration(
+                    labelText: 'الحالة',
+                    border: OutlineInputBorder(),
+                  ),
                   items: ['نشط', 'مجمد', 'منتهي'].map((type) {
                     return DropdownMenuItem(value: type, child: Text(type));
                   }).toList(),
@@ -190,10 +237,7 @@ class _EditMemberDialogState extends State<EditMemberDialog> {
           onPressed: () => Navigator.of(context).pop(),
           child: const Text('إلغاء', style: TextStyle(color: Colors.red)),
         ),
-        ElevatedButton(
-          onPressed: _submit,
-          child: const Text('حفظ التعديلات'),
-        ),
+        ElevatedButton(onPressed: _submit, child: const Text('حفظ التعديلات')),
       ],
     );
   }

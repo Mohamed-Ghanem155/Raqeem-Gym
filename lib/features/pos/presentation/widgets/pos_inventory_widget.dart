@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../domain/entities/product.dart';
+import '../../domain/pos_money.dart';
 import '../bloc/pos_bloc.dart';
 import '../bloc/pos_event.dart';
 import '../bloc/pos_state.dart';
@@ -63,14 +66,14 @@ class _PosInventoryWidgetState extends State<PosInventoryWidget> {
               children: [
                 _buildMetricCard(
                   'قيمة المخزون بسعر الشراء',
-                  '${metrics.totalInventoryCostValue.toStringAsFixed(1)} $currency',
+                  '${PosMoney.format(metrics.totalInventoryCostValue)} $currency',
                   Icons.account_balance_wallet_outlined,
                   Colors.blue,
                 ),
                 const SizedBox(width: 14),
                 _buildMetricCard(
                   'قيمة المخزون بسعر البيع',
-                  '${metrics.totalInventorySellingValue.toStringAsFixed(1)} $currency',
+                  '${PosMoney.format(metrics.totalInventorySellingValue)} $currency',
                   Icons.trending_up_rounded,
                   Colors.green,
                 ),
@@ -179,7 +182,7 @@ class _PosInventoryWidgetState extends State<PosInventoryWidget> {
                       final posBloc = context.read<PosBloc>();
                       AddProductDialog.show(
                         context,
-                        onSave: (p) => posBloc.add(SaveProduct(p)),
+                        onSave: (p) => _saveProduct(posBloc, p),
                       );
                     },
                   ),
@@ -283,14 +286,19 @@ class _PosInventoryWidgetState extends State<PosInventoryWidget> {
                                   ),
                                   DataCell(Text(product.category)),
                                   DataCell(Text(product.barcode ?? '-', style: const TextStyle(fontFamily: 'monospace'))),
-                                  DataCell(Text('${product.costPrice.toStringAsFixed(1)} $currency')),
+                                  DataCell(Text('${PosMoney.format(product.costPrice)} $currency')),
                                   DataCell(Text(
-                                    '${product.sellingPrice.toStringAsFixed(1)} $currency',
+                                    '${PosMoney.format(product.sellingPrice)} $currency',
                                     style: const TextStyle(fontWeight: FontWeight.bold, color: AppTheme.primaryColor),
                                   )),
                                   DataCell(Text(
-                                    '+ ${product.profitMargin.toStringAsFixed(1)} $currency',
-                                    style: const TextStyle(color: Colors.green, fontWeight: FontWeight.bold),
+                                    '${PosMoney.signed(product.profitMargin)} $currency',
+                                    style: TextStyle(
+                                      color: product.profitMargin < 0
+                                          ? Colors.red.shade700
+                                          : Colors.green,
+                                      fontWeight: FontWeight.bold,
+                                    ),
                                   )),
                                   DataCell(Text('${product.stockQuantity} ${product.unit}', style: const TextStyle(fontWeight: FontWeight.bold))),
                                   DataCell(
@@ -341,7 +349,7 @@ class _PosInventoryWidgetState extends State<PosInventoryWidget> {
                                             AddProductDialog.show(
                                               context,
                                               productToEdit: product,
-                                              onSave: (p) => posBloc.add(SaveProduct(p)),
+                                              onSave: (p) => _saveProduct(posBloc, p),
                                             );
                                           },
                                         ),
@@ -415,6 +423,13 @@ class _PosInventoryWidgetState extends State<PosInventoryWidget> {
         ),
       ),
     );
+  }
+
+  /// حفظ صنف مع انتظار النتيجة عشان الديالوج يعرض الرفض ويفضل مفتوح.
+  Future<String?> _saveProduct(PosBloc bloc, Product product) {
+    final completer = Completer<String?>();
+    bloc.add(SaveProduct(product, onDone: completer.complete));
+    return completer.future;
   }
 
   void _confirmDelete(BuildContext context, Product product) {

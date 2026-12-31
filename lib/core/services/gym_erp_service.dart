@@ -1,4 +1,7 @@
+import 'package:flutter/foundation.dart';
 import 'package:sqflite/sqflite.dart';
+
+import 'package:gym/core/utils/input_validators.dart';
 
 import 'package:gym/injection_container.dart';
 
@@ -6,6 +9,7 @@ import 'audit_log_service.dart';
 import 'auth_service.dart';
 import 'permission_service.dart';
 import 'day_pass_service.dart';
+import 'branch_scope_service.dart';
 
 /// خدمة توسعة ERP: الموردون، المصروفات، الخزائن، المشتريات، المخزون،
 /// تذاكر اليوم، الصلاحيات، نقاط الولاء، المبيعات المعلّقة وسجل التدقيق.
@@ -13,6 +17,12 @@ class GymErpService {
   final Database database;
 
   GymErpService({required this.database});
+
+  /// ينطلق بعد أي إضافة/تعديل/حذف حتى تتحدث شيبس العدّ والقوائم فورًا
+  /// بلا إعادة تشغيل (C-D6).
+  final ValueNotifier<int> changes = ValueNotifier<int>(0);
+
+  void _notifyChange() => changes.value++;
 
   /// تسجيل تدقيق آمن: أي فشل في السجل لا يجب أن يوقف العملية الأصلية.
   Future<void> _audit({
@@ -40,9 +50,15 @@ class GymErpService {
     } catch (_) {
       // ignore audit failures
     }
+    // كل عملية ERP مسجلة تدقيقًا هي تغيير بيانات: حدّث العدّادات فورًا.
+    _notifyChange();
   }
 
   String _now() => DateTime.now().toIso8601String();
+
+  Future<int?> _branchOrActive(int? branchId) async =>
+      branchId ??
+      await BranchScopeService(database: database).activeBranchId();
 
   /// إنفاذ صلاحية ERP قبل العمليات الحساسة.
   /// في الاختبارات/بدون مستخدم مسجّل نسمح بالعمل (لا يوجد سياق مستخدم للتحقق).
@@ -134,6 +150,13 @@ class GymErpService {
     String? address,
     String? notes,
   }) async {
+    if (name.trim().isEmpty) {
+      throw ArgumentError('يرجى إدخال اسم المورد');
+    }
+    final emailErr = InputValidators.emailError(email);
+    if (emailErr != null) throw ArgumentError(emailErr);
+    final phoneErr = InputValidators.phoneError(phone);
+    if (phoneErr != null) throw ArgumentError(phoneErr);
     final id = await database.insert('suppliers', {
       'name': name.trim(),
       'company': company,
@@ -156,6 +179,14 @@ class GymErpService {
   }
 
   Future<void> updateSupplier(int id, Map<String, dynamic> data) async {
+    final emailErr = InputValidators.emailError(data['email']?.toString());
+    if (emailErr != null) throw ArgumentError(emailErr);
+    final phoneErr = InputValidators.phoneError(data['phone']?.toString());
+    if (phoneErr != null) throw ArgumentError(phoneErr);
+    if (data.containsKey('name') &&
+        (data['name']?.toString().trim().isEmpty ?? true)) {
+      throw ArgumentError('يرجى إدخال اسم المورد');
+    }
     final payload = Map<String, dynamic>.from(data);
     payload.remove('id');
     await database.update(
@@ -268,7 +299,7 @@ class GymErpService {
     final where = <String>[];
     final args = <dynamic>[];
     if (branchId != null) {
-      where.add('e.branchId = ?');
+      where.add('(e.branchId IS NULL OR e.branchId = ?)');
       args.add(branchId);
     }
     if (from != null && from.isNotEmpty) {
@@ -305,6 +336,13 @@ class GymErpService {
     int? branchId,
   }) async {
     await _requireErp();
+    if (amount <= 0) {
+      throw ArgumentError('مبلغ المصروف يجب أن يكون أكبر من صفر');
+    }
+    if (categoryName.trim().isEmpty) {
+      throw ArgumentError('يرجى إدخال بند المصروف');
+    }
+    branchId = await _branchOrActive(branchId);
     final now = DateTime.now();
     final createdAt = now.toIso8601String();
     final categoryId = await _resolveCategoryId(database, categoryName);
@@ -494,6 +532,14 @@ class GymErpService {
     String? type,
     int? branchId,
   }) async {
+    if (name.trim().isEmpty) {
+      throw ArgumentError('يرجى إدخال اسم الخزنة');
+    }
+    const allowedTypes = {'cash', 'bank', 'drawer', 'other'};
+    if (type != null && !allowedTypes.contains(type)) {
+      throw ArgumentError('نوع الخزنة غير معروف');
+    }
+    branchId = await _branchOrActive(branchId);
     final id = await database.insert('treasuries', {
       'name': name.trim(),
       'type': type ?? 'cash',
@@ -517,6 +563,10 @@ class GymErpService {
     String? type,
     int? isActive,
   }) async {
+    const allowedTypes = {'cash', 'bank', 'drawer', 'other'};
+    if (type != null && type.isNotEmpty && !allowedTypes.contains(type)) {
+      throw ArgumentError('نوع الخزنة غير معروف');
+    }
     final data = <String, dynamic>{
       if (name != null && name.trim().isNotEmpty) 'name': name.trim(),
       if (type != null && type.isNotEmpty) 'type': type,
@@ -650,7 +700,7 @@ class GymErpService {
       SELECT p.*, COALESCE(s.name, '') AS supplierName
       FROM purchases p
       LEFT JOIN suppliers s ON s.id = p.supplierId
-      WHERE (? IS NULL OR p.branchId = ?)
+      WHERE (? IS NULL OR p.branchId IS NULL OR p.branchId = ?)
       ORDER BY p.id DESC
       ''',
       [branchId, branchId],
@@ -667,6 +717,20 @@ class GymErpService {
     List<Map<String, dynamic>>? items,
   }) async {
     await _requireErp();
+    if (supplierName.trim().isEmpty) {
+      throw ArgumentError('يرجى إدخال اسم المورد');
+    }
+    if (total <= 0) {
+      throw ArgumentError('إجمالي المشترى يجب أن يكون أكبر من صفر');
+    }
+    if ((paid ?? 0) < 0) {
+      throw ArgumentError('المبلغ المدفوع لا يمكن أن يكون سالبًا');
+    }
+    if ((paid ?? 0) > total) {
+      throw ArgumentError(
+          'المبلغ المدفوع أكبر من إجمالي المشترى — راجع الأرقام');
+    }
+    branchId = await _branchOrActive(branchId);
     final now = DateTime.now();
     final createdAt = now.toIso8601String();
     final reference = 'PUR-${now.millisecondsSinceEpoch}';
@@ -855,7 +919,7 @@ class GymErpService {
   Future<List<Map<String, dynamic>>> getStockMovements({int? branchId}) {
     return database.query(
       'stock_movements',
-      where: branchId == null ? null : 'branchId = ?',
+      where: branchId == null ? null : '(branchId IS NULL OR branchId = ?)',
       whereArgs: branchId == null ? null : [branchId],
       orderBy: 'id DESC',
     );
@@ -870,6 +934,7 @@ class GymErpService {
     String? note,
     int? branchId,
   }) async {
+    branchId = await _branchOrActive(branchId);
     late final double balanceAfter;
     await database.transaction((txn) async {
       final stockRows = await txn.query(
@@ -928,7 +993,7 @@ class GymErpService {
   Future<List<Map<String, dynamic>>> getDayPasses({int? branchId}) {
     return database.query(
       'day_passes',
-      where: branchId == null ? null : 'branchId = ?',
+      where: branchId == null ? null : '(branchId IS NULL OR branchId = ?)',
       whereArgs: branchId == null ? null : [branchId],
       orderBy: 'id DESC',
     );
@@ -1126,8 +1191,17 @@ class GymErpService {
     int? branchId,
     String? notes,
   }) async {
+    if (name.trim().isEmpty) {
+      throw ArgumentError('يرجى إدخال اسم الموظف');
+    }
+    final phoneErr = InputValidators.phoneError(phone);
+    if (phoneErr != null) throw ArgumentError(phoneErr);
+    if (salary < 0) {
+      throw ArgumentError('الراتب لا يمكن أن يكون سالبًا');
+    }
+    branchId = await _branchOrActive(branchId);
     final id = await database.insert('employees', {
-      'name': name,
+      'name': name.trim(),
       'phone': phone,
       'position': position,
       'salary': salary,
@@ -1147,6 +1221,11 @@ class GymErpService {
     String? position,
     double? salary,
   }) async {
+    final phoneErr = InputValidators.phoneError(phone);
+    if (phoneErr != null) throw ArgumentError(phoneErr);
+    if (salary != null && salary < 0) {
+      throw ArgumentError('الراتب لا يمكن أن يكون سالبًا');
+    }
     final data = <String, dynamic>{
       if (name != null && name.trim().isNotEmpty) 'name': name.trim(),
       'phone': phone,

@@ -367,7 +367,9 @@ class BiLocalDataSourceImpl implements BiLocalDataSource {
           type: 'strategic',
           badge: 'استراتيجية تسعير 🎯',
           impact: 'رفع الـ LTV بنسبة +25%',
-          actionLabel: 'تعديل أسعار الباقات',
+          // لا توجد شاشة تسعير باقات مستقلة؛ الأسعار تُعدَّل عند التجديد
+          // من الاشتراكات، فالزر مسمّى بصدق بما يفتحه فعلًا (C-D13).
+          actionLabel: 'فتح الاشتراكات (الأسعار عند التجديد)',
           targetNavigationIndex: 3, // Subscriptions
         ),
       );

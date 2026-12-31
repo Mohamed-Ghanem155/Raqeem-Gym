@@ -86,7 +86,7 @@ class PtSubscriptionsTableWidget extends StatelessWidget {
             ],
           ),
         ),
-        DataCell(Text(sub.packageType)),
+        DataCell(Text(sub.displayPackageType)),
         DataCell(
           SizedBox(
             width: 140,

@@ -4,6 +4,8 @@ import '../../../../injection_container.dart';
 import '../../../../core/services/day_pass_service.dart';
 import '../../../../core/widgets/payment_method_field.dart';
 import '../../../../core/services/gym_profile_service.dart';
+import 'package:gym/core/utils/app_format.dart';
+import 'package:gym/core/utils/input_validators.dart';
 import 'package:gym/core/utils/platform_utils.dart';
 
 class DayPassDialog extends StatefulWidget {
@@ -19,12 +21,14 @@ class _DayPassDialogState extends State<DayPassDialog> {
   final _formKey = GlobalKey<FormState>();
   final _nameController = TextEditingController();
   final _phoneController = TextEditingController();
-  final _priceController = TextEditingController(text: '50');
+  final _priceController = TextEditingController();
   final _lockerController = TextEditingController();
   final _notesController = TextEditingController();
 
   final List<double> _presetPrices = [50, 70, 100, 150];
   double _selectedPrice = 50;
+  // السعر المخصص اختياري: فارغ = سعر الشيب المختار، ومكتوب = هو السعر.
+  bool _customPriceMode = false;
   String _paymentMethod = 'نقدي';
   bool _isLoading = false;
 
@@ -41,15 +45,20 @@ class _DayPassDialogState extends State<DayPassDialog> {
   void _onPresetPriceSelected(double price) {
     setState(() {
       _selectedPrice = price;
-      _priceController.text = price.toStringAsFixed(0);
+      // اختيار شيب يلغي السعر المخصص وإجباريته وخطأه القديم فورًا.
+      _customPriceMode = false;
+      _priceController.clear();
     });
+    _formKey.currentState?.validate();
   }
 
   Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) return;
     final name = _nameController.text.trim();
     final visitorName = name.isEmpty ? 'زائر حر' : name;
-    final price = double.parse(_priceController.text.trim());
+    final price = _customPriceMode
+        ? double.parse(_priceController.text.trim())
+        : _selectedPrice;
 
     setState(() => _isLoading = true);
 
@@ -78,7 +87,10 @@ class _DayPassDialogState extends State<DayPassDialog> {
       setState(() => _isLoading = false);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('حدث خطأ أثناء إصدار التذكرة: $e'), backgroundColor: Colors.red),
+          SnackBar(
+            content: Text('حدث خطأ أثناء إصدار التذكرة: $e'),
+            backgroundColor: Colors.red,
+          ),
         );
       }
     }
@@ -108,7 +120,11 @@ class _DayPassDialogState extends State<DayPassDialog> {
                 color: Colors.green.withValues(alpha: 0.15),
                 shape: BoxShape.circle,
               ),
-              child: const Icon(Icons.check_circle_rounded, color: Colors.green, size: 44),
+              child: const Icon(
+                Icons.check_circle_rounded,
+                color: Colors.green,
+                size: 44,
+              ),
             ),
             const SizedBox(height: 12),
             const Text(
@@ -137,16 +153,30 @@ class _DayPassDialogState extends State<DayPassDialog> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Text(sl<GymProfileService>().profile.gymName, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AppTheme.accentColor)),
+                      Text(
+                        sl<GymProfileService>().profile.gymName,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 13,
+                          color: AppTheme.accentColor,
+                        ),
+                      ),
                       Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 2,
+                        ),
                         decoration: BoxDecoration(
                           color: Colors.deepPurple.withValues(alpha: 0.1),
                           borderRadius: BorderRadius.circular(8),
                         ),
                         child: Text(
                           passCode,
-                          style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.deepPurple, fontSize: 13),
+                          style: const TextStyle(
+                            fontWeight: FontWeight.bold,
+                            color: Colors.deepPurple,
+                            fontSize: 13,
+                          ),
                         ),
                       ),
                     ],
@@ -156,10 +186,22 @@ class _DayPassDialogState extends State<DayPassDialog> {
                   const SizedBox(height: 6),
                   _buildPassDetailRow('التاريخ والوقت', '$date ($time)'),
                   const SizedBox(height: 6),
-                  _buildPassDetailRow('المبلغ المدفوع', '${price.toStringAsFixed(0)} ${sl<GymProfileService>().profile.currency}', isBold: true, color: Colors.green),
+                  _buildPassDetailRow(
+                    'المبلغ المدفوع',
+                    AppFormat.money(
+                      price,
+                      sl<GymProfileService>().profile.currency,
+                    ),
+                    isBold: true,
+                    color: Colors.green,
+                  ),
                   if (locker != null && locker.isNotEmpty) ...[
                     const SizedBox(height: 6),
-                    _buildPassDetailRow('رقم الدولاب (Locker)', 'دولاب $locker', color: Colors.deepPurple),
+                    _buildPassDetailRow(
+                      'رقم الدولاب (Locker)',
+                      'دولاب $locker',
+                      color: Colors.deepPurple,
+                    ),
                   ],
                   if (phone != null && phone.isNotEmpty) ...[
                     const SizedBox(height: 6),
@@ -188,12 +230,17 @@ class _DayPassDialogState extends State<DayPassDialog> {
                         );
                       },
                       icon: const Icon(Icons.chat_bubble_outline, size: 16),
-                      label: const Text('إرسال واتساب', style: TextStyle(fontSize: 13)),
+                      label: const Text(
+                        'إرسال واتساب',
+                        style: TextStyle(fontSize: 13),
+                      ),
                       style: ElevatedButton.styleFrom(
                         backgroundColor: const Color(0xFF25D366),
                         foregroundColor: Colors.white,
                         padding: const EdgeInsets.symmetric(vertical: 12),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
                       ),
                     ),
                   ),
@@ -206,9 +253,14 @@ class _DayPassDialogState extends State<DayPassDialog> {
                       backgroundColor: AppTheme.accentColor,
                       foregroundColor: Colors.white,
                       padding: const EdgeInsets.symmetric(vertical: 12),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
                     ),
-                    child: const Text('تم / إغلاق', style: TextStyle(fontWeight: FontWeight.bold)),
+                    child: const Text(
+                      'تم / إغلاق',
+                      style: TextStyle(fontWeight: FontWeight.bold),
+                    ),
                   ),
                 ),
               ],
@@ -219,11 +271,19 @@ class _DayPassDialogState extends State<DayPassDialog> {
     );
   }
 
-  Widget _buildPassDetailRow(String label, String value, {bool isBold = false, Color? color}) {
+  Widget _buildPassDetailRow(
+    String label,
+    String value, {
+    bool isBold = false,
+    Color? color,
+  }) {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        Text(label, style: const TextStyle(fontSize: 12, color: AppTheme.textLightColor)),
+        Text(
+          label,
+          style: const TextStyle(fontSize: 12, color: AppTheme.textLightColor),
+        ),
         Text(
           value,
           style: TextStyle(
@@ -245,6 +305,7 @@ class _DayPassDialogState extends State<DayPassDialog> {
         padding: const EdgeInsets.all(24),
         child: Form(
           key: _formKey,
+          autovalidateMode: AutovalidateMode.onUserInteraction,
           child: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -259,7 +320,11 @@ class _DayPassDialogState extends State<DayPassDialog> {
                         color: Colors.deepPurple.withValues(alpha: 0.1),
                         borderRadius: BorderRadius.circular(12),
                       ),
-                      child: const Icon(Icons.confirmation_number_rounded, color: Colors.deepPurple, size: 28),
+                      child: const Icon(
+                        Icons.confirmation_number_rounded,
+                        color: Colors.deepPurple,
+                        size: 28,
+                      ),
                     ),
                     const SizedBox(width: 14),
                     const Expanded(
@@ -268,12 +333,18 @@ class _DayPassDialogState extends State<DayPassDialog> {
                         children: [
                           Text(
                             'تذكرة دخول يومي (Day Pass)',
-                            style: TextStyle(fontSize: 19, fontWeight: FontWeight.bold),
+                            style: TextStyle(
+                              fontSize: 19,
+                              fontWeight: FontWeight.bold,
+                            ),
                           ),
                           SizedBox(height: 2),
                           Text(
                             'تسجيل فوري للضيف، تحصيل الخزينة، وإثبات الحضور',
-                            style: TextStyle(fontSize: 12, color: AppTheme.textLightColor),
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: AppTheme.textLightColor,
+                            ),
                           ),
                         ],
                       ),
@@ -289,7 +360,13 @@ class _DayPassDialogState extends State<DayPassDialog> {
                 // Visitor Name
                 Row(
                   children: [
-                    const Text('اسم الزائر', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                    const Text(
+                      'اسم الزائر',
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 13,
+                      ),
+                    ),
                     const Spacer(),
                     TextButton.icon(
                       onPressed: () {
@@ -298,8 +375,13 @@ class _DayPassDialogState extends State<DayPassDialog> {
                         });
                       },
                       icon: const Icon(Icons.person_pin, size: 15),
-                      label: const Text('زائر بدون اسم', style: TextStyle(fontSize: 12)),
-                      style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
+                      label: const Text(
+                        'زائر بدون اسم',
+                        style: TextStyle(fontSize: 12),
+                      ),
+                      style: TextButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                      ),
                     ),
                   ],
                 ),
@@ -307,7 +389,8 @@ class _DayPassDialogState extends State<DayPassDialog> {
                 TextField(
                   controller: _nameController,
                   decoration: const InputDecoration(
-                    hintText: 'اسم الزائر (اختياري، يترك فارغاً للزائر الحر)...',
+                    hintText:
+                        'اسم الزائر (اختياري، يترك فارغاً للزائر الحر)...',
                     prefixIcon: Icon(Icons.person_outline),
                     isDense: true,
                     border: OutlineInputBorder(),
@@ -316,9 +399,12 @@ class _DayPassDialogState extends State<DayPassDialog> {
                 const SizedBox(height: 16),
 
                 // Phone number
-                const Text('رقم الهاتف (اختياري)', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                const Text(
+                  'رقم الهاتف (اختياري)',
+                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                ),
                 const SizedBox(height: 6),
-                TextField(
+                TextFormField(
                   controller: _phoneController,
                   keyboardType: TextInputType.phone,
                   decoration: const InputDecoration(
@@ -327,21 +413,41 @@ class _DayPassDialogState extends State<DayPassDialog> {
                     isDense: true,
                     border: OutlineInputBorder(),
                   ),
+                  validator: InputValidators.phoneError,
                 ),
                 const SizedBox(height: 16),
 
                 // Ticket Price
-                Text('سعر التذكرة (${sl<GymProfileService>().profile.currency})', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                Text(
+                  'سعر التذكرة (${sl<GymProfileService>().profile.currency})',
+                  style: const TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 13,
+                  ),
+                ),
                 const SizedBox(height: 8),
                 Wrap(
                   spacing: 8,
                   children: _presetPrices.map((price) {
-                    final isSelected = _selectedPrice == price;
+                    final isSelected =
+                        !_customPriceMode && _selectedPrice == price;
                     return ChoiceChip(
-                      label: Text('${price.toStringAsFixed(0)} ${sl<GymProfileService>().profile.currency}', style: TextStyle(fontWeight: isSelected ? FontWeight.bold : FontWeight.normal)),
+                      label: Text(
+                        AppFormat.money(
+                          price,
+                          sl<GymProfileService>().profile.currency,
+                        ),
+                        style: TextStyle(
+                          fontWeight: isSelected
+                              ? FontWeight.bold
+                              : FontWeight.normal,
+                        ),
+                      ),
                       selected: isSelected,
                       selectedColor: Colors.deepPurple.withValues(alpha: 0.2),
-                      labelStyle: TextStyle(color: isSelected ? Colors.deepPurple : Colors.black87),
+                      labelStyle: TextStyle(
+                        color: isSelected ? Colors.deepPurple : Colors.black87,
+                      ),
                       onSelected: (selected) {
                         if (selected) _onPresetPriceSelected(price);
                       },
@@ -351,7 +457,13 @@ class _DayPassDialogState extends State<DayPassDialog> {
                 const SizedBox(height: 8),
                 Row(
                   children: [
-                    const Text('أو سعر مخصص:', style: TextStyle(fontSize: 12, color: AppTheme.textLightColor)),
+                    const Text(
+                      'أو سعر مخصص:',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: AppTheme.textLightColor,
+                      ),
+                    ),
                     const SizedBox(width: 10),
                     SizedBox(
                       width: 120,
@@ -360,21 +472,34 @@ class _DayPassDialogState extends State<DayPassDialog> {
                         keyboardType: TextInputType.number,
                         decoration: InputDecoration(
                           isDense: true,
+                          hintText: 'اختياري',
                           suffixText: sl<GymProfileService>().profile.currency,
-                          contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 8,
+                          ),
                           border: const OutlineInputBorder(),
                         ),
                         validator: (val) {
+                          // فارغ = سعر الشيب المختار، فلا إجبار ولا خطأ قديم.
+                          if (!_customPriceMode) return null;
                           final price = double.tryParse(val?.trim() ?? '');
-                          return (price == null || !price.isFinite || price <= 0)
-                              ? 'أدخل سعراً أكبر من صفر'
+                          return (price == null ||
+                                  !price.isFinite ||
+                                  price <= 0)
+                              ? 'أدخل سعرًا أكبر من صفر'
                               : null;
                         },
                         onChanged: (val) {
                           final parsed = double.tryParse(val.trim());
-                          if (parsed != null && parsed.isFinite && parsed > 0) {
-                            setState(() => _selectedPrice = parsed);
-                          }
+                          setState(() {
+                            _customPriceMode = val.trim().isNotEmpty;
+                            if (parsed != null &&
+                                parsed.isFinite &&
+                                parsed > 0) {
+                              _selectedPrice = parsed;
+                            }
+                          });
                         },
                       ),
                     ),
@@ -390,7 +515,13 @@ class _DayPassDialogState extends State<DayPassDialog> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Text('رقم الدولاب / Locker', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                          const Text(
+                            'رقم الدولاب / Locker',
+                            style: TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 13,
+                            ),
+                          ),
                           const SizedBox(height: 6),
                           TextField(
                             controller: _lockerController,
@@ -410,7 +541,13 @@ class _DayPassDialogState extends State<DayPassDialog> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Text('ملاحظات', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                          const Text(
+                            'ملاحظات',
+                            style: TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 13,
+                            ),
+                          ),
                           const SizedBox(height: 6),
                           TextField(
                             controller: _notesController,
@@ -439,21 +576,44 @@ class _DayPassDialogState extends State<DayPassDialog> {
                   decoration: BoxDecoration(
                     color: Colors.deepPurple.withValues(alpha: 0.05),
                     borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: Colors.deepPurple.withValues(alpha: 0.2)),
+                    border: Border.all(
+                      color: Colors.deepPurple.withValues(alpha: 0.2),
+                    ),
                   ),
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      const Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text('إجمالي التذكرة المستحق:', style: TextStyle(fontSize: 13, color: AppTheme.textLightColor)),
-                          Text('يُسجل كإيراد فوري بالخزينة + حضور اليوم', style: TextStyle(fontSize: 11, color: Colors.grey)),
-                        ],
+                      const Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'إجمالي التذكرة المستحق:',
+                              style: TextStyle(
+                                fontSize: 13,
+                                color: AppTheme.textLightColor,
+                              ),
+                            ),
+                            Text(
+                              'يُسجل كإيراد فوري بالخزينة + حضور اليوم',
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: Colors.grey,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                       Text(
-                        '${_selectedPrice.toStringAsFixed(0)} ${sl<GymProfileService>().profile.currency}',
-                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 20, color: Colors.deepPurple),
+                        AppFormat.money(
+                          _selectedPrice,
+                          sl<GymProfileService>().profile.currency,
+                        ),
+                        style: const TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 20,
+                          color: Colors.deepPurple,
+                        ),
                       ),
                     ],
                   ),
@@ -472,17 +632,31 @@ class _DayPassDialogState extends State<DayPassDialog> {
                     ElevatedButton.icon(
                       onPressed: _isLoading ? null : _submit,
                       icon: _isLoading
-                          ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                          ? const SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Colors.white,
+                              ),
+                            )
                           : const Icon(Icons.check_circle_outline, size: 18),
                       label: Text(
-                        _isLoading ? 'جاري الإصدار...' : 'تأكيد الدخول وتحصيل التذكرة',
+                        _isLoading
+                            ? 'جاري الإصدار...'
+                            : 'تأكيد الدخول وتحصيل التذكرة',
                         style: const TextStyle(fontWeight: FontWeight.bold),
                       ),
                       style: ElevatedButton.styleFrom(
                         backgroundColor: Colors.deepPurple,
                         foregroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 20,
+                          vertical: 12,
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
                       ),
                     ),
                   ],

@@ -740,7 +740,7 @@ class _MainLayoutPageState extends State<MainLayoutPage> with WindowListener {
     return {'branches': branches, 'active': active};
   }
 
-  Widget _buildBranchSelector() {
+  Widget _buildBranchSelector({double maxWidth = 190}) {
     return FutureBuilder<Map<String, dynamic>>(
       future: _branchInfoFuture ??= _loadBranchInfo(),
       builder: (context, snapshot) {
@@ -750,7 +750,7 @@ class _MainLayoutPageState extends State<MainLayoutPage> with WindowListener {
         final active = snapshot.data!['active'] as int?;
         final value = _activeBranchOverride ?? active ?? (branches.first['id'] as num).toInt();
         return ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 190),
+          constraints: BoxConstraints(maxWidth: maxWidth),
           child: DropdownButton<int>(
             value: value,
             isExpanded: true,
@@ -784,9 +784,12 @@ class _MainLayoutPageState extends State<MainLayoutPage> with WindowListener {
 
   Widget _buildTopBar() {
     final licenseService = di.sl<LicensingService>();
+    // عند 1280×720 الشريط العلوي بيضيق: نصغّر محدّد الفرع ونخفي الساعة
+    // حتى يظهر عنوان الصفحة كاملًا بدل ما يتختصر («البوفي…»).
+    final narrow = MediaQuery.of(context).size.width < 1400;
 
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
+      padding: EdgeInsets.symmetric(horizontal: narrow ? 16 : 24, vertical: 16),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(16),
@@ -834,8 +837,8 @@ class _MainLayoutPageState extends State<MainLayoutPage> with WindowListener {
                       key: ValueKey(_selectedIndex),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 19,
+                      style: TextStyle(
+                        fontSize: narrow ? 17 : 19,
                         fontWeight: FontWeight.bold,
                         color: AppTheme.primaryColor,
                       ),
@@ -843,7 +846,7 @@ class _MainLayoutPageState extends State<MainLayoutPage> with WindowListener {
                   ),
                 ),
                 const SizedBox(width: 12),
-                _buildBranchSelector(),
+                _buildBranchSelector(maxWidth: narrow ? 130 : 190),
                 const SizedBox(width: 12),
                 ValueListenableBuilder<LicenseInfo>(
                   valueListenable: licenseService.licenseNotifier,
@@ -1035,8 +1038,10 @@ class _MainLayoutPageState extends State<MainLayoutPage> with WindowListener {
                 ),
                 const SizedBox(width: 14),
                 NotificationBellWidget(onNavigate: _handleNavigation),
-                const SizedBox(width: 16),
-                const Flexible(child: LiveClockWidget()),
+                if (!narrow) ...[
+                  const SizedBox(width: 16),
+                  const Flexible(child: LiveClockWidget()),
+                ],
               ],
             ),
           ),

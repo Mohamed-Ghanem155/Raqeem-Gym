@@ -761,6 +761,8 @@ class PdfExportService {
     required double totalAmount,
     required double discount,
     required double paidAmount,
+    double? receivedAmount,
+    double changeAmount = 0,
     double remainingAmount = 0,
     String? notes,
   }) async {
@@ -832,8 +834,11 @@ class PdfExportService {
                   ],
                 ),
                 pw.SizedBox(height: 10),
+                _infoRow('المجموع', '${totalAmount.toStringAsFixed(2)} ${_t(currency)}'),
                 if (discount > 0)
                   _infoRow('الخصم', '- ${discount.toStringAsFixed(2)} ${_t(currency)}'),
+                _infoRow('الصافي المطلوب',
+                    '${(totalAmount - discount).toStringAsFixed(2)} ${_t(currency)}'),
                 pw.Container(
                   padding: const pw.EdgeInsets.all(8),
                   decoration: pw.BoxDecoration(
@@ -843,11 +848,19 @@ class PdfExportService {
                   child: pw.Row(
                     mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
                     children: [
-                      pw.Text(_t(remainingAmount > 0.001 ? 'المدفوع:' : 'الصافي المدفوع:'), style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold)),
+                      pw.Text(_t('المدفوع:'), style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold)),
                       pw.Text('${paidAmount.toStringAsFixed(2)} ${_t(currency)}', style: pw.TextStyle(fontSize: 13, fontWeight: pw.FontWeight.bold, color: _accent)),
                     ],
                   ),
                 ),
+                pw.SizedBox(height: 6),
+                _infoRow('المستلم',
+                    '${(receivedAmount ?? paidAmount).toStringAsFixed(2)} ${_t(currency)}'),
+                if (changeAmount > 0.001) ...[
+                  pw.SizedBox(height: 6),
+                  _infoRow('الباقي للعميل',
+                      '${changeAmount.toStringAsFixed(2)} ${_t(currency)}'),
+                ],
                 if (remainingAmount > 0.001) ...[
                   pw.SizedBox(height: 6),
                   _infoRow('باقي على العميل', '${remainingAmount.toStringAsFixed(2)} ${_t(currency)}'),

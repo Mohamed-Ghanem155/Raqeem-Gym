@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'package:gym/core/utils/input_validators.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../../core/utils/export_directory.dart';
@@ -60,7 +61,7 @@ class BiPage extends StatelessWidget {
       }
 
       final fileStamp = DateFormat('yyyyMMdd_HHmmss').format(now);
-      final filePath = '$selectedDir/الملف_التنفيذي_BI_$fileStamp.csv';
+      final filePath = exportFilePath(selectedDir, 'الملف_التنفيذي_BI_$fileStamp.csv');
       final file = File(filePath);
       await file.writeAsString(buffer.toString());
 
@@ -76,7 +77,7 @@ class BiPage extends StatelessWidget {
     } catch (e) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('❌ فشل التصدير: $e'), backgroundColor: Colors.red),
+          SnackBar(content: Text(InputValidators.friendlyError(e, fallback: 'تعذّر تصدير تقرير BI — جرّب مرة أخرى')), backgroundColor: Colors.red),
         );
       }
     }

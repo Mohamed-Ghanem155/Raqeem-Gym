@@ -109,10 +109,7 @@ void main() {
   });
 
   Future<String> generateCode() {
-    return recovery.generateAndStoreCode(
-      username: 'admin',
-      regenerated: false,
-    );
+    return recovery.generateAndStoreCode(username: 'admin', regenerated: false);
   }
 
   test('صيغة الكود وتطبيعه وتجميعه', () {
@@ -139,71 +136,80 @@ void main() {
     expect(await recovery.recoveryCodeSetAt(), isNotNull);
     final storedHash = storage.values[AdminRecoveryService.hashStorageKey];
     expect(storedHash, startsWith(r'pbkdf2$'));
-    expect(storedHash, isNot(contains(AdminRecoveryService.normalizeRecoveryCode(code))));
+    expect(
+      storedHash,
+      isNot(contains(AdminRecoveryService.normalizeRecoveryCode(code))),
+    );
 
     final logs = await db.query('audit_log');
-    expect(logs.map((row) => row['action']), contains('recovery_code_generated'));
+    expect(
+      logs.map((row) => row['action']),
+      contains('recovery_code_generated'),
+    );
     expect(logs.toString(), isNot(contains(code)));
   });
 
-  test('الاسترداد بالكود يغيّر كلمة المرور ويدوّر الكود دون دخول تلقائي', () async {
-    final oldCode = await generateCode();
-    auth.logout();
+  test(
+    'الاسترداد بالكود يغيّر كلمة المرور ويدوّر الكود دون دخول تلقائي',
+    () async {
+      final oldCode = await generateCode();
+      auth.logout();
 
-    await expectLater(
-      recovery.recoverWithRecoveryCode(
-        username: 'admin',
-        recoveryCode: 'AAAA-AAAA-AAAA-AAAA',
+      await expectLater(
+        recovery.recoverWithRecoveryCode(
+          username: 'admin',
+          recoveryCode: 'AAAA-AAAA-AAAA-AAAA',
+          newPassword: 'Recovered@123',
+        ),
+        throwsA(isA<AdminRecoveryException>()),
+      );
+
+      final newCode = await recovery.recoverWithRecoveryCode(
+        username: 'ADMIN',
+        recoveryCode: oldCode.toLowerCase(),
         newPassword: 'Recovered@123',
-      ),
-      throwsA(isA<AdminRecoveryException>()),
-    );
+      );
 
-    final newCode = await recovery.recoverWithRecoveryCode(
-      username: 'ADMIN',
-      recoveryCode: oldCode.toLowerCase(),
-      newPassword: 'Recovered@123',
-    );
+      expect(newCode, isNot(oldCode));
+      expect(auth.currentUser, isNull);
+      expect(
+        await auth.login(username: 'admin', password: 'Initial@123'),
+        isFalse,
+      );
+      expect(
+        await auth.login(username: 'admin', password: 'Recovered@123'),
+        isTrue,
+      );
+      auth.logout();
 
-    expect(newCode, isNot(oldCode));
-    expect(auth.currentUser, isNull);
-    expect(
-      await auth.login(username: 'admin', password: 'Initial@123'),
-      isFalse,
-    );
-    expect(
-      await auth.login(username: 'admin', password: 'Recovered@123'),
-      isTrue,
-    );
-    auth.logout();
+      // الكود القديم مات.
+      await expectLater(
+        recovery.recoverWithRecoveryCode(
+          username: 'admin',
+          recoveryCode: oldCode,
+          newPassword: 'Another@123',
+        ),
+        throwsA(isA<AdminRecoveryException>()),
+      );
 
-    // الكود القديم مات.
-    await expectLater(
-      recovery.recoverWithRecoveryCode(
+      // والكود الجديد يعمل.
+      final thirdCode = await recovery.recoverWithRecoveryCode(
         username: 'admin',
-        recoveryCode: oldCode,
+        recoveryCode: newCode,
         newPassword: 'Another@123',
-      ),
-      throwsA(isA<AdminRecoveryException>()),
-    );
+      );
+      expect(thirdCode, isNot(newCode));
+      expect(
+        await auth.login(username: 'admin', password: 'Another@123'),
+        isTrue,
+      );
 
-    // والكود الجديد يعمل.
-    final thirdCode = await recovery.recoverWithRecoveryCode(
-      username: 'admin',
-      recoveryCode: newCode,
-      newPassword: 'Another@123',
-    );
-    expect(thirdCode, isNot(newCode));
-    expect(
-      await auth.login(username: 'admin', password: 'Another@123'),
-      isTrue,
-    );
-
-    final actions = (await db.query('audit_log')).map((row) => row['action']);
-    expect(actions, contains('recovery_attempt_failed'));
-    expect(actions, contains('admin_password_recovered'));
-    expect(actions, contains('recovery_code_regenerated'));
-  });
+      final actions = (await db.query('audit_log')).map((row) => row['action']);
+      expect(actions, contains('recovery_attempt_failed'));
+      expect(actions, contains('admin_password_recovered'));
+      expect(actions, contains('recovery_code_regenerated'));
+    },
+  );
 
   test('الاسترداد يعيد تفعيل مدير معطّل بهاش قديم', () async {
     final code = await generateCode();
@@ -253,8 +259,11 @@ void main() {
         newPassword: 'Recovered@123',
       ),
       throwsA(
-        isA<AdminRecoveryException>()
-            .having((e) => e.isLockedOut, 'isLockedOut', isTrue),
+        isA<AdminRecoveryException>().having(
+          (e) => e.isLockedOut,
+          'isLockedOut',
+          isTrue,
+        ),
       ),
     );
 
@@ -276,8 +285,11 @@ void main() {
         newPassword: 'short',
       ),
       throwsA(
-        isA<AdminRecoveryException>()
-            .having((e) => e.isValidationError, 'isValidationError', isTrue),
+        isA<AdminRecoveryException>().having(
+          (e) => e.isValidationError,
+          'isValidationError',
+          isTrue,
+        ),
       ),
     );
     expect(await db.query('login_attempts'), isEmpty);
@@ -340,7 +352,7 @@ void main() {
         isA<AdminRecoveryException>().having(
           (e) => e.message,
           'message',
-          AdminRecoveryService.genericFailureMessage,
+          AdminRecoveryService.vendorFailureMessage,
         ),
       ),
     );

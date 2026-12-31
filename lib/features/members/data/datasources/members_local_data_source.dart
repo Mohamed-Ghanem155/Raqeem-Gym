@@ -23,9 +23,12 @@ class MembersLocalDataSourceImpl implements MembersLocalDataSource {
     try {
       final branchId =
           await BranchScopeService(database: database).activeBranchId();
+      // زائر تذكرة اليوم مش عضو: خارج قائمة الأعضاء (يظهر في تبويب التذاكر).
       final List<Map<String, dynamic>> maps = await database.query(
         'members',
-        where: branchId == null ? null : 'branchId = ?',
+        where: branchId == null
+            ? "(subscriptionType IS NULL OR subscriptionType != 'دخول يومي')"
+            : "branchId = ? AND (subscriptionType IS NULL OR subscriptionType != 'دخول يومي')",
         whereArgs: branchId == null ? null : [branchId],
       );
       return maps.map((map) => MemberModel.fromJson(map)).toList();
@@ -209,11 +212,13 @@ class MembersLocalDataSourceImpl implements MembersLocalDataSource {
   @override
   Future<List<MemberModel>> searchMembers(String query, String filter) async {
     try {
-      String whereClause = '';
+      // زائر تذكرة اليوم مش عضو: خارج البحث في الأعضاء أيضًا.
+      String whereClause =
+          "(subscriptionType IS NULL OR subscriptionType != 'دخول يومي')";
       List<dynamic> whereArgs = [];
 
       if (query.isNotEmpty) {
-        whereClause += '(name LIKE ? OR CAST(id AS TEXT) LIKE ? OR code LIKE ? OR phone LIKE ?)';
+        whereClause += ' AND (name LIKE ? OR CAST(id AS TEXT) LIKE ? OR code LIKE ? OR phone LIKE ?)';
         whereArgs.addAll(['%$query%', '%$query%', '%$query%', '%$query%']);
       }
 

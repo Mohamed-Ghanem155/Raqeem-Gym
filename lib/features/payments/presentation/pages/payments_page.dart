@@ -53,7 +53,7 @@ class _PaymentsPageState extends State<PaymentsPage> {
       }
 
       final nowStr = DateFormat('yyyyMMdd_HHmmss').format(DateTime.now());
-      final filePath = '$selectedDir/تقرير_الخزينة_$nowStr.csv';
+      final filePath = exportFilePath(selectedDir, 'تقرير_الخزينة_$nowStr.csv');
       final file = File(filePath);
       await file.writeAsString(buffer.toString());
 
@@ -171,7 +171,7 @@ class _PaymentsPageState extends State<PaymentsPage> {
           dialogTitle: 'اختر مجلد حفظ كشف المدفوعات',
         );
         if (dir == null) return;
-        final saved = await service.savePdfToFile(bytes, '$dir\\$fileName');
+        final saved = await service.savePdfToFile(bytes, exportFilePath(dir, fileName));
         messenger.showSnackBar(
           SnackBar(
             content: Text('✅ تم حفظ الكشف بنجاح: ${saved.path}'),

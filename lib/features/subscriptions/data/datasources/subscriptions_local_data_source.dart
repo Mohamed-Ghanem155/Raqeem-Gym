@@ -6,7 +6,13 @@ import 'package:intl/intl.dart';
 
 abstract class SubscriptionsLocalDataSource {
   Future<List<SubscriptionModel>> getSubscriptions();
-  Future<void> renewSubscription(int memberId, String newType, double price, String newEndDate, {String paymentMethod = 'نقدي'});
+  Future<void> renewSubscription(
+    int memberId,
+    String newType,
+    double price,
+    String newEndDate, {
+    String paymentMethod = 'نقدي',
+  });
   Future<void> freezeSubscription(int memberId, int freezeDays, String reason);
   Future<void> unfreezeSubscription(int memberId);
 }
@@ -56,9 +62,19 @@ class SubscriptionsLocalDataSourceImpl implements SubscriptionsLocalDataSource {
   }
 
   @override
-  Future<void> renewSubscription(int memberId, String newType, double price, String newEndDate, {String paymentMethod = 'نقدي'}) async {
+  Future<void> renewSubscription(
+    int memberId,
+    String newType,
+    double price,
+    String newEndDate, {
+    String paymentMethod = 'نقدي',
+  }) async {
     try {
-      final memberMaps = await database.query('members', where: 'id = ?', whereArgs: [memberId]);
+      final memberMaps = await database.query(
+        'members',
+        where: 'id = ?',
+        whereArgs: [memberId],
+      );
       if (memberMaps.isEmpty) throw core.DatabaseException();
       final member = memberMaps.first;
       final memberName = member['name'];
@@ -124,9 +140,17 @@ class SubscriptionsLocalDataSourceImpl implements SubscriptionsLocalDataSource {
   }
 
   @override
-  Future<void> freezeSubscription(int memberId, int freezeDays, String reason) async {
+  Future<void> freezeSubscription(
+    int memberId,
+    int freezeDays,
+    String reason,
+  ) async {
     try {
-      final memberMaps = await database.query('members', where: 'id = ?', whereArgs: [memberId]);
+      final memberMaps = await database.query(
+        'members',
+        where: 'id = ?',
+        whereArgs: [memberId],
+      );
       if (memberMaps.isEmpty) throw core.DatabaseException();
       final member = memberMaps.first;
       final currentEndDateStr = member['endDate'] as String? ?? '';
@@ -140,17 +164,21 @@ class SubscriptionsLocalDataSourceImpl implements SubscriptionsLocalDataSource {
 
       final now = DateTime.now();
       final todayMidnight = DateTime(now.year, now.month, now.day);
-      final baseDate = currentEndDate.isBefore(todayMidnight) ? todayMidnight : currentEndDate;
-      final newEndDate = DateFormat('yyyy-MM-dd').format(baseDate.add(Duration(days: freezeDays)));
-      final todayStr = DateFormat('yyyy-MM-dd').format(now);
+      final baseDate = currentEndDate.isBefore(todayMidnight)
+          ? todayMidnight
+          : currentEndDate;
+      final newEndDate = DateFormat(
+        'yyyy-MM-dd',
+      ).format(baseDate.add(Duration(days: freezeDays)));
       // تاريخ انتهاء فترة التجميد نفسه (من اليوم) — لا يُحسب من نهاية الاشتراك،
       // وإلا خُصمت أيام اشتراك العميل المدفوع عند فك التجميد مبكراً.
-      final frozenUntil = DateFormat('yyyy-MM-dd').format(todayMidnight.add(Duration(days: freezeDays)));
+      final frozenUntil = DateFormat(
+        'yyyy-MM-dd',
+      ).format(todayMidnight.add(Duration(days: freezeDays)));
 
-      final existingNotes = member['notes'] as String? ?? '';
       final cleanReason = reason.trim();
-      final freezeNote = '❄️ تم تجميد الاشتراك في $todayStr لمدة $freezeDays يوم (حتى $newEndDate)${cleanReason.isNotEmpty ? ' - السبب: $cleanReason' : ''}';
-      final updatedNotes = existingNotes.isEmpty ? freezeNote : '$existingNotes\n$freezeNote';
+      // معلومة التجميد تُسجل في سجل التدقيق أدناه، ولا تُكتب في
+      // الملاحظات الطبية للعضو حتى لا تلوّثها.
 
       await database.transaction((txn) async {
         // Update member
@@ -159,7 +187,6 @@ class SubscriptionsLocalDataSourceImpl implements SubscriptionsLocalDataSource {
           {
             'endDate': newEndDate,
             'status': 'مجمد',
-            'notes': updatedNotes,
             'freezeDays': freezeDays,
             'frozenUntil': frozenUntil,
           },
@@ -168,20 +195,24 @@ class SubscriptionsLocalDataSourceImpl implements SubscriptionsLocalDataSource {
         );
 
         // Update latest subscription
-        await txn.rawUpdate('''
+        await txn.rawUpdate(
+          '''
           UPDATE subscriptions 
           SET endDate = ?, status = 'مجمد'
           WHERE memberId = ? AND id = (
             SELECT MAX(id) FROM subscriptions WHERE memberId = ?
           )
-        ''', [newEndDate, memberId, memberId]);
+        ''',
+          [newEndDate, memberId, memberId],
+        );
       });
 
       await AuditLogService(database: database).log(
         action: 'تجميد اشتراك',
         entityType: 'subscription',
         entityId: '$memberId',
-        details: '${member['name'] ?? ''} — $freezeDays يوم — حتى $newEndDate${cleanReason.isNotEmpty ? ' — $cleanReason' : ''}',
+        details:
+            '${member['name'] ?? ''} — $freezeDays يوم — حتى $newEndDate${cleanReason.isNotEmpty ? ' — $cleanReason' : ''}',
       );
     } catch (e) {
       if (e is core.DatabaseException) rethrow;
@@ -193,12 +224,14 @@ class SubscriptionsLocalDataSourceImpl implements SubscriptionsLocalDataSource {
   Future<void> unfreezeSubscription(int memberId) async {
     try {
       final todayStr = DateFormat('yyyy-MM-dd').format(DateTime.now());
-      final memberMaps = await database.query('members', where: 'id = ?', whereArgs: [memberId]);
+      final memberMaps = await database.query(
+        'members',
+        where: 'id = ?',
+        whereArgs: [memberId],
+      );
       if (memberMaps.isEmpty) throw core.DatabaseException();
       final member = memberMaps.first;
-      final existingNotes = member['notes'] as String? ?? '';
-      final unfreezeNote = '☀️ تم إلغاء تجميد الاشتراك واستئنافه في $todayStr';
-      final updatedNotes = existingNotes.isEmpty ? unfreezeNote : '$existingNotes\n$unfreezeNote';
+      // فك التجميد يُسجل في سجل التدقيق، والملاحظات الطبية لا تُلمس.
 
       final frozenUntilStr = member['frozenUntil'] as String?;
       final currentEndDateStr = member['endDate'] as String? ?? '';
@@ -212,8 +245,9 @@ class SubscriptionsLocalDataSourceImpl implements SubscriptionsLocalDataSource {
         if (remainingDays > 0) {
           final currentEnd = DateTime.tryParse(currentEndDateStr);
           if (currentEnd != null) {
-            newEndDate = DateFormat('yyyy-MM-dd')
-                .format(currentEnd.subtract(Duration(days: remainingDays)));
+            newEndDate = DateFormat(
+              'yyyy-MM-dd',
+            ).format(currentEnd.subtract(Duration(days: remainingDays)));
           }
         }
       }
@@ -223,7 +257,6 @@ class SubscriptionsLocalDataSourceImpl implements SubscriptionsLocalDataSource {
           'members',
           {
             'status': 'نشط',
-            'notes': updatedNotes,
             'endDate': newEndDate,
             'freezeDays': 0,
             'frozenUntil': null,
@@ -232,13 +265,16 @@ class SubscriptionsLocalDataSourceImpl implements SubscriptionsLocalDataSource {
           whereArgs: [memberId],
         );
 
-        await txn.rawUpdate('''
+        await txn.rawUpdate(
+          '''
           UPDATE subscriptions 
           SET status = 'نشط', endDate = ?
           WHERE memberId = ? AND id = (
             SELECT MAX(id) FROM subscriptions WHERE memberId = ?
           )
-        ''', [newEndDate, memberId, memberId]);
+        ''',
+          [newEndDate, memberId, memberId],
+        );
       });
 
       await AuditLogService(database: database).log(

@@ -10,6 +10,10 @@ class PosOrder extends Equatable {
   final double totalCost;
   final double discount;
   final double paidAmount;
+
+  /// اللي العميل سلّمه فعليًا وقت البيع (ممكن يكون أكبر من الصافي،
+  /// والفرق باقي يرجع له). null للفواتير القديمة اللي ما اتسجلش فيها.
+  final double? receivedAmount;
   final double remainingAmount;
   final String paymentMethod; // 'نقدي', 'انستاباي', 'محفظة'
   final String date;
@@ -29,6 +33,7 @@ class PosOrder extends Equatable {
     required this.totalCost,
     this.discount = 0.0,
     required this.paidAmount,
+    this.receivedAmount,
     this.remainingAmount = 0.0,
     this.paymentMethod = 'نقدي',
     required this.date,
@@ -42,6 +47,18 @@ class PosOrder extends Equatable {
 
   bool get isVoided => status == 'voided';
 
+  /// الصافي المطلوب بعد الخصم.
+  double get netTotal => totalAmount - discount;
+
+  /// المستلم فعليًا للعرض: المسجل، أو المدفوع للفواتير القديمة.
+  double get receivedOrPaid => receivedAmount ?? paidAmount;
+
+  /// الباقي اللي يرجع للعميل (مستلم أكبر من الصافي).
+  double get changeAmount {
+    final c = receivedOrPaid - netTotal;
+    return c > 0.001 ? c : 0.0;
+  }
+
   double get netProfit => paidAmount - totalCost;
 
   PosOrder copyWith({
@@ -53,6 +70,7 @@ class PosOrder extends Equatable {
     double? totalCost,
     double? discount,
     double? paidAmount,
+    double? receivedAmount,
     double? remainingAmount,
     String? paymentMethod,
     String? date,
@@ -72,6 +90,7 @@ class PosOrder extends Equatable {
       totalCost: totalCost ?? this.totalCost,
       discount: discount ?? this.discount,
       paidAmount: paidAmount ?? this.paidAmount,
+      receivedAmount: receivedAmount ?? this.receivedAmount,
       remainingAmount: remainingAmount ?? this.remainingAmount,
       paymentMethod: paymentMethod ?? this.paymentMethod,
       date: date ?? this.date,
@@ -94,6 +113,7 @@ class PosOrder extends Equatable {
         totalCost,
         discount,
         paidAmount,
+        receivedAmount,
         remainingAmount,
         paymentMethod,
         date,

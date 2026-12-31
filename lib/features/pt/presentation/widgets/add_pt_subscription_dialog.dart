@@ -34,6 +34,7 @@ class _AddPtSubscriptionDialogState extends State<AddPtSubscriptionDialog> {
   int? _selectedTrainerId;
 
   String _packageType = '12 حصة';
+  int _packageSessions = 12;
   String _paymentMethod = 'نقدي';
   late TextEditingController _sessionsController;
   late TextEditingController _priceController;
@@ -111,8 +112,9 @@ class _AddPtSubscriptionDialogState extends State<AddPtSubscriptionDialog> {
   void _onPackageSelected(PtPackageModel pkg) {
     setState(() {
       _packageType = pkg.name;
+      _packageSessions = pkg.sessionsCount;
       _sessionsController.text = pkg.sessionsCount.toString();
-      _priceController.text = pkg.price.toStringAsFixed(0);
+      _priceController.text = pkg.price.toStringAsFixed(2);
       _endDate = _startDate.add(Duration(days: pkg.validityDays));
     });
   }
@@ -156,6 +158,9 @@ class _AddPtSubscriptionDialogState extends State<AddPtSubscriptionDialog> {
 
       final sessions = int.tryParse(_sessionsController.text.trim()) ?? 12;
       final price = double.tryParse(_priceController.text.trim()) ?? 0.0;
+      // الوسم يعكس العدد الفعلي المخصص: تخصيص 10 من باقة 12 ما يتسجلش «12 حصة».
+      final packageType =
+          sessions == _packageSessions ? _packageType : '$sessions حصة';
 
       final sub = PtSubscription(
         memberId: selectedMember['id'] as int,
@@ -164,7 +169,7 @@ class _AddPtSubscriptionDialogState extends State<AddPtSubscriptionDialog> {
         memberCode: (selectedMember['code'] as String?) ?? selectedMember['id'].toString(),
         trainerId: selectedTrainer.id!,
         trainerName: selectedTrainer.name,
-        packageType: _packageType,
+        packageType: packageType,
         totalSessions: sessions,
         completedSessions: 0,
         price: price,
@@ -203,15 +208,19 @@ class _AddPtSubscriptionDialogState extends State<AddPtSubscriptionDialog> {
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          const Row(
-                            children: [
-                              Icon(Icons.fitness_center_rounded, color: Colors.deepPurple, size: 26),
-                              SizedBox(width: 10),
-                              Text(
-                                'اشتراك تدريب خاص جديد (PT)',
-                                style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-                              ),
-                            ],
+                          const Flexible(
+                            child: Row(
+                              children: [
+                                Icon(Icons.fitness_center_rounded, color: Colors.deepPurple, size: 26),
+                                SizedBox(width: 10),
+                                Flexible(
+                                  child: Text(
+                                    'اشتراك تدريب خاص جديد (PT)',
+                                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
                           IconButton(
                             icon: const Icon(Icons.close),
@@ -275,7 +284,7 @@ class _AddPtSubscriptionDialogState extends State<AddPtSubscriptionDialog> {
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          const Text('باقة الحصص أو السيشن *', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                          const Flexible(child: Text('باقة الحصص أو السيشن *', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13))),
                           TextButton.icon(
                             onPressed: () {
                               showDialog(
@@ -300,7 +309,7 @@ class _AddPtSubscriptionDialogState extends State<AddPtSubscriptionDialog> {
                             avatar: pkg.isSingleSession
                                 ? const Icon(Icons.timer_outlined, size: 16, color: Colors.orange)
                                 : const Icon(Icons.fitness_center_rounded, size: 16, color: Colors.deepPurple),
-                            label: Text('${pkg.name} (${pkg.price.toStringAsFixed(0)} ${sl<GymProfileService>().profile.currency})'),
+                            label: Text('${pkg.name} (${pkg.price.toStringAsFixed(2)} ${sl<GymProfileService>().profile.currency})'),
                             selected: isSelected,
                             selectedColor: pkg.isSingleSession
                                 ? Colors.orange.withValues(alpha: 0.2)
@@ -443,14 +452,16 @@ class _AddPtSubscriptionDialogState extends State<AddPtSubscriptionDialog> {
                             child: const Text('إلغاء'),
                           ),
                           const SizedBox(width: 12),
-                          ElevatedButton.icon(
+                          Flexible(
+                            child: ElevatedButton.icon(
                             onPressed: _submit,
                             icon: const Icon(Icons.check_circle_outline, size: 18),
-                            label: const Text('تسجيل الباقة وتحصيل المبلغ'),
+                            label: const Text('تسجيل الباقة وتحصيل المبلغ', overflow: TextOverflow.ellipsis),
                             style: ElevatedButton.styleFrom(
                               backgroundColor: Colors.deepPurple,
                               foregroundColor: Colors.white,
                               padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                            ),
                             ),
                           ),
                         ],

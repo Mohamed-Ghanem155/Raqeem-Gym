@@ -18,43 +18,54 @@ class DashboardLocalDataSourceImpl implements DashboardLocalDataSource {
       final now = DateTime.now();
       final todayStr = DateFormat('yyyy-MM-dd').format(now);
       final firstDayOfMonthStr = DateFormat('yyyy-MM-01').format(now);
-      final nextWeekStr = DateFormat('yyyy-MM-dd').format(now.add(const Duration(days: 7)));
+      final nextWeekStr = DateFormat(
+        'yyyy-MM-dd',
+      ).format(now.add(const Duration(days: 7)));
 
       // 1. New Members This Month (excluding day-pass visitors)
       final membersCountRes = await database.rawQuery(
         "SELECT COUNT(*) as count FROM members WHERE startDate >= ? AND (subscriptionType IS NULL OR subscriptionType != 'دخول يومي')",
-        [firstDayOfMonthStr]
+        [firstDayOfMonthStr],
       );
       final newMembersThisMonth = Sqflite.firstIntValue(membersCountRes) ?? 0;
 
-      // 2. Subscriptions to Follow Up (expiring within 7 days or already expired but status active, excluding day pass visitors)
+      // 2. اشتراكات تحتاج متابعة: نفس تعريف تبويب المتابعات بالضبط —
+      // نشط ينتهي خلال 7 أيام + منتهٍ فعليًا، وزوار التذكرة اليومية خارج العدّ.
       final followUpRes = await database.rawQuery(
-        "SELECT COUNT(*) as count FROM members WHERE endDate <= ? AND status = 'نشط' AND (subscriptionType IS NULL OR subscriptionType != 'دخول يومي')", [nextWeekStr]
+        "SELECT COUNT(*) as count FROM members "
+        "WHERE (subscriptionType IS NULL OR subscriptionType != 'دخول يومي') "
+        "AND ((status = 'نشط' AND endDate >= ? AND endDate <= ?) "
+        "OR endDate < ? OR status = 'منتهي')",
+        [todayStr, nextWeekStr, todayStr],
       );
       final subscriptionsToFollowUp = Sqflite.firstIntValue(followUpRes) ?? 0;
 
       // 3. Today's Revenue (sum of all 'إيراد' payments today)
       final revenueRes = await database.rawQuery(
         "SELECT SUM(amount) as total FROM payments WHERE (date = ? OR date LIKE ?) AND type = 'إيراد'",
-        [todayStr, '$todayStr%']
+        [todayStr, '$todayStr%'],
       );
-      final todaysRevenue = (revenueRes.first['total'] as num?)?.toDouble() ?? 0.0;
+      final todaysRevenue =
+          (revenueRes.first['total'] as num?)?.toDouble() ?? 0.0;
 
       // 4. Today's Attendance
       final attendanceRes = await database.rawQuery(
-        "SELECT COUNT(*) as count FROM attendance WHERE date = ?", [todayStr]
+        "SELECT COUNT(*) as count FROM attendance WHERE date = ?",
+        [todayStr],
       );
       final todaysAttendance = Sqflite.firstIntValue(attendanceRes) ?? 0;
 
       // 5. Attendance Percentage (Today's Attendance / Total Active Members)
       // مع استبعاد زوّار الدخول اليومي من المقام (غير مشتركين فعليين)
       final activeMembersRes = await database.rawQuery(
-        "SELECT COUNT(*) as count FROM members WHERE status = 'نشط' AND (subscriptionType IS NULL OR subscriptionType != 'دخول يومي')"
+        "SELECT COUNT(*) as count FROM members WHERE status = 'نشط' AND (subscriptionType IS NULL OR subscriptionType != 'دخول يومي')",
       );
-      final activeMembersCount = Sqflite.firstIntValue(activeMembersRes) ?? 1; // avoid division by zero
-      
-      final attendancePercentage = activeMembersCount > 0 
-          ? ((todaysAttendance / activeMembersCount) * 100).round() 
+      final activeMembersCount =
+          Sqflite.firstIntValue(activeMembersRes) ??
+          1; // avoid division by zero
+
+      final attendancePercentage = activeMembersCount > 0
+          ? ((todaysAttendance / activeMembersCount) * 100).round()
           : 0;
 
       return DashboardStatsModel(

@@ -98,7 +98,7 @@ class _MembersPageState extends State<MembersPage> {
       }
 
       final nowStr = DateFormat('yyyyMMdd_HHmmss').format(DateTime.now());
-      final filePath = '$selectedDir/قائمة_الأعضاء_$nowStr.csv';
+      final filePath = exportFilePath(selectedDir, 'قائمة_الأعضاء_$nowStr.csv');
       final file = File(filePath);
       await file.writeAsString(buffer.toString());
 
@@ -188,7 +188,7 @@ class _MembersPageState extends State<MembersPage> {
       } else if (choice == 'save') {
         final dir = await pickExportDirectory(dialogTitle: 'اختر مجلد حفظ كشف الأعضاء');
         if (dir == null) return;
-        final saved = await service.savePdfToFile(bytes, '$dir\\$fileName');
+        final saved = await service.savePdfToFile(bytes, exportFilePath(dir, fileName));
         messenger.showSnackBar(
           SnackBar(content: Text('✅ تم حفظ الكشف بنجاح: ${saved.path}'), backgroundColor: Colors.green),
         );

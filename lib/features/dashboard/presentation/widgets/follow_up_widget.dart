@@ -14,7 +14,8 @@ class FollowUpWidget extends StatefulWidget {
   State<FollowUpWidget> createState() => _FollowUpWidgetState();
 }
 
-class _FollowUpWidgetState extends State<FollowUpWidget> with SingleTickerProviderStateMixin {
+class _FollowUpWidgetState extends State<FollowUpWidget>
+    with SingleTickerProviderStateMixin {
   late TabController _tabController;
   final _automationService = sl<FollowUpAutomationService>();
   bool _isLoading = false;
@@ -41,14 +42,18 @@ class _FollowUpWidgetState extends State<FollowUpWidget> with SingleTickerProvid
 
     try {
       final expiring = await _automationService.getExpiringMembers(days: 7);
-      final expired = await _automationService.getExpiredMembers(limit: 10);
-      final inactive = await _automationService.getInactiveMembers(absentDays: 7);
+      final expired = await _automationService.getExpiredMembers(limit: 1000);
+      final inactive = await _automationService.getInactiveMembers(
+        absentDays: 7,
+      );
 
       // Merge expiring and expired
       final combined = [...expiring, ...expired];
       // Remove duplicates by id
       final seenIds = <int>{};
-      final uniqueExpiring = combined.where((m) => seenIds.add(m['id'] as int)).toList();
+      final uniqueExpiring = combined
+          .where((m) => seenIds.add(m['id'] as int))
+          .toList();
 
       if (mounted) {
         setState(() {
@@ -66,7 +71,8 @@ class _FollowUpWidgetState extends State<FollowUpWidget> with SingleTickerProvid
     final name = member['name'] as String;
     final phone = member['phone'] as String?;
     final endDate = member['endDate'] as String? ?? '';
-    final days = member['remainingDays'] as int? ?? member['absentDays'] as int?;
+    final days =
+        member['remainingDays'] as int? ?? member['absentDays'] as int?;
 
     final message = _automationService.generateReminderMessage(
       memberName: name,
@@ -80,9 +86,11 @@ class _FollowUpWidgetState extends State<FollowUpWidget> with SingleTickerProvid
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(phone != null && phone.isNotEmpty
-              ? '✅ تم فتح واتساب ونسخ الرسالة للحافظة بنجاح'
-              : '⚠️ تم نسخ رسالة التذكير للحافظة (العضو ليس لديه هاتف مسجل)'),
+          content: Text(
+            phone != null && phone.isNotEmpty
+                ? '✅ تم فتح واتساب ونسخ الرسالة للحافظة بنجاح'
+                : '⚠️ تم نسخ رسالة التذكير للحافظة (العضو ليس لديه هاتف مسجل)',
+          ),
           backgroundColor: Colors.green,
           duration: const Duration(seconds: 3),
         ),
@@ -144,10 +152,7 @@ class _FollowUpWidgetState extends State<FollowUpWidget> with SingleTickerProvid
                   SizedBox(width: 8),
                   Text(
                     'أوتوميشن المتابعة',
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.bold,
-                    ),
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
                   ),
                 ],
               ),
@@ -164,7 +169,10 @@ class _FollowUpWidgetState extends State<FollowUpWidget> with SingleTickerProvid
             labelColor: AppTheme.accentColor,
             unselectedLabelColor: Colors.grey,
             indicatorColor: AppTheme.accentColor,
-            labelStyle: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+            labelStyle: const TextStyle(
+              fontWeight: FontWeight.bold,
+              fontSize: 13,
+            ),
             tabs: [
               Tab(text: 'الاشتراكات (${_expiringList.length})'),
               Tab(text: 'المنقطعون (${_inactiveList.length})'),
@@ -176,10 +184,7 @@ class _FollowUpWidgetState extends State<FollowUpWidget> with SingleTickerProvid
                 ? const Center(child: CircularProgressIndicator())
                 : TabBarView(
                     controller: _tabController,
-                    children: [
-                      _buildExpiringTab(),
-                      _buildInactiveTab(),
-                    ],
+                    children: [_buildExpiringTab(), _buildInactiveTab()],
                   ),
           ),
         ],
@@ -193,9 +198,16 @@ class _FollowUpWidgetState extends State<FollowUpWidget> with SingleTickerProvid
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(Icons.check_circle_outline_rounded, size: 44, color: Colors.green[300]),
+            Icon(
+              Icons.check_circle_outline_rounded,
+              size: 44,
+              color: Colors.green[300],
+            ),
             const SizedBox(height: 8),
-            Text('لا توجد اشتراكات منتهية أو قاربت على الانتهاء', style: TextStyle(color: Colors.grey[500], fontSize: 13)),
+            Text(
+              'لا توجد اشتراكات منتهية أو قاربت على الانتهاء',
+              style: TextStyle(color: Colors.grey[500], fontSize: 13),
+            ),
           ],
         ),
       );
@@ -206,7 +218,8 @@ class _FollowUpWidgetState extends State<FollowUpWidget> with SingleTickerProvid
       itemBuilder: (context, index) {
         final member = _expiringList[index];
         final remaining = member['remainingDays'] as int?;
-        final isExpired = remaining == null || remaining < 0 || member['status'] == 'منتهي';
+        final isExpired =
+            remaining == null || remaining < 0 || member['status'] == 'منتهي';
 
         String badgeText;
         Color badgeColor;
@@ -242,12 +255,18 @@ class _FollowUpWidgetState extends State<FollowUpWidget> with SingleTickerProvid
                             member['name'] as String,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                            style: const TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 13,
+                            ),
                           ),
                         ),
                         const SizedBox(width: 8),
                         Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 2,
+                          ),
                           decoration: BoxDecoration(
                             color: badgeColor.withValues(alpha: 0.15),
                             borderRadius: BorderRadius.circular(6),
@@ -255,7 +274,11 @@ class _FollowUpWidgetState extends State<FollowUpWidget> with SingleTickerProvid
                           child: Text(
                             badgeText,
                             maxLines: 1,
-                            style: TextStyle(color: badgeColor, fontSize: 10, fontWeight: FontWeight.bold),
+                            style: TextStyle(
+                              color: badgeColor,
+                              fontSize: 10,
+                              fontWeight: FontWeight.bold,
+                            ),
                           ),
                         ),
                       ],
@@ -265,16 +288,24 @@ class _FollowUpWidgetState extends State<FollowUpWidget> with SingleTickerProvid
                       'ينتهي: ${member['endDate']} | ${member['subscriptionType'] ?? 'اشتراك'}',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(color: AppTheme.textLightColor, fontSize: 11),
+                      style: const TextStyle(
+                        color: AppTheme.textLightColor,
+                        fontSize: 11,
+                      ),
                     ),
                   ],
                 ),
               ),
               // WhatsApp reminder button
               IconButton(
-                icon: const Icon(Icons.chat_bubble_outline, color: Colors.green, size: 20),
+                icon: const Icon(
+                  Icons.chat_bubble_outline,
+                  color: Colors.green,
+                  size: 20,
+                ),
                 tooltip: 'إرسال تذكير واتساب',
-                onPressed: () => _sendWhatsApp(member, isExpired ? 'expired' : 'expiring'),
+                onPressed: () =>
+                    _sendWhatsApp(member, isExpired ? 'expired' : 'expiring'),
               ),
               // Quick Renew button
               IconButton(
@@ -295,9 +326,16 @@ class _FollowUpWidgetState extends State<FollowUpWidget> with SingleTickerProvid
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(Icons.fitness_center_rounded, size: 44, color: Colors.green[300]),
+            Icon(
+              Icons.fitness_center_rounded,
+              size: 44,
+              color: Colors.green[300],
+            ),
             const SizedBox(height: 8),
-            Text('جميع الأعضاء منتظمون في الحضور! 💪', style: TextStyle(color: Colors.grey[500], fontSize: 13)),
+            Text(
+              'جميع الأعضاء منتظمون في الحضور! 💪',
+              style: TextStyle(color: Colors.grey[500], fontSize: 13),
+            ),
           ],
         ),
       );
@@ -330,12 +368,18 @@ class _FollowUpWidgetState extends State<FollowUpWidget> with SingleTickerProvid
                             member['name'] as String,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                            style: const TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 13,
+                            ),
                           ),
                         ),
                         const SizedBox(width: 8),
                         Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 2,
+                          ),
                           decoration: BoxDecoration(
                             color: Colors.purple.withValues(alpha: 0.15),
                             borderRadius: BorderRadius.circular(6),
@@ -343,7 +387,11 @@ class _FollowUpWidgetState extends State<FollowUpWidget> with SingleTickerProvid
                           child: Text(
                             'غائب منذ $absentDays يوم',
                             maxLines: 1,
-                            style: const TextStyle(color: Colors.purple, fontSize: 10, fontWeight: FontWeight.bold),
+                            style: const TextStyle(
+                              color: Colors.purple,
+                              fontSize: 10,
+                              fontWeight: FontWeight.bold,
+                            ),
                           ),
                         ),
                       ],
@@ -353,13 +401,20 @@ class _FollowUpWidgetState extends State<FollowUpWidget> with SingleTickerProvid
                       'آخر حضور: ${member['lastAttendanceDate'] ?? 'لم يحضر بعد'}',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(color: AppTheme.textLightColor, fontSize: 11),
+                      style: const TextStyle(
+                        color: AppTheme.textLightColor,
+                        fontSize: 11,
+                      ),
                     ),
                   ],
                 ),
               ),
               IconButton(
-                icon: const Icon(Icons.chat_bubble_outline, color: Colors.green, size: 20),
+                icon: const Icon(
+                  Icons.chat_bubble_outline,
+                  color: Colors.green,
+                  size: 20,
+                ),
                 tooltip: 'إرسال رسالة اطمئنان وتحفيز على الواتساب',
                 onPressed: () => _sendWhatsApp(member, 'absent'),
               ),

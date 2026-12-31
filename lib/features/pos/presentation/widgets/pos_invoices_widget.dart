@@ -25,6 +25,10 @@ class _PosInvoicesWidgetState extends State<PosInvoicesWidget> {
   final ScrollController _vScrollController = ScrollController();
   DateTime? _selectedDate;
 
+  /// حارس ضد فتح ديالوج التحصيل مرتين بدوسة مزدوجة: الديالوجين كانوا
+  /// بيتراكبوا، والأول يقفل بعد التحصيل والتاني يفضل عارض الباقي القديم.
+  bool _collectDialogOpen = false;
+
   @override
   void dispose() {
     _searchController.dispose();
@@ -51,6 +55,16 @@ class _PosInvoicesWidgetState extends State<PosInvoicesWidget> {
 
   /// تحصيل باقي فاتورة: الكاشير بيكتب اللي قبضه فعلًا وطريقته.
   Future<void> _collectRemaining(BuildContext context, PosOrder order, String currency) async {
+    if (_collectDialogOpen) return;
+    _collectDialogOpen = true;
+    try {
+      await _showCollectDialog(context, order, currency);
+    } finally {
+      _collectDialogOpen = false;
+    }
+  }
+
+  Future<void> _showCollectDialog(BuildContext context, PosOrder order, String currency) async {
     final bloc = context.read<PosBloc>();
     final controller =
         TextEditingController(text: PosMoney.format(order.remainingAmount));
@@ -77,6 +91,9 @@ class _PosInvoicesWidgetState extends State<PosInvoicesWidget> {
                 keyboardType:
                     const TextInputType.numberWithOptions(decimal: true),
                 autofocus: true,
+                onChanged: (_) {
+                  if (error != null) setDialogState(() => error = null);
+                },
                 decoration: InputDecoration(
                   labelText: 'قبضت كام دلوقتي؟',
                   suffixText: currency,
@@ -87,7 +104,7 @@ class _PosInvoicesWidgetState extends State<PosInvoicesWidget> {
               const SizedBox(height: 12),
               Row(
                 children: [
-                  for (final m in ['نقدي', 'محفظة'])
+                  for (final m in ['نقدي', 'انستاباي', 'محفظة'])
                     Padding(
                       padding: const EdgeInsetsDirectional.only(end: 8),
                       child: ChoiceChip(
@@ -129,8 +146,11 @@ class _PosInvoicesWidgetState extends State<PosInvoicesWidget> {
         ),
       ),
     );
+    final amountText = controller.text;
+    // التخلص بعد أنيميشن قفل الديالوج — قبل كده الحقل لسه بيتبني.
+    Future<void>.delayed(const Duration(milliseconds: 500), controller.dispose);
     if (confirmed != true) return;
-    final amount = PosMoney.parse(controller.text).value!;
+    final amount = PosMoney.parse(amountText).value!;
     bloc.add(CollectRemainingEvent(
       orderId: order.id!,
       amount: amount,
@@ -463,8 +483,13 @@ class _PosInvoicesWidgetState extends State<PosInvoicesWidget> {
                                   ),
                                   DataCell(
                                     Text(
-                                      '+ ${PosMoney.format(order.netProfit)} $currency',
-                                      style: TextStyle(fontWeight: FontWeight.bold, color: Colors.teal.shade700),
+                                      '${PosMoney.signed(order.netProfit)} $currency',
+                                      style: TextStyle(
+                                        fontWeight: FontWeight.bold,
+                                        color: order.netProfit < 0
+                                            ? Colors.red.shade700
+                                            : Colors.teal.shade700,
+                                      ),
                                     ),
                                   ),
                                   DataCell(

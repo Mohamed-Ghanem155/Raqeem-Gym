@@ -40,6 +40,59 @@ class PosLocalDataSourceImpl implements PosLocalDataSource {
 
   PosLocalDataSourceImpl({required this.database});
 
+  bool _receivedColumnReady = false;
+
+  /// عمود «المستلم فعليًا» على فواتير POS (لإيصال يعرض المستلم والباقي
+  /// للعميل حتى عند إعادة الطباعة). بيتنشأ هنا من غير لمس مخطط القاعدة
+  /// العام، والفواتير القديمة بتفضل null = المستلم هو المدفوع المسجل.
+  Future<void> _ensureReceivedColumn() async {
+    if (_receivedColumnReady) return;
+    final cols = await database.rawQuery('PRAGMA table_info(pos_orders)');
+    final has = cols.any((c) => c['name'] == 'receivedAmount');
+    if (!has) {
+      await database
+          .execute('ALTER TABLE pos_orders ADD COLUMN receivedAmount REAL');
+    }
+    _receivedColumnReady = true;
+  }
+
+  /// تحقق الصنف قبل الحفظ: بيع أكبر من صفر، تنبيه نواقص مش سالب،
+  /// وباركود مش مستخدم في صنف تاني — برسائل عربية واضحة، مش رفض صامت.
+  Future<void> _validateProduct(ProductModel product) async {
+    if (product.name.trim().isEmpty) {
+      throw Exception('اكتب اسم الصنف');
+    }
+    if (!product.sellingPrice.isFinite || product.sellingPrice <= 0) {
+      throw Exception('سعر البيع لازم يكون أكبر من صفر');
+    }
+    if (!product.costPrice.isFinite || product.costPrice < 0) {
+      throw Exception('سعر التكلفة مينفعش يبقى بالسالب');
+    }
+    if (product.stockQuantity < 0) {
+      throw Exception('الكمية مينفعش تبقى بالسالب');
+    }
+    if (product.minStockAlert < 0) {
+      throw Exception('حد تنبيه النواقص مينفعش يبقى بالسالب — اكتبه صفر أو أكثر');
+    }
+    final barcode = product.barcode?.trim() ?? '';
+    if (barcode.isNotEmpty) {
+      final rows = await database.query(
+        'pos_products',
+        columns: ['id', 'name'],
+        where: product.id == null
+            ? 'barcode = ?'
+            : 'barcode = ? AND id != ?',
+        whereArgs:
+            product.id == null ? [barcode] : [barcode, product.id],
+        limit: 1,
+      );
+      if (rows.isNotEmpty) {
+        throw Exception(
+            'الباركود مستخدم في صنف تاني (${rows.first['name']}) — غيّر الباركود');
+      }
+    }
+  }
+
   @override
   Future<List<ProductModel>> getProducts({String? query, String? category}) async {
     String whereClause = '';
@@ -94,6 +147,7 @@ class PosLocalDataSourceImpl implements PosLocalDataSource {
 
   @override
   Future<int> addProduct(ProductModel product) async {
+    await _validateProduct(product);
     final map = product.toMap();
     if (map['branchId'] == null) {
       map['branchId'] =
@@ -105,6 +159,7 @@ class PosLocalDataSourceImpl implements PosLocalDataSource {
   @override
   Future<void> updateProduct(ProductModel product) async {
     if (product.id == null) return;
+    await _validateProduct(product);
     final map = product.toMap()..remove('branchId'); // الفرع ثابت بعد الإنشاء
     await database.update(
       'pos_products',
@@ -179,6 +234,7 @@ class PosLocalDataSourceImpl implements PosLocalDataSource {
     if (!order.discount.isFinite || order.discount < 0) {
       throw Exception('قيمة الخصم مش مظبوطة');
     }
+    await _ensureReceivedColumn();
     // يُحلّ الفرع قبل فتح المعاملة — أي استعلام على database أثناء transaction يُقفل الاتصال.
     final activeBranchId =
         await BranchScopeService(database: database).activeBranchId();
@@ -236,12 +292,16 @@ class PosLocalDataSourceImpl implements PosLocalDataSource {
       // مدفوعًا هو الصافي بس، والفرق مش إيراد.
       final paidAmount = PosMoney.round(
           order.paidAmount > netTotal ? netTotal : order.paidAmount);
+      // المستلم فعليًا زي ما سلّمه العميل (قبل قصّ المدفوع للصافي)،
+      // عشان الإيصال يعرض المستلم والباقي اللي يرجع له.
+      final receivedAmount = PosMoney.round(order.paidAmount);
       final recalculated = PosOrderModel.fromEntity(order.copyWith(
         items: checkedItems,
         totalAmount: recalculatedSubtotal,
         totalCost: recalculatedCost,
         discount: discount,
         paidAmount: paidAmount,
+        receivedAmount: receivedAmount,
         remainingAmount: PosMoney.round(netTotal - paidAmount),
       ));
 
@@ -302,6 +362,7 @@ class PosLocalDataSourceImpl implements PosLocalDataSource {
   }
   @override
   Future<PosOrderModel> updateOrder(PosOrder orderInput) async {
+    await _ensureReceivedColumn();
     final order = PosOrderModel.fromEntity(orderInput);
     final branchId = await BranchScopeService(database: database).activeBranchId();
     return await database.transaction((txn) async {
@@ -395,12 +456,20 @@ class PosLocalDataSourceImpl implements PosLocalDataSource {
       // صافي أكبر من المدفوع = باقي دين على العميل (يتحصّل صراحة بعدين)،
       // مش سداد وهمي. صافي أصغر = رد للعميل يتسجل في الخزينة تحت.
       final paidAmount = PosMoney.round(netTotal >= oldPaid ? oldPaid : netTotal);
+      // المستلم الأصلي يفضل زي ما هو؛ لو الصافي قلّ واترد فرق،
+      // المستلم الصافي بعد الرد هو المدفوع الجديد.
+      final oldReceived =
+          (orderRows.first['receivedAmount'] as num?)?.toDouble();
+      final receivedAmount = (oldReceived != null && netTotal >= oldPaid)
+          ? oldReceived
+          : paidAmount;
       final recalculated = PosOrderModel.fromEntity(order.copyWith(
         items: checkedItems,
         totalAmount: recalculatedSubtotal,
         totalCost: recalculatedCost,
         discount: discount,
         paidAmount: paidAmount,
+        receivedAmount: receivedAmount,
         remainingAmount: PosMoney.round(netTotal - paidAmount),
       ));
 
@@ -495,6 +564,7 @@ class PosLocalDataSourceImpl implements PosLocalDataSource {
       throw Exception('اكتب مبلغ التحصيل بالقرش بس — خانتين بعد العلامة بالكتير');
     }
     final collect = PosMoney.round(amount);
+    await _ensureReceivedColumn();
     String? orderNumber;
     final updated = await database.transaction((txn) async {
       final rows = await txn.query(
@@ -635,6 +705,7 @@ class PosLocalDataSourceImpl implements PosLocalDataSource {
 
   @override
   Future<List<PosOrderModel>> getOrders({String? date, String? query}) async {
+    await _ensureReceivedColumn();
     String whereClause = '';
     List<dynamic> whereArgs = [];
 

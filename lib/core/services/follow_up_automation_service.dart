@@ -14,23 +14,26 @@ class FollowUpAutomationService {
   Future<List<Map<String, dynamic>>> getExpiringMembers({int days = 7}) async {
     final now = DateTime.now();
     final todayStr = DateFormat('yyyy-MM-dd').format(now);
-    final limitDateStr = DateFormat('yyyy-MM-dd').format(now.add(Duration(days: days)));
+    final limitDateStr = DateFormat(
+      'yyyy-MM-dd',
+    ).format(now.add(Duration(days: days)));
 
-    final results = await database.rawQuery('''
+    final results = await database.rawQuery(
+      '''
       SELECT id, name, phone, code, subscriptionType, startDate, endDate, status
       FROM members
       WHERE endDate >= ? AND endDate <= ? AND status = 'نشط' AND (subscriptionType IS NULL OR subscriptionType != 'دخول يومي')
       ORDER BY endDate ASC
-    ''', [todayStr, limitDateStr]);
+    ''',
+      [todayStr, limitDateStr],
+    );
 
     return results.map((m) {
       final endDate = m['endDate'] as String;
-      final daysDiff = DateTime.parse(endDate).difference(DateTime(now.year, now.month, now.day)).inDays;
-      return {
-        ...m,
-        'remainingDays': daysDiff,
-        'isToday': daysDiff == 0,
-      };
+      final daysDiff = DateTime.parse(
+        endDate,
+      ).difference(DateTime(now.year, now.month, now.day)).inDays;
+      return {...m, 'remainingDays': daysDiff, 'isToday': daysDiff == 0};
     }).toList();
   }
 
@@ -39,19 +42,27 @@ class FollowUpAutomationService {
     final now = DateTime.now();
     final todayStr = DateFormat('yyyy-MM-dd').format(now);
 
-    final results = await database.rawQuery('''
+    final results = await database.rawQuery(
+      '''
       SELECT id, name, phone, code, subscriptionType, startDate, endDate, status
       FROM members
       WHERE (endDate < ? OR status = 'منتهي')
+        AND (subscriptionType IS NULL OR subscriptionType != 'دخول يومي')
       ORDER BY endDate DESC
       LIMIT ?
-    ''', [todayStr, limit]);
+    ''',
+      [todayStr, limit],
+    );
 
     return results.map((m) {
       final endDate = m['endDate'] as String;
       int daysSinceExpiry = 0;
       try {
-        daysSinceExpiry = DateTime(now.year, now.month, now.day).difference(DateTime.parse(endDate)).inDays;
+        daysSinceExpiry = DateTime(
+          now.year,
+          now.month,
+          now.day,
+        ).difference(DateTime.parse(endDate)).inDays;
       } catch (_) {}
       return {
         ...m,
@@ -62,45 +73,60 @@ class FollowUpAutomationService {
 
   /// 2.1 زوار التذاكر اليومية كفرص تسويقية للتحويل لاشتراكات كاملة (Day Pass Leads)
   Future<List<Map<String, dynamic>>> getDayPassLeads({int limit = 50}) async {
-    final results = await database.rawQuery('''
+    final results = await database.rawQuery(
+      '''
       SELECT m.id, m.name, m.phone, m.code, m.startDate, m.notes
       FROM members m
       WHERE m.subscriptionType = 'دخول يومي' OR m.notes LIKE '%تذكرة دخول يومي%'
       ORDER BY m.id DESC
       LIMIT ?
-    ''', [limit]);
+    ''',
+      [limit],
+    );
     return results;
   }
 
   /// 3. متابعة العملاء المنقطعين (غياب أكثر من 7 أيام): لتعزيز الاحتفاظ بالمشتركين
-  Future<List<Map<String, dynamic>>> getInactiveMembers({int absentDays = 7}) async {
+  Future<List<Map<String, dynamic>>> getInactiveMembers({
+    int absentDays = 7,
+  }) async {
     final now = DateTime.now();
-    final cutoffDate = DateFormat('yyyy-MM-dd').format(now.subtract(Duration(days: absentDays)));
+    final cutoffDate = DateFormat(
+      'yyyy-MM-dd',
+    ).format(now.subtract(Duration(days: absentDays)));
 
-    final results = await database.rawQuery('''
-      SELECT m.id, m.name, m.phone, m.code, m.subscriptionType, m.endDate, m.status,
+    final results = await database.rawQuery(
+      '''
+      SELECT m.id, m.name, m.phone, m.code, m.subscriptionType, m.startDate, m.endDate, m.status,
              MAX(a.date) as lastAttendanceDate
       FROM members m
       LEFT JOIN attendance a ON m.id = a.memberId
       WHERE m.status = 'نشط'
+        AND (m.subscriptionType IS NULL OR m.subscriptionType != 'دخول يومي')
+        AND m.startDate <= ?
       GROUP BY m.id
       HAVING lastAttendanceDate IS NULL OR lastAttendanceDate <= ?
       ORDER BY lastAttendanceDate ASC
       LIMIT 20
-    ''', [cutoffDate]);
+    ''',
+      [cutoffDate, cutoffDate],
+    );
 
     return results.map((m) {
-      final lastDate = m['lastAttendanceDate'] as String?;
+      // الغياب من آخر حضور فعلي، أو من تاريخ إنشاء العضوية لو لم يحضر أبدًا.
+      final lastDate =
+          m['lastAttendanceDate'] as String? ?? m['startDate'] as String?;
       int absentCount = absentDays;
       if (lastDate != null) {
         try {
-          absentCount = DateTime(now.year, now.month, now.day).difference(DateTime.parse(lastDate)).inDays;
+          absentCount = DateTime(
+            now.year,
+            now.month,
+            now.day,
+          ).difference(DateTime.parse(lastDate)).inDays;
         } catch (_) {}
       }
-      return {
-        ...m,
-        'absentDays': absentCount,
-      };
+      return {...m, 'absentDays': absentCount};
     }).toList();
   }
 
@@ -108,19 +134,21 @@ class FollowUpAutomationService {
   Future<Map<String, int>> getAutomationCounters() async {
     final now = DateTime.now();
     final todayStr = DateFormat('yyyy-MM-dd').format(now);
-    final weekStr = DateFormat('yyyy-MM-dd').format(now.add(const Duration(days: 7)));
+    final weekStr = DateFormat(
+      'yyyy-MM-dd',
+    ).format(now.add(const Duration(days: 7)));
 
     // ينتهي اليوم
     final todayRes = await database.rawQuery(
       "SELECT COUNT(*) as count FROM members WHERE endDate = ? AND status = 'نشط' AND (subscriptionType IS NULL OR subscriptionType != 'دخول يومي')",
-      [todayStr]
+      [todayStr],
     );
     final expiringToday = Sqflite.firstIntValue(todayRes) ?? 0;
 
     // ينتهي هذا الأسبوع
     final weekRes = await database.rawQuery(
       "SELECT COUNT(*) as count FROM members WHERE endDate > ? AND endDate <= ? AND status = 'نشط' AND (subscriptionType IS NULL OR subscriptionType != 'دخول يومي')",
-      [todayStr, weekStr]
+      [todayStr, weekStr],
     );
     final expiringThisWeek = Sqflite.firstIntValue(weekRes) ?? 0;
 
@@ -133,22 +161,28 @@ class FollowUpAutomationService {
              SELECT 1 FROM subscriptions s
              WHERE s.memberId = m.id AND s.status = 'نشط'
            )""",
-      [todayStr]
+      [todayStr],
     );
     final expired = Sqflite.firstIntValue(expiredRes) ?? 0;
 
     // منقطع عن التمرين (لم يحضر منذ 7 أيام)
-    final cutoffDate = DateFormat('yyyy-MM-dd').format(now.subtract(const Duration(days: 7)));
-    final inactiveRes = await database.rawQuery('''
+    final cutoffDate = DateFormat(
+      'yyyy-MM-dd',
+    ).format(now.subtract(const Duration(days: 7)));
+    final inactiveRes = await database.rawQuery(
+      '''
       SELECT COUNT(*) as count FROM (
         SELECT m.id, MAX(a.date) as lastAttendanceDate
         FROM members m
         LEFT JOIN attendance a ON m.id = a.memberId
         WHERE m.status = 'نشط' AND (m.subscriptionType IS NULL OR m.subscriptionType != 'دخول يومي')
         GROUP BY m.id
-        HAVING lastAttendanceDate IS NULL OR lastAttendanceDate <= ?
+        HAVING (lastAttendanceDate IS NOT NULL AND lastAttendanceDate <= ?)
+            OR (lastAttendanceDate IS NULL AND m.startDate <= ?)
       )
-    ''', [cutoffDate]);
+    ''',
+      [cutoffDate, cutoffDate],
+    );
     final inactive = Sqflite.firstIntValue(inactiveRes) ?? 0;
 
     return {
@@ -227,7 +261,11 @@ class FollowUpAutomationService {
     }
 
     // حساب تاريخ البداية والنهاية: إن كان الاشتراك سارياً، نمدد من تاريخ انتهائه السابق
-    final memberQuery = await database.query('members', where: 'id = ?', whereArgs: [memberId]);
+    final memberQuery = await database.query(
+      'members',
+      where: 'id = ?',
+      whereArgs: [memberId],
+    );
     DateTime baseDate = now;
     if (memberQuery.isNotEmpty) {
       final currentEndDateStr = memberQuery.first['endDate'] as String?;
@@ -241,7 +279,9 @@ class FollowUpAutomationService {
       }
     }
 
-    final newEndDate = DateFormat('yyyy-MM-dd').format(baseDate.add(Duration(days: days)));
+    final newEndDate = DateFormat(
+      'yyyy-MM-dd',
+    ).format(baseDate.add(Duration(days: days)));
 
     // 1. تسجيل في جدول الاشتراكات + إغلاق الاشتراك السابق (معاملة ذرية)
     final createdAt = DateTime.now().toIso8601String();
@@ -291,42 +331,53 @@ class FollowUpAutomationService {
   Future<MorningBriefData> getMorningBriefData() async {
     final now = DateTime.now();
     final todayStr = DateFormat('yyyy-MM-dd').format(now);
-    final yesterdayStr = DateFormat('yyyy-MM-dd').format(now.subtract(const Duration(days: 1)));
-    final next2DaysStr = DateFormat('yyyy-MM-dd').format(now.add(const Duration(days: 2)));
+    final yesterdayStr = DateFormat(
+      'yyyy-MM-dd',
+    ).format(now.subtract(const Duration(days: 1)));
+    final next2DaysStr = DateFormat(
+      'yyyy-MM-dd',
+    ).format(now.add(const Duration(days: 2)));
 
     // 1. Expiring Today
     final expiringTodayRes = await database.rawQuery(
-      "SELECT COUNT(*) as count FROM members WHERE endDate = ? AND status = 'نشط'",
+      "SELECT COUNT(*) as count FROM members WHERE endDate = ? AND status = 'نشط' AND (subscriptionType IS NULL OR subscriptionType != 'دخول يومي')",
       [todayStr],
     );
     final expiringToday = Sqflite.firstIntValue(expiringTodayRes) ?? 0;
 
     // 2. Expiring in 48 hours
     final expiringSoonRes = await database.rawQuery(
-      "SELECT COUNT(*) as count FROM members WHERE endDate > ? AND endDate <= ? AND status = 'نشط'",
+      "SELECT COUNT(*) as count FROM members WHERE endDate > ? AND endDate <= ? AND status = 'نشط' AND (subscriptionType IS NULL OR subscriptionType != 'دخول يومي')",
       [todayStr, next2DaysStr],
     );
     final expiringSoon = Sqflite.firstIntValue(expiringSoonRes) ?? 0;
 
     // 3. Expired
     final expiredRes = await database.rawQuery(
-      "SELECT COUNT(*) as count FROM members WHERE endDate < ? OR status = 'منتهي'",
+      "SELECT COUNT(*) as count FROM members WHERE (endDate < ? OR status = 'منتهي') AND (subscriptionType IS NULL OR subscriptionType != 'دخول يومي')",
       [todayStr],
     );
     final expiredCount = Sqflite.firstIntValue(expiredRes) ?? 0;
 
     // 4. Inactive 7+ days
-    final cutoffDate = DateFormat('yyyy-MM-dd').format(now.subtract(const Duration(days: 7)));
-    final inactiveRes = await database.rawQuery('''
+    final cutoffDate = DateFormat(
+      'yyyy-MM-dd',
+    ).format(now.subtract(const Duration(days: 7)));
+    final inactiveRes = await database.rawQuery(
+      '''
       SELECT COUNT(*) as count FROM (
         SELECT m.id, MAX(a.date) as lastAttendanceDate
         FROM members m
         LEFT JOIN attendance a ON m.id = a.memberId
         WHERE m.status = 'نشط'
+          AND (m.subscriptionType IS NULL OR m.subscriptionType != 'دخول يومي')
         GROUP BY m.id
-        HAVING lastAttendanceDate IS NULL OR lastAttendanceDate <= ?
+        HAVING (lastAttendanceDate IS NOT NULL AND lastAttendanceDate <= ?)
+            OR (lastAttendanceDate IS NULL AND m.startDate <= ?)
       )
-    ''', [cutoffDate]);
+    ''',
+      [cutoffDate, cutoffDate],
+    );
     final inactiveCount = Sqflite.firstIntValue(inactiveRes) ?? 0;
 
     // 5. Yesterday's Income
@@ -334,14 +385,16 @@ class FollowUpAutomationService {
       "SELECT SUM(amount) as total FROM payments WHERE (date = ? OR date LIKE ?) AND type = 'إيراد'",
       [yesterdayStr, '$yesterdayStr%'],
     );
-    final yesterdayIncome = (yesterdayIncomeRes.first['total'] as num?)?.toDouble() ?? 0.0;
+    final yesterdayIncome =
+        (yesterdayIncomeRes.first['total'] as num?)?.toDouble() ?? 0.0;
 
     // 6. Today's Income
     final todayIncomeRes = await database.rawQuery(
       "SELECT SUM(amount) as total FROM payments WHERE (date = ? OR date LIKE ?) AND type = 'إيراد'",
       [todayStr, '$todayStr%'],
     );
-    final todayIncome = (todayIncomeRes.first['total'] as num?)?.toDouble() ?? 0.0;
+    final todayIncome =
+        (todayIncomeRes.first['total'] as num?)?.toDouble() ?? 0.0;
 
     // 7. Today's Attendance
     final todayAttendanceRes = await database.rawQuery(
@@ -351,7 +404,8 @@ class FollowUpAutomationService {
     final todayAttendance = Sqflite.firstIntValue(todayAttendanceRes) ?? 0;
 
     // 8. Urgent Focus Members (up to 4 members)
-    final urgentMembersRes = await database.rawQuery('''
+    final urgentMembersRes = await database.rawQuery(
+      '''
       SELECT id, name, phone, code, subscriptionType, endDate, status
       FROM members
       WHERE (endDate >= ? AND endDate <= ? AND status = 'نشط')
@@ -364,7 +418,9 @@ class FollowUpAutomationService {
         END,
         endDate ASC
       LIMIT 4
-    ''', [todayStr, next2DaysStr, todayStr, todayStr, todayStr]);
+    ''',
+      [todayStr, next2DaysStr, todayStr, todayStr, todayStr],
+    );
 
     return MorningBriefData(
       expiringToday: expiringToday,

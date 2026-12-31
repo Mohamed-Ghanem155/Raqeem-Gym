@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/models/app_user.dart';
 import '../../../../core/services/auth_service.dart';
 import '../../../../injection_container.dart';
+import 'package:gym/core/utils/input_validators.dart';
 import 'package:gym/core/utils/platform_utils.dart';
+import '../../../../core/widgets/dialog_error_text.dart';
 
 class UserManagementCard extends StatefulWidget {
   const UserManagementCard({super.key});
@@ -45,6 +48,7 @@ class _UserManagementCardState extends State<UserManagementCard> {
     final phoneController = TextEditingController(text: userToEdit?.phone ?? '');
     UserRole selectedRole = userToEdit?.role ?? UserRole.receptionist;
     bool isActive = userToEdit?.isActive ?? true;
+    String? error;
 
     showDialog<void>(
       context: context,
@@ -92,6 +96,7 @@ class _UserManagementCardState extends State<UserManagementCard> {
                     ),
                     const SizedBox(height: 12),
                     DropdownButtonFormField<UserRole>(
+                      key: ValueKey('user-role-$selectedRole'),
                       initialValue: selectedRole,
                       decoration: const InputDecoration(
                         labelText: 'الدور والصلاحية *',
@@ -120,6 +125,9 @@ class _UserManagementCardState extends State<UserManagementCard> {
                       controller: pinController,
                       keyboardType: TextInputType.number,
                       maxLength: 4,
+                      inputFormatters: [
+                        FilteringTextInputFormatter.digitsOnly,
+                      ],
                       decoration: InputDecoration(
                         labelText: isEditing
                             ? 'رمز PIN جديد (اختياري)'
@@ -149,6 +157,7 @@ class _UserManagementCardState extends State<UserManagementCard> {
                         prefixIcon: Icon(Icons.phone_outlined),
                       ),
                     ),
+                    DialogErrorText(message: error),
                     if (isEditing) ...[
                       const SizedBox(height: 8),
                       SwitchListTile(
@@ -178,16 +187,21 @@ class _UserManagementCardState extends State<UserManagementCard> {
                   final pass = passwordController.text.trim();
 
                   if (name.isEmpty || username.isEmpty || (!isEditing && pin.isEmpty)) {
-                    messenger.showSnackBar(
-                      const SnackBar(content: Text('يرجى ملء جميع الحقول المطلوبة')),
-                    );
+                    setDialogState(() => error =
+                        'يرجى ملء جميع الحقول المطلوبة (الاسم واسم المستخدم ورمز PIN)');
                     return;
                   }
 
-                  if (pin.isNotEmpty && !RegExp(r'^\d{4}$').hasMatch(pin)) {
-                    messenger.showSnackBar(
-                      const SnackBar(content: Text('رمز PIN يجب أن يكون 4 أرقام')),
-                    );
+                  if (pin.isNotEmpty &&
+                      InputValidators.pinError(pin) != null) {
+                    setDialogState(
+                        () => error = 'رمز PIN يجب أن يكون 4 أرقام فقط');
+                    return;
+                  }
+                  final phoneError =
+                      InputValidators.phoneError(phoneController.text);
+                  if (phoneError != null) {
+                    setDialogState(() => error = phoneError);
                     return;
                   }
 
@@ -198,19 +212,14 @@ class _UserManagementCardState extends State<UserManagementCard> {
                         excludeUserId: userToEdit?.id,
                       );
                   if (!pinAvailable) {
-                    messenger.showSnackBar(
-                      const SnackBar(
-                        content: Text('❌ رمز PIN مستخدم بالفعل في حساب آخر، اختر رمزاً مختلفاً'),
-                        backgroundColor: Colors.red,
-                      ),
-                    );
+                    setDialogState(() => error =
+                        'رمز PIN مستخدم بالفعل في حساب آخر — اختر رمزًا مختلفًا');
                     return;
                   }
 
                   if ((!isEditing && pass.isEmpty) || (pass.isNotEmpty && pass.length < 8)) {
-                    messenger.showSnackBar(
-                      const SnackBar(content: Text('كلمة المرور يجب أن تكون 8 أحرف على الأقل')),
-                    );
+                    setDialogState(() =>
+                        error = 'كلمة المرور يجب أن تكون 8 أحرف على الأقل');
                     return;
                   }
 
@@ -247,9 +256,9 @@ class _UserManagementCardState extends State<UserManagementCard> {
                       ),
                     );
                   } catch (e) {
-                    messenger.showSnackBar(
-                      SnackBar(content: Text('خطأ: ${e.toString()}'), backgroundColor: Colors.red),
-                    );
+                    setDialogState(() => error = InputValidators.friendlyError(
+                        e,
+                        fallback: 'تعذّر حفظ المستخدم — راجع البيانات وحاول مرة أخرى'));
                   }
                 },
                 style: ElevatedButton.styleFrom(

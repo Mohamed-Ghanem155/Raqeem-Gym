@@ -16,6 +16,14 @@ class ShiftsPage extends StatefulWidget {
 }
 
 class _ShiftsPageState extends State<ShiftsPage> {
+  String _fmtTime(String? iso) {
+    if (iso == null || iso.isEmpty) return '';
+    final dt = DateTime.tryParse(iso);
+    if (dt == null) return iso;
+    String two(int v) => v.toString().padLeft(2, '0');
+    return '${dt.year}-${two(dt.month)}-${two(dt.day)} ${two(dt.hour)}:${two(dt.minute)}';
+  }
+
   final _service = sl<ShiftService>();
   List<Shift> _shifts = [];
   Shift? _active;
@@ -78,7 +86,7 @@ class _ShiftsPageState extends State<ShiftsPage> {
                             child: Text(
                               _active == null
                                   ? 'لا توجد وردية مفتوحة حالياً'
-                                  : 'ورديّة مفتوحة: ${_active!.cashierName} — افتُتحت ${_active!.openedAt}',
+                                  : 'ورديّة مفتوحة: ${_active!.cashierName} — افتُتحت ${_fmtTime(_active!.openedAt)}',
                               style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
                             ),
                           ),
@@ -151,7 +159,7 @@ class _ShiftsPageState extends State<ShiftsPage> {
                     ),
                     title: Text('${s.cashierName} — ${s.isOpen ? 'مفتوحة' : 'مغلقة'}'),
                     subtitle: Text(
-                      'الفتح: ${s.openedAt}${s.closedAt == null ? '' : '  |  الإغلاق: ${s.closedAt}'}\n'
+                      'الفتح: ${_fmtTime(s.openedAt)}${s.closedAt == null ? '' : '  |  الإغلاق: ${_fmtTime(s.closedAt)}'}\n'
                       'الإيراد: ${s.totalRevenue.toStringAsFixed(2)}  |  المصروفات: ${s.totalExpenses.toStringAsFixed(2)}'
                       '  |  الفرق: ${(s.difference ?? 0).toStringAsFixed(2)}',
                     ),

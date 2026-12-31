@@ -3,13 +3,18 @@ import 'package:sqflite/sqflite.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/services/fitness_class_service.dart';
 import '../../../../core/services/gym_branches_service.dart';
+import '../../../../core/services/gym_profile_service.dart';
+import '../../domain/entities/fitness_class.dart';
 import '../../../../injection_container.dart';
 import 'package:gym/core/utils/platform_utils.dart';
 
 class AddClassDialog extends StatefulWidget {
   final VoidCallback? onAdded;
 
-  const AddClassDialog({super.key, this.onAdded});
+  /// لو موجودة، الديالوج في وضع تعديل الحصة دي بدل إضافة جديدة.
+  final FitnessClass? existingClass;
+
+  const AddClassDialog({super.key, this.onAdded, this.existingClass});
 
   @override
   State<AddClassDialog> createState() => _AddClassDialogState();
@@ -22,10 +27,13 @@ class _AddClassDialogState extends State<AddClassDialog> {
   final _startTimeController = TextEditingController(text: '10:00 ص');
   final _endTimeController = TextEditingController(text: '11:00 ص');
   final _capacityController = TextEditingController(text: '20');
+  final _priceController = TextEditingController(text: '0');
   final _notesController = TextEditingController();
 
   String _selectedDay = 'السبت';
   bool _isLoading = false;
+  String? _error;
+  bool get _isEditing => widget.existingClass != null;
 
   // Trainers & Visiting Trainer
   List<Map<String, dynamic>> _trainers = [];
@@ -49,6 +57,19 @@ class _AddClassDialogState extends State<AddClassDialog> {
   @override
   void initState() {
     super.initState();
+    final existing = widget.existingClass;
+    if (existing != null) {
+      _titleController.text = existing.title;
+      _selectedDay = existing.dayOfWeek;
+      _startTimeController.text = existing.startTime;
+      _endTimeController.text = existing.endTime;
+      _capacityController.text = existing.capacity.toString();
+      _priceController.text = existing.pricePerSession.toStringAsFixed(2);
+      _notesController.text = existing.notes ?? '';
+      _selectedRoomName = existing.room;
+      _selectedTrainerName = existing.instructor;
+      _guestInstructorController.text = existing.instructor;
+    }
     _loadInitialData();
   }
 
@@ -61,16 +82,20 @@ class _AddClassDialogState extends State<AddClassDialog> {
       if (mounted) {
         setState(() {
           _trainers = trainersList;
-          if (_trainers.isNotEmpty) {
+          if (!_isEditing && _trainers.isNotEmpty) {
             _selectedTrainerName = _trainers.first['name'] as String?;
+          } else if (_isEditing &&
+              !_trainers.any((t) => t['name'] == _selectedTrainerName)) {
+            // مدرب الحصة مش في قائمة المدربين (زائر) — يفضل باسمه.
+            _isGuestTrainer = true;
           }
 
           _halls = hallsList;
-          if (_halls.isNotEmpty) {
+          if (!_isEditing && _halls.isNotEmpty) {
             _selectedRoomName = _halls.first.name;
             _capacityController.text = _halls.first.capacity.toString();
           } else {
-            _selectedRoomName = 'صالة اللياقة 1';
+            _selectedRoomName ??= 'صالة اللياقة 1';
           }
         });
       }
@@ -84,6 +109,7 @@ class _AddClassDialogState extends State<AddClassDialog> {
     _startTimeController.dispose();
     _endTimeController.dispose();
     _capacityController.dispose();
+    _priceController.dispose();
     _notesController.dispose();
     super.dispose();
   }
@@ -110,18 +136,20 @@ class _AddClassDialogState extends State<AddClassDialog> {
   }
 
   Future<void> _submit() async {
-    if (!_formKey.currentState!.validate()) return;
+    if (!_formKey.currentState!.validate()) {
+      setState(() => _error = 'راجع الخانات اللي عليها علامة حمرا وكمّلها الأول');
+      return;
+    }
 
     final instructor = _isGuestTrainer
         ? _guestInstructorController.text.trim()
         : (_selectedTrainerName ?? '');
 
     if (instructor.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('يرجى اختيار أو كتابة اسم المدرب / الكابتن'), backgroundColor: Colors.red),
-      );
+      setState(() => _error = 'اختر أو اكتب اسم المدرب / الكابتن');
       return;
     }
+    setState(() => _error = null);
 
     final room = _selectedRoomName ?? 'صالة اللياقة 1';
     final startTime = _startTimeController.text.trim();
@@ -133,6 +161,7 @@ class _AddClassDialogState extends State<AddClassDialog> {
       dayOfWeek: _selectedDay,
       startTime: startTime,
       endTime: endTime,
+      excludeClassId: widget.existingClass?.id,
     );
 
     if (conflict != null && mounted) {
@@ -199,31 +228,54 @@ class _AddClassDialogState extends State<AddClassDialog> {
     setState(() => _isLoading = true);
 
     try {
-      final capacity = int.tryParse(_capacityController.text.trim()) ?? 20;
+      final capacity = int.parse(_capacityController.text.trim());
+      final price = double.parse(_priceController.text.trim());
+      final notes =
+          _notesController.text.trim().isEmpty ? null : _notesController.text.trim();
 
-      await sl<FitnessClassService>().addClass(
-        title: _titleController.text.trim(),
-        instructor: instructor,
-        dayOfWeek: _selectedDay,
-        startTime: startTime,
-        endTime: endTime,
-        capacity: capacity,
-        room: room,
-        notes: _notesController.text.trim().isEmpty ? null : _notesController.text.trim(),
-      );
+      if (_isEditing) {
+        await sl<FitnessClassService>().updateClass(
+          id: widget.existingClass!.id!,
+          title: _titleController.text.trim(),
+          instructor: instructor,
+          dayOfWeek: _selectedDay,
+          startTime: startTime,
+          endTime: endTime,
+          capacity: capacity,
+          room: room,
+          notes: notes,
+          pricePerSession: price,
+        );
+      } else {
+        await sl<FitnessClassService>().addClass(
+          title: _titleController.text.trim(),
+          instructor: instructor,
+          dayOfWeek: _selectedDay,
+          startTime: startTime,
+          endTime: endTime,
+          capacity: capacity,
+          room: room,
+          notes: notes,
+          pricePerSession: price,
+        );
+      }
 
       if (mounted) {
+        final messenger = ScaffoldMessenger.of(context);
         Navigator.pop(context);
         widget.onAdded?.call();
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('تمت إضافة الحصة التدريبية بنجاح! 🏋️'), backgroundColor: Colors.green),
+        messenger.showSnackBar(
+          SnackBar(
+            content: Text(_isEditing
+                ? 'تم حفظ تعديل الحصة ✅'
+                : 'تمت إضافة الحصة التدريبية بنجاح! 🏋️'),
+            backgroundColor: Colors.green,
+          ),
         );
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('فشل إضافة الحصة: $e'), backgroundColor: Colors.red),
-        );
+        setState(() => _error = FitnessClassService.cleanError(e));
       }
     } finally {
       if (mounted) setState(() => _isLoading = false);
@@ -255,12 +307,12 @@ class _AddClassDialogState extends State<AddClassDialog> {
                       child: const Icon(Icons.group_work_rounded, color: AppTheme.accentColor, size: 26),
                     ),
                     const SizedBox(width: 12),
-                    const Expanded(
+                    Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text('إضافة حصة تمارين جماعية جديدة', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-                          Text('جدولة التمارين، الكابتن، وتحديد القاعة ومنع التعارض', style: TextStyle(fontSize: 12, color: Colors.grey)),
+                          Text(_isEditing ? 'تعديل الحصة' : 'إضافة حصة تمارين جماعية جديدة', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                          const Text('جدولة التمارين، الكابتن، وتحديد القاعة ومنع التعارض', style: TextStyle(fontSize: 12, color: Colors.grey)),
                         ],
                       ),
                     ),
@@ -271,6 +323,22 @@ class _AddClassDialogState extends State<AddClassDialog> {
                   ],
                 ),
                 const SizedBox(height: 20),
+                if (_error != null) ...[
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: Colors.red.shade50,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: Colors.red.shade300),
+                    ),
+                    child: Text(
+                      _error!,
+                      style: TextStyle(color: Colors.red.shade800, fontWeight: FontWeight.bold, fontSize: 13),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                ],
 
                 // Class Title & Day
                 Row(
@@ -285,7 +353,7 @@ class _AddClassDialogState extends State<AddClassDialog> {
                           prefixIcon: Icon(Icons.fitness_center),
                           border: OutlineInputBorder(),
                         ),
-                        validator: (v) => (v == null || v.trim().isEmpty) ? 'مطلوب' : null,
+                        validator: (v) => (v == null || v.trim().isEmpty) ? 'اكتب اسم الحصة' : null,
                       ),
                     ),
                     const SizedBox(width: 12),
@@ -310,7 +378,11 @@ class _AddClassDialogState extends State<AddClassDialog> {
 
                 // Hall / Room Selector (from Gym Branches & Halls)
                 DropdownButtonFormField<String>(
-                  initialValue: _selectedRoomName,
+                  initialValue: (_halls.any((h) => h.name == _selectedRoomName) ||
+                          _selectedRoomName == 'صالة اللياقة 1' ||
+                          _selectedRoomName == 'قاعة التمارين الجماعية')
+                      ? _selectedRoomName
+                      : null,
                   isExpanded: true,
                   decoration: const InputDecoration(
                     labelText: 'القاعة أو الصالة المحددة للتدريب *',
@@ -365,7 +437,8 @@ class _AddClassDialogState extends State<AddClassDialog> {
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          Row(
+                          Flexible(
+                            child: Row(
                             children: [
                               Icon(
                                 _isGuestTrainer ? Icons.star_border_rounded : Icons.person_rounded,
@@ -373,11 +446,14 @@ class _AddClassDialogState extends State<AddClassDialog> {
                                 size: 20,
                               ),
                               const SizedBox(width: 8),
-                              Text(
-                                _isGuestTrainer ? 'مدرب زائر / كابتن خارجي 🌟' : 'اختيار من مدربي الجيم المعتمدين 🏋️',
-                                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                              Flexible(
+                                child: Text(
+                                  _isGuestTrainer ? 'مدرب زائر / كابتن خارجي 🌟' : 'اختيار من مدربي الجيم المعتمدين 🏋️',
+                                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                                ),
                               ),
                             ],
+                            ),
                           ),
                           Row(
                             mainAxisSize: MainAxisSize.min,
@@ -499,10 +575,34 @@ class _AddClassDialogState extends State<AddClassDialog> {
                           suffixText: 'مشترك',
                           border: OutlineInputBorder(),
                         ),
-                        validator: (v) => (v == null || v.trim().isEmpty) ? 'مطلوب' : null,
+                        validator: (v) {
+                          final capacity = int.tryParse(v?.trim() ?? '');
+                          return (capacity == null || capacity <= 0)
+                              ? 'السعة لازم تكون أكبر من صفر'
+                              : null;
+                        },
                       ),
                     ),
                   ],
+                ),
+                const SizedBox(height: 14),
+
+                TextFormField(
+                  controller: _priceController,
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  decoration: InputDecoration(
+                    labelText: 'سعر الحصة للمشترك',
+                    prefixIcon: const Icon(Icons.attach_money),
+                    suffixText: sl<GymProfileService>().profile.currency,
+                    helperText: 'صفر يعني الحصة مجانًا — السعر بيتحصّل عند الحجز',
+                    border: const OutlineInputBorder(),
+                  ),
+                  validator: (v) {
+                    final price = double.tryParse(v?.trim() ?? '');
+                    return (price == null || !price.isFinite || price < 0)
+                        ? 'اكتب سعر الحصة رقم صح صفر أو أكثر'
+                        : null;
+                  },
                 ),
                 const SizedBox(height: 14),
 
@@ -535,7 +635,7 @@ class _AddClassDialogState extends State<AddClassDialog> {
                         icon: _isLoading
                             ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
                             : const Icon(Icons.check_circle),
-                        label: const Text('حفظ وجدولة الحصة'),
+                        label: Text(_isEditing ? 'حفظ التعديل' : 'حفظ وجدولة الحصة'),
                         style: ElevatedButton.styleFrom(
                           backgroundColor: AppTheme.accentColor,
                           foregroundColor: Colors.white,
