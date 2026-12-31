@@ -1,8 +1,22 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  App Sandbox is intentionally OFF for the current ad-hoc distribution
+  (no Developer ID / Team ID):
+  - With Sandbox on and no keychain-access-groups entitlement tied to a
+    Team ID, macOS Keychain writes fail (-34018), so the SQLCipher key
+    could not be saved and the database became unreadable after restart.
+  - The app now stores its key in the Login Keychain
+    (usesDataProtectionKeychain: false, first_unlock_this_device,
+    no iCloud sync) and verifies every write by reading it back.
+  - Trade-off: without Sandbox the process has the user's normal file
+    access. The database stays SQLCipher-encrypted and the key is never
+    stored in a file or logged. When a Developer ID is available,
+    re-enable Sandbox + keychain-access-groups and migrate the key.
+-->
 <plist version="1.0">
 <dict>
-	<key>com.apple.security.app-sandbox</key>
+	<key>com.apple.security.network.client</key>
 	<true/>
 </dict>
 </plist>

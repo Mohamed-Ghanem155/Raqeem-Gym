@@ -122,6 +122,8 @@ import 'core/services/thermal_printer_service.dart';
 final sl = GetIt.instance;
 
 Future<void> init() async {
+  // إعادة محاولة بدء التشغيل بعد فشل لاحق لا تسجّل الخدمات مرتين.
+  if (sl.isRegistered<Database>()) return;
   final database = await DatabaseHelper.instance.database;
   sl.registerLazySingleton<Database>(() => database);
   sl.registerLazySingleton<DatabaseHelper>(() => DatabaseHelper.instance);

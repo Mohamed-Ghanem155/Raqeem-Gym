@@ -159,6 +159,52 @@ class DatabaseHelper {
     }
   }
 
+  /// هل الخطأ يعني أن ملف القاعدة موجود لكنه غير قابل للفتح بالمفتاح
+  /// الحالي (SQLCipher بمفتاح مختلف/ضائع، أو ملف تالف)؟
+  static bool isUnreadableDatabaseError(Object error) {
+    final text = error.toString().toLowerCase();
+    return text.contains('file is not a database') ||
+        text.contains('sqlite_error 26') ||
+        text.contains('sqliteexception(26)');
+  }
+
+  /// عزل قاعدة غير قابلة للفتح بإعادة تسميتها بتاريخ واضح — لا حذف أبدًا.
+  ///
+  /// بيانات العميل الأولى على macOS شُفّرت بمفتاح ذاكرة ضائع؛ الملف نفسه
+  /// هو الدليل الوحيد المتبقي وقد يُسترجع إن ظهر المفتاح، فلا نمسحه ولا
+  /// نكتب فوقه. بعد العزل يبدأ التطبيق بقاعدة جديدة بالمفتاح المحفوظ
+  /// دائمًا في مخزن أسرار النظام. يُرجع مسار الملف المعزول أو null إن لم
+  /// يوجد ملف أصلًا.
+  static Future<String?> quarantineUnreadableDatabase(
+    String path, {
+    DateTime? now,
+  }) async {
+    final file = File(path);
+    if (!await file.exists()) return null;
+    final stamp = (now ?? DateTime.now())
+        .toIso8601String()
+        .replaceAll(':', '-')
+        .replaceAll('.', '-');
+    var quarantinedPath = '$path.unreadable-$stamp';
+    var counter = 1;
+    while (await File(quarantinedPath).exists()) {
+      counter++;
+      quarantinedPath = '$path.unreadable-$stamp-$counter';
+    }
+    await file.rename(quarantinedPath);
+    for (final suffix in ['-wal', '-shm']) {
+      final side = File('$path$suffix');
+      if (await side.exists()) {
+        await side.rename('$quarantinedPath$suffix');
+      }
+    }
+    debugPrint(
+      '[DatabaseHelper] Unreadable database quarantined (not deleted): '
+      '$quarantinedPath',
+    );
+    return quarantinedPath;
+  }
+
   Future<Database> _initDB(String filePath) async {
     if (Platform.isWindows || Platform.isLinux || Platform.isMacOS) {
       sqfliteFfiInit();
@@ -178,16 +224,38 @@ class DatabaseHelper {
     await _applyPendingRestore(path);
 
     if (override == null) {
+      // المفتاح يُحفظ دائمًا ويُتحقق منه قبل لمس ملف القاعدة؛ إن تعذّر
+      // الحفظ يفشل البدء برسالة واضحة ولا تُنشأ قاعدة يتيمة.
       final password = await databasePassword();
       await _migratePlainDatabaseIfNeeded(path, password);
-      final database = await databaseFactory.openDatabase(
-        path,
-        options: _options(
-          password: password,
-          onCreate: _createDB,
-          onUpgrade: _onUpgrade,
-        ),
-      );
+      Database database;
+      try {
+        database = await databaseFactory.openDatabase(
+          path,
+          options: _options(
+            password: password,
+            onCreate: _createDB,
+            onUpgrade: _onUpgrade,
+          ),
+        );
+        // إثبات أن الملف قابل للقراءة بالمفتاح الحالي فعلًا؛ الفتح الكسول
+        // قد ينجح شكليًا ثم يفشل عند أول قراءة (sqlite_error 26).
+        await database.rawQuery('PRAGMA user_version');
+      } catch (e) {
+        if (!isUnreadableDatabaseError(e)) rethrow;
+        // قاعدة موجودة لا تُفتح بالمفتاح المحفوظ (مفتاح سابق ضائع أو تلف):
+        // نعزلها بإعادة تسمية مؤرخة بلا حذف، ونبدأ قاعدة جديدة صراحة.
+        final quarantined = await quarantineUnreadableDatabase(path);
+        if (quarantined == null) rethrow;
+        database = await databaseFactory.openDatabase(
+          path,
+          options: _options(
+            password: password,
+            onCreate: _createDB,
+            onUpgrade: _onUpgrade,
+          ),
+        );
+      }
       await database.execute('PRAGMA foreign_keys = ON');
       await _ensureAllTables(database);
       await _migrateSchema(database);

@@ -101,7 +101,15 @@ Future<void> initializeApp() async {
   }
 
   // External scanner/scale bridge: Windows COM / Android Bluetooth SPP.
-  await di.sl<ExternalScannerService>().start();
+  // غير حرج لبدء التشغيل: فشله أو بطؤه لا يمنع فتح البرنامج.
+  try {
+    await di
+        .sl<ExternalScannerService>()
+        .start()
+        .timeout(const Duration(seconds: 5));
+  } catch (e) {
+    debugPrint('[Main] External scanner start failed: $e');
+  }
 
   // كشف الطابعة الحرارية تلقائيًا — فشل صامت لو مفيش طابعة متصلة.
   try {
@@ -110,8 +118,15 @@ Future<void> initializeApp() async {
   } catch (_) {}
 
   // Auto-update expired subscriptions and start periodic background check
-  await di.sl<SubscriptionStatusService>().updateExpiredSubscriptions();
-  di.sl<SubscriptionStatusService>().startPeriodicStatusCheck();
+  try {
+    await di
+        .sl<SubscriptionStatusService>()
+        .updateExpiredSubscriptions()
+        .timeout(const Duration(seconds: 10));
+    di.sl<SubscriptionStatusService>().startPeriodicStatusCheck();
+  } catch (e) {
+    debugPrint('[Main] Subscription status update failed: $e');
+  }
 
   // Auto-backup database on launch with 14-day retention rotation.
   // الموبايل: نؤجّلها بعد أول frame عشان الواجهة تظهر بسرعة.
@@ -126,19 +141,132 @@ Future<void> initializeApp() async {
       }
     });
   } else {
-    final backupPath = await di.sl<BackupService>().performAutoBackup();
-    if (backupPath == null) {
-      debugPrint(
-        '[Main] Automatic backup was not created (check folder permissions).',
-      );
+    try {
+      final backupPath = await di
+          .sl<BackupService>()
+          .performAutoBackup()
+          .timeout(const Duration(seconds: 20));
+      if (backupPath == null) {
+        debugPrint(
+          '[Main] Automatic backup was not created (check folder permissions).',
+        );
+      }
+    } catch (e) {
+      debugPrint('[Main] Automatic backup failed: $e');
     }
   }
 }
 
-void main() async {
-  await initializeApp();
+void main() {
+  WidgetsFlutterBinding.ensureInitialized();
+  // نرسم شاشة فورًا قبل أي تهيئة: لا شاشة سوداء صامتة أبدًا. أي فشل في
+  // التهيئة (قاعدة بيانات/مفتاح تشفير/ترخيص) يظهر برسالة عربية واضحة
+  // مع إعادة محاولة أو خروج، بدل نافذة سوداء لا تقفل.
+  runApp(const BootstrapApp());
+}
 
-  runApp(const GymApp());
+/// بوابة بدء التشغيل: تحميل → التطبيق، أو خطأ مفهوم قابل لإعادة المحاولة.
+class BootstrapApp extends StatefulWidget {
+  const BootstrapApp({super.key});
+
+  @override
+  State<BootstrapApp> createState() => _BootstrapAppState();
+}
+
+class _BootstrapAppState extends State<BootstrapApp> {
+  bool _ready = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _start();
+  }
+
+  Future<void> _start() async {
+    setState(() {
+      _ready = false;
+      _error = null;
+    });
+    try {
+      await initializeApp();
+      if (!mounted) return;
+      setState(() => _ready = true);
+    } catch (e, stack) {
+      debugPrint('[Bootstrap] Startup failed: $e\n$stack');
+      if (!mounted) return;
+      setState(() => _error = _friendlyStartupError(e));
+    }
+  }
+
+  String _friendlyStartupError(Object error) {
+    final text = error.toString();
+    // رسائلنا العربية الجاهزة (مفتاح التشفير مثلًا) تظهر كما هي.
+    if (RegExp(r'[\u0600-\u06FF]').hasMatch(text)) return text;
+    return 'تعذّر بدء البرنامج. لم يتم حذف أي بيانات. '
+        'أعد المحاولة، وإن تكرر الخطأ أعد تشغيل الجهاز وتواصل مع الدعم.';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_ready) return const GymApp();
+    return MaterialApp(
+      debugShowCheckedModeBanner: false,
+      home: Directionality(
+        textDirection: TextDirection.rtl,
+        child: Scaffold(
+          body: Center(
+            child: Padding(
+              padding: const EdgeInsets.all(32),
+              child: _error == null
+                  ? const Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        CircularProgressIndicator(),
+                        SizedBox(height: 20),
+                        Text(
+                          'جاري تجهيز Raqeem Gym…',
+                          style: TextStyle(fontSize: 18),
+                        ),
+                      ],
+                    )
+                  : Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(
+                          Icons.error_outline,
+                          size: 56,
+                          color: Colors.red,
+                        ),
+                        const SizedBox(height: 16),
+                        Text(
+                          _error!,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(fontSize: 17),
+                        ),
+                        const SizedBox(height: 24),
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            FilledButton(
+                              onPressed: _start,
+                              child: const Text('إعادة المحاولة'),
+                            ),
+                            const SizedBox(width: 12),
+                            OutlinedButton(
+                              onPressed: () => exit(0),
+                              child: const Text('خروج'),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 /// مفتاح RepaintBoundary حوالين التطبيق كله — يُستخدم لالتقاط كل ما يرسمه

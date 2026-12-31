@@ -8,6 +8,7 @@ import '../utils/password_hasher.dart';
 import 'audit_log_service.dart';
 import 'auth_service.dart';
 import 'licensing_service.dart';
+import 'secure_storage_factory.dart';
 
 /// تخزين أسرار الاسترداد خارج قاعدة البيانات.
 ///
@@ -23,9 +24,8 @@ abstract class AdminRecoverySecretStorage {
 class FlutterSecureAdminRecoveryStorage implements AdminRecoverySecretStorage {
   final FlutterSecureStorage _storage;
 
-  const FlutterSecureAdminRecoveryStorage([
-    this._storage = const FlutterSecureStorage(),
-  ]);
+  FlutterSecureAdminRecoveryStorage([FlutterSecureStorage? storage])
+      : _storage = storage ?? createSecureStorage();
 
   @override
   Future<String?> read(String key) => _storage.read(key: key);
@@ -101,7 +101,7 @@ class AdminRecoveryService {
   }) : _authService = authService,
        _licensingService = licensingService,
        _auditLogService = auditLogService,
-       _storage = storage ?? const FlutterSecureAdminRecoveryStorage(),
+       _storage = storage ?? FlutterSecureAdminRecoveryStorage(),
        _failureDelay = failureDelay;
 
   static const String hashStorageKey = 'raqeem_gym_admin_recovery_hash_v1';

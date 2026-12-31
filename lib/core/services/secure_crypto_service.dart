@@ -6,6 +6,23 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:pointycastle/export.dart';
 
+import 'secure_storage_factory.dart';
+
+/// فشل حفظ مفتاح التشفير في مخزن أسرار نظام التشغيل أو التحقق منه.
+///
+/// هذا فشل مغلق مقصود: لا نستخدم مفتاحًا مؤقتًا في الذاكرة أبدًا، لأن أي
+/// قاعدة بيانات أو نسخة احتياطية تُنشأ بمفتاح مؤقت تصبح غير قابلة للفتح
+/// بعد إغلاق التطبيق (عيب macOS المؤكد: sqlite_error 26 عند إعادة الفتح).
+class SecureKeyStorageException implements Exception {
+  final String message;
+  final Object? cause;
+
+  const SecureKeyStorageException(this.message, [this.cause]);
+
+  @override
+  String toString() => message;
+}
+
 /// تشفير قوي للنسخ الاحتياطية: AES-256-GCM.
 /// المفتاح عشوائي 32 بايت ويُحفظ في مخزن أسرار النظام مش في الكود أو قاعدة البيانات.
 class SecureCryptoService {
@@ -17,29 +34,69 @@ class SecureCryptoService {
   final FlutterSecureStorage _storage;
 
   SecureCryptoService({FlutterSecureStorage? storage})
-      : _storage = storage ?? const FlutterSecureStorage();
+      : _storage = storage ?? createSecureStorage();
 
-  Uint8List? _inMemoryFallbackKey;
+  /// مفتاح تم التحقق من حفظه الدائم في مخزن الأسرار (قراءة راجعة مطابقة)،
+  /// أو قُرئ منه أصلًا. لا يُخزَّن هنا أي مفتاح لم يُحفظ دائمًا.
+  Uint8List? _verifiedKey;
+
+  static const String _storageFailureMessage =
+      'تعذّر حفظ مفتاح تشفير البيانات في مخزن أسرار نظام التشغيل. '
+      'لن يبدأ البرنامج حتى لا تُنشأ بيانات لا يمكن فتحها لاحقًا. '
+      'أعد تشغيل الجهاز وحاول مرة أخرى، وإن تكرر الخطأ تواصل مع الدعم.';
 
   Future<Uint8List> _loadOrCreateKey() async {
-    final random = Random.secure();
+    final cached = _verifiedKey;
+    if (cached != null) return cached;
+
+    String? stored;
     try {
-      final stored = await _storage.read(key: _keyStorageKey);
-      if (stored != null) {
-        final key = base64.decode(stored);
-        if (key.length == _keyLength) return Uint8List.fromList(key);
-      }
-    } catch (_) {
-      // بيئة اختبار بدون platform channels — نستخدم مفتاحًا في الذاكرة.
+      stored = await _storage.read(key: _keyStorageKey);
+    } catch (e) {
+      throw SecureKeyStorageException(_storageFailureMessage, e);
     }
 
-    final key = _inMemoryFallbackKey ??= Uint8List.fromList(
+    if (stored != null) {
+      List<int> decoded;
+      try {
+        decoded = base64.decode(stored);
+      } catch (e) {
+        // لا نكتب فوق مفتاح محفوظ تالف الشكل: قد تكون البيانات مشفرة به.
+        throw SecureKeyStorageException(
+          'مفتاح تشفير البيانات المحفوظ على هذا الجهاز غير صالح. '
+          'لم يتم تغيير أي بيانات. تواصل مع الدعم لاستعادة المفتاح.',
+          e,
+        );
+      }
+      if (decoded.length != _keyLength) {
+        throw const SecureKeyStorageException(
+          'مفتاح تشفير البيانات المحفوظ على هذا الجهاز غير صالح. '
+          'لم يتم تغيير أي بيانات. تواصل مع الدعم لاستعادة المفتاح.',
+        );
+      }
+      return _verifiedKey = Uint8List.fromList(decoded);
+    }
+
+    // أول تشغيل: نولّد مفتاحًا ونحفظه ونتحقق بإعادة القراءة والمطابقة
+    // قبل إرجاعه لأي استخدام (قاعدة بيانات/نسخ/ترخيص). إن فشل الحفظ أو
+    // التحقق، نفشل بوضوح ولا ننشئ أي بيانات بمفتاح مؤقت.
+    final random = Random.secure();
+    final key = Uint8List.fromList(
       List<int>.generate(_keyLength, (_) => random.nextInt(256)),
     );
+    final encoded = base64.encode(key);
     try {
-      await _storage.write(key: _keyStorageKey, value: base64.encode(key));
-    } catch (_) {}
-    return key;
+      await _storage.write(key: _keyStorageKey, value: encoded);
+      final readBack = await _storage.read(key: _keyStorageKey);
+      if (readBack != encoded) {
+        throw const SecureKeyStorageException(_storageFailureMessage);
+      }
+    } on SecureKeyStorageException {
+      rethrow;
+    } catch (e) {
+      throw SecureKeyStorageException(_storageFailureMessage, e);
+    }
+    return _verifiedKey = key;
   }
 
   /// تصدير المفتاح لنسخ احتياطية على جهاز آخر (احفظه في مكان آمن).
@@ -80,8 +137,19 @@ class SecureCryptoService {
       throw ArgumentError(
           'المفتاح غير صحيح — الصق مفتاح التشفير كاملًا كما نسخته من الجهاز السابق');
     }
-    await _storage.write(key: _keyStorageKey, value: base64.encode(decoded));
-    _inMemoryFallbackKey = Uint8List.fromList(decoded);
+    final encodedKey = base64.encode(decoded);
+    try {
+      await _storage.write(key: _keyStorageKey, value: encodedKey);
+      final readBack = await _storage.read(key: _keyStorageKey);
+      if (readBack != encodedKey) {
+        throw const SecureKeyStorageException(_storageFailureMessage);
+      }
+    } on SecureKeyStorageException {
+      rethrow;
+    } catch (e) {
+      throw SecureKeyStorageException(_storageFailureMessage, e);
+    }
+    _verifiedKey = Uint8List.fromList(decoded);
   }
 
   GCMBlockCipher _cipher(bool encrypting, Uint8List key, Uint8List iv) {
