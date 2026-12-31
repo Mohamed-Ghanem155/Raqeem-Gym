@@ -118,10 +118,10 @@ class ShiftService {
           : null;
 
       for (final p in payments) {
-        // مدفوعات منقولة من دفتر ورقي: تاريخها الأصلي في التقارير،
-        // لكنها لا تدخل درج اليوم ولا وردية اليوم أبدًا — نقديتها
-        // تحركت في يومها الأصلي، ووقت إدخالها الآن لا يغيّر ذلك.
-        if ((p['entrySource'] as String? ?? 'live') == 'ledger') continue;
+        // مدفوعات منقولة من دفتر: الحكم بتاريخ الدفع (date) لا بوقت
+        // الإدخال. دفع النهاردة نقدًا = فلوس في الدرج فعلًا فتدخل
+        // الوردية، ودفع بتاريخ قديم لا يدخل درج اليوم أبدًا.
+        final isLedger = (p['entrySource'] as String? ?? 'live') == 'ledger';
         final dateStr = (p['date'] as String? ?? '').trim();
         if (dateStr.isEmpty) continue;
 
@@ -132,8 +132,20 @@ class ShiftService {
 
         bool belongsToShift = false;
 
-        // السجلات الحديثة تحتوي createdAt بالتوقيت الدقيق → نستخدمه للحساب الدقيق
-        if (createdAtStr.isNotEmpty) {
+        if (isLedger) {
+          final paidAt = DateTime.tryParse(dateStr);
+          if (paidAt != null) {
+            belongsToShift =
+                paidAt.isAfter(
+                  shiftStart.subtract(const Duration(minutes: 2)),
+                ) &&
+                (shiftClose == null ||
+                    paidAt.isBefore(
+                      shiftClose.add(const Duration(minutes: 2)),
+                    ));
+          }
+        } else if (createdAtStr.isNotEmpty) {
+          // السجلات الحديثة تحتوي createdAt بالتوقيت الدقيق → نستخدمه للحساب الدقيق
           final createdAt = DateTime.tryParse(createdAtStr);
           if (createdAt != null) {
             final isAfterStart = createdAt.isAfter(
@@ -147,7 +159,7 @@ class ShiftService {
         }
 
         // السجلات القديمة (بدون createdAt) تُحسب باليوم — تذكير بأن النتيجة تقريبية
-        if (!belongsToShift && createdAtStr.isEmpty) {
+        if (!isLedger && !belongsToShift && createdAtStr.isEmpty) {
           final paymentDate = DateTime.tryParse(dateStr);
           if (paymentDate != null) {
             if (dateStr.contains('T') || dateStr.contains(' ')) {

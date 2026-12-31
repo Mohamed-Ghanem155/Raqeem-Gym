@@ -23,6 +23,9 @@ class Member extends Equatable {
   final String? originalDateTime;
   // إجمالي سعر الاشتراك إن اختلف عن المدفوع (نقل دفتر: مدفوع + متبقي).
   final double? subscriptionPrice;
+  // تاريخ ووقت الدفع الفعليان (ISO) إن اختلفا عن بدء الاشتراك:
+  // اشتراك بادئ يوم 23 والدفع النهاردة → الفلوس في يوم الدفع.
+  final String? paymentDateTime;
 
   const Member({
     this.id,
@@ -42,6 +45,7 @@ class Member extends Equatable {
     this.entrySource = 'live',
     this.originalDateTime,
     this.subscriptionPrice,
+    this.paymentDateTime,
   });
 
   @override
@@ -63,5 +67,6 @@ class Member extends Equatable {
     entrySource,
     originalDateTime,
     subscriptionPrice,
+    paymentDateTime,
   ];
 }

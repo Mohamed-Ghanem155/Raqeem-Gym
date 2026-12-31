@@ -59,7 +59,7 @@ class _RenewSubscriptionDialogState extends State<RenewSubscriptionDialog> {
         return '2500';
       case 'شهر':
       default:
-        return '300';
+        return '200';
     }
   }
 

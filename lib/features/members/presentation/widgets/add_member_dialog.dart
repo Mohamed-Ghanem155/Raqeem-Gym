@@ -26,7 +26,7 @@ class _AddMemberDialogState extends State<AddMemberDialog> {
   final _weightController = TextEditingController();
   final _trainingProgramController = TextEditingController();
   final _notesController = TextEditingController();
-  final _priceController = TextEditingController(text: '300');
+  final _priceController = TextEditingController(text: '200');
 
   String _subType = 'شهر';
   // مبلغ عدّله المستخدم بيده لا يُستبدل عند تغيير نوع الاشتراك.
@@ -47,7 +47,7 @@ class _AddMemberDialogState extends State<AddMemberDialog> {
         break;
       case 'شهر':
       default:
-        _priceController.text = '300';
+        _priceController.text = '200';
     }
   }
 

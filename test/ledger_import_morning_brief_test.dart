@@ -5,7 +5,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import 'package:gym/core/database/database_helper.dart';
+import 'package:gym/core/services/follow_up_automation_service.dart';
 import 'package:gym/core/services/morning_brief_gate.dart';
+import 'package:gym/core/utils/arabic_date_input.dart';
 import 'package:gym/core/services/shift_service.dart';
 import 'package:gym/features/members/data/datasources/members_local_data_source.dart';
 import 'package:gym/features/members/data/models/member_model.dart';
@@ -250,6 +252,178 @@ void main() {
         ),
         throwsA(anything),
       );
+    });
+    test(
+      'بدء 23 والدفع النهاردة: الفلوس في النهاردة والدرج، الانتهاء من 23',
+      () async {
+        final shiftService = ShiftService(db);
+        final shift = await shiftService.openShift(
+          cashierName: 'كاشير',
+          openingCash: 100,
+        );
+        final now = DateTime.now();
+        final start = now.subtract(const Duration(days: 8));
+        String d(DateTime x) =>
+            '${x.year}-${x.month.toString().padLeft(2, '0')}-${x.day.toString().padLeft(2, '0')}';
+        await MembersLocalDataSourceImpl(database: db).addMember(
+          MemberModel(
+            name: 'دفع النهاردة',
+            phone: '01000000027',
+            subscriptionType: 'شهر',
+            startDate: d(start),
+            endDate: d(start.add(const Duration(days: 30))),
+            status: 'نشط',
+            initialPrice: 300,
+            subscriptionPrice: 300,
+            entrySource: 'ledger',
+            originalDateTime: start.toIso8601String(),
+            paymentDateTime: now.toIso8601String(),
+          ),
+        );
+        final pay = (await db.query('payments')).first;
+        expect((pay['date'] as String).substring(0, 10), d(now));
+        final sub = (await db.query('subscriptions')).first;
+        expect(sub['startDate'], d(start));
+        expect(sub['endDate'], d(start.add(const Duration(days: 30))));
+        final stats = await shiftService.calculateShiftFinancials(
+          Shift(
+            id: shift.id,
+            cashierName: shift.cashierName,
+            openedAt: shift.openedAt,
+            openingCash: shift.openingCash,
+            status: 'open',
+          ),
+        );
+        expect(stats['cashRevenue'], 300);
+        expect(stats['expectedCash'], 400);
+      },
+    );
+
+    test(
+      'بدء قديم ودفع قديم: لا يدخل درج اليوم، وغير النقدي لا يدخل الدرج',
+      () async {
+        final shiftService = ShiftService(db);
+        final shift = await shiftService.openShift(
+          cashierName: 'كاشير',
+          openingCash: 100,
+        );
+        final now = DateTime.now();
+        String d(DateTime x) =>
+            '${x.year}-${x.month.toString().padLeft(2, '0')}-${x.day.toString().padLeft(2, '0')}';
+        // دفع قديم فعلًا.
+        await MembersLocalDataSourceImpl(database: db).addMember(
+          MemberModel(
+            name: 'دفع قديم',
+            phone: '01000000028',
+            subscriptionType: 'شهر',
+            startDate: d(now.subtract(const Duration(days: 8))),
+            endDate: d(now.add(const Duration(days: 22))),
+            status: 'نشط',
+            initialPrice: 300,
+            entrySource: 'ledger',
+            originalDateTime: now
+                .subtract(const Duration(days: 8))
+                .toIso8601String(),
+            paymentDateTime: now
+                .subtract(const Duration(days: 8))
+                .toIso8601String(),
+          ),
+        );
+        // دفع النهاردة لكن إنستاباي: إيراد اليوم، مش نقدية درج.
+        await MembersLocalDataSourceImpl(database: db).addMember(
+          MemberModel(
+            name: 'دفع إنستاباي',
+            phone: '01000000029',
+            subscriptionType: 'شهر',
+            startDate: d(now.subtract(const Duration(days: 8))),
+            endDate: d(now.add(const Duration(days: 22))),
+            status: 'نشط',
+            initialPrice: 200,
+            paymentMethod: 'إنستاباي',
+            entrySource: 'ledger',
+            originalDateTime: now
+                .subtract(const Duration(days: 8))
+                .toIso8601String(),
+            paymentDateTime: now.toIso8601String(),
+          ),
+        );
+        final stats = await shiftService.calculateShiftFinancials(
+          Shift(
+            id: shift.id,
+            cashierName: shift.cashierName,
+            openedAt: shift.openedAt,
+            openingCash: shift.openingCash,
+            status: 'open',
+          ),
+        );
+        expect(stats['cashRevenue'], 0);
+        expect(stats['expectedCash'], 100);
+        expect(stats['cardRevenue'], 200);
+        expect(stats['totalRevenue'], 200);
+      },
+    );
+
+    test('تاريخ دفع في المستقبل مرفوض', () async {
+      final future = DateTime.now().add(const Duration(days: 1));
+      expect(
+        () => MembersLocalDataSourceImpl(database: db).addMember(
+          MemberModel(
+            name: 'دفع مستقبلي',
+            phone: '01000000030',
+            subscriptionType: 'شهر',
+            startDate: '2025-01-10',
+            endDate: '2025-02-09',
+            status: 'منتهي',
+            initialPrice: 10,
+            entrySource: 'ledger',
+            originalDateTime: '2025-01-10T19:00:00.000',
+            paymentDateTime: future.toIso8601String(),
+          ),
+        ),
+        throwsA(anything),
+      );
+    });
+    test('تنبيه قرب الانتهاء على أساس الاشتراك لا الدفع', () async {
+      final now = DateTime.now();
+      final today = DateTime(now.year, now.month, now.day);
+      final start = today.subtract(const Duration(days: 25));
+      final end = today.add(const Duration(days: 5));
+      String d(DateTime x) =>
+          '${x.year}-${x.month.toString().padLeft(2, '0')}-${x.day.toString().padLeft(2, '0')}';
+      await MembersLocalDataSourceImpl(database: db).addMember(
+        MemberModel(
+          name: 'قرب ينتهي',
+          phone: '01000000031',
+          subscriptionType: 'شهر',
+          startDate: d(start),
+          endDate: d(end),
+          status: 'نشط',
+          initialPrice: 200,
+          entrySource: 'ledger',
+          originalDateTime: start.toIso8601String(),
+          paymentDateTime: now.toIso8601String(),
+        ),
+      );
+      final member = (await db.query('members')).first;
+      expect(member['startDate'], d(start));
+      expect(member['endDate'], d(end));
+      expect(member['status'], 'نشط');
+      final expiring = await FollowUpAutomationService(
+        database: db,
+      ).getExpiringMembers(days: 7);
+      expect(expiring.length, 1);
+      expect(expiring.first['endDate'], d(end));
+      expect(expiring.first['remainingDays'], 5);
+    });
+  });
+  group('إدخال التاريخ يدويًا', () {
+    test('أرقام إنجليزية وعربية مقبولة', () {
+      expect(parseManualDate('2026-12-23'), DateTime(2026, 12, 23));
+      expect(parseManualDate('23/12/2026'), DateTime(2026, 12, 23));
+      expect(parseManualDate('٢٠٢٦-١٢-٢٣'), DateTime(2026, 12, 23));
+      expect(parseManualDate('٢٣/١٢/٢٠٢٦'), DateTime(2026, 12, 23));
+      expect(parseManualDate('2026-02-31'), isNull);
+      expect(parseManualDate('كلام'), isNull);
     });
   });
 }

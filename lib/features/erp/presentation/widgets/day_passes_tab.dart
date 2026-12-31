@@ -80,7 +80,7 @@ class _DayPassesTabState extends State<DayPassesTab> {
   void _showAddDialog() {
     final nameCtrl = TextEditingController();
     final phoneCtrl = TextEditingController();
-    final priceCtrl = TextEditingController();
+    final priceCtrl = TextEditingController(text: '35');
     final notesCtrl = TextEditingController();
     String payment = 'نقدي';
     String? error;

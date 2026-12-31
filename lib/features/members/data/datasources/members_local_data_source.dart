@@ -54,6 +54,12 @@ class MembersLocalDataSourceImpl implements MembersLocalDataSource {
           'تاريخ الدفتر لا يمكن أن يكون في المستقبل',
         );
       }
+      // تاريخ الدفع منفصل عن بدء الاشتراك: اشتراك بادئ يوم 23
+      // والدفع النهاردة → الفلوس تظهر في يوم الدفع الحقيقي.
+      final paymentAt = DateTime.tryParse(member.paymentDateTime ?? '');
+      if (paymentAt != null && paymentAt.isAfter(DateTime.now())) {
+        throw core.DatabaseException('تاريخ الدفع لا يمكن أن يكون في المستقبل');
+      }
       if (member.phone != null && member.phone!.isNotEmpty) {
         final existing = await database.query(
           'members',
@@ -120,15 +126,18 @@ class MembersLocalDataSourceImpl implements MembersLocalDataSource {
         });
 
         // Automatically register initial payment to treasury if price > 0.
-        // المنقول من دفتر: التاريخ الأصلي (بوقته) في date للتقارير،
-        // ووقت الإدخال الفعلي في createdAt، والمصدر ledger حتى لا
-        // يدخل درج/وردية اليوم.
+        // تاريخ الدفع في date للتقارير والدرج: الافتراضي تاريخ الدفع
+        // المختار (النهاردة في شاشة النقل)، وإن لم يُمرَّر فالتاريخ
+        // الأصلي كما كان. وقت الإدخال الفعلي منفصل في createdAt.
         if (price > 0) {
           await txn.insert('payments', {
             'memberId': newId,
             'description': 'اشتراك جديد - ${member.name}',
             'amount': price,
-            'date': member.originalDateTime ?? member.startDate,
+            'date':
+                member.paymentDateTime ??
+                member.originalDateTime ??
+                member.startDate,
             'createdAt': createdAt,
             'paymentMethod': member.paymentMethod,
             'type': 'إيراد',
@@ -147,8 +156,11 @@ class MembersLocalDataSourceImpl implements MembersLocalDataSource {
             entityType: 'member',
             entityId: '$id',
             details:
-                '${member.name} — تاريخ أصلي في الدفتر: '
+                '${member.name} — بدء الاشتراك في الدفتر: '
                 '${member.originalDateTime ?? member.startDate} — '
+                'تاريخ الدفع: '
+                '${member.paymentDateTime ?? member.originalDateTime ?? member.startDate} — '
+                'وقت الإدخال: ${DateTime.now().toIso8601String()} — '
                 'اشتراك ${member.subscriptionType} حتى ${member.endDate} — '
                 'إجمالي ${member.subscriptionPrice ?? price} — مدفوع $price — '
                 'متبقي ${((member.subscriptionPrice ?? price) - price).toStringAsFixed(2)}',

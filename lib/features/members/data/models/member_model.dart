@@ -18,6 +18,7 @@ class MemberModel {
   final String entrySource;
   final String? originalDateTime;
   final double? subscriptionPrice;
+  final String? paymentDateTime;
 
   const MemberModel({
     this.id,
@@ -37,6 +38,7 @@ class MemberModel {
     this.entrySource = 'live',
     this.originalDateTime,
     this.subscriptionPrice,
+    this.paymentDateTime,
   });
 
   factory MemberModel.fromJson(Map<String, dynamic> json) {
@@ -99,6 +101,7 @@ class MemberModel {
     String? entrySource,
     String? originalDateTime,
     double? subscriptionPrice,
+    String? paymentDateTime,
   }) {
     return MemberModel(
       id: id ?? this.id,
@@ -118,6 +121,7 @@ class MemberModel {
       entrySource: entrySource ?? this.entrySource,
       originalDateTime: originalDateTime ?? this.originalDateTime,
       subscriptionPrice: subscriptionPrice ?? this.subscriptionPrice,
+      paymentDateTime: paymentDateTime ?? this.paymentDateTime,
     );
   }
 
@@ -140,6 +144,7 @@ class MemberModel {
       entrySource: entrySource,
       originalDateTime: originalDateTime,
       subscriptionPrice: subscriptionPrice,
+      paymentDateTime: paymentDateTime,
     );
   }
 
@@ -162,6 +167,7 @@ class MemberModel {
       entrySource: entity.entrySource,
       originalDateTime: entity.originalDateTime,
       subscriptionPrice: entity.subscriptionPrice,
+      paymentDateTime: entity.paymentDateTime,
     );
   }
 }

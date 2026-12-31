@@ -25,8 +25,8 @@ class _DayPassDialogState extends State<DayPassDialog> {
   final _lockerController = TextEditingController();
   final _notesController = TextEditingController();
 
-  final List<double> _presetPrices = [50, 70, 100, 150];
-  double _selectedPrice = 50;
+  final List<double> _presetPrices = [35, 50, 70, 100];
+  double _selectedPrice = 35;
   // السعر المخصص اختياري: فارغ = سعر الشيب المختار، ومكتوب = هو السعر.
   bool _customPriceMode = false;
   String _paymentMethod = 'نقدي';

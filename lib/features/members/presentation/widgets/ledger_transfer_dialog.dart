@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import '../../../../core/services/gym_profile_service.dart';
+import '../../../../core/utils/arabic_date_input.dart';
 import '../../../../core/utils/input_validators.dart';
 import '../../../../core/utils/platform_utils.dart';
 import '../../../../core/widgets/custom_text_field_widget.dart';
@@ -27,20 +28,29 @@ class _LedgerTransferDialogState extends State<LedgerTransferDialog> {
   final _nameController = TextEditingController();
   final _phoneController = TextEditingController();
   final _codeController = TextEditingController();
-  final _totalController = TextEditingController(text: '300');
-  final _paidController = TextEditingController(text: '300');
+  final _totalController = TextEditingController(text: '200');
+  final _paidController = TextEditingController(text: '200');
   final _nameFocus = FocusNode();
 
   String _subType = 'شهر';
   String _paymentMethod = 'نقدي';
   DateTime _original = DateTime.now();
+  // تاريخ الدفع منفصل عن بدء الاشتراك، والافتراضي النهاردة:
+  // اشتراك بادئ يوم 23 والدفع النهاردة → الفلوس في فلوس النهاردة.
+  DateTime _paymentDate = DateTime.now();
+  final _startText = TextEditingController(
+    text: DateFormat('yyyy-MM-dd').format(DateTime.now()),
+  );
+  final _paymentText = TextEditingController(
+    text: DateFormat('yyyy-MM-dd').format(DateTime.now()),
+  );
   bool _saving = false;
   String? _error;
   final List<String> _saved = [];
 
   static const _days = {'شهر': 30, '3 شهور': 90, '6 شهور': 180, 'سنة': 365};
   static const _prices = {
-    'شهر': '300',
+    'شهر': '200',
     '3 شهور': '800',
     '6 شهور': '1500',
     'سنة': '2500',
@@ -59,29 +69,85 @@ class _LedgerTransferDialogState extends State<LedgerTransferDialog> {
     _totalController.dispose();
     _paidController.dispose();
     _nameFocus.dispose();
+    _startText.dispose();
+    _paymentText.dispose();
     super.dispose();
   }
 
-  Future<void> _pickDate() async {
+  Future<void> _pickDate({required bool payment}) async {
     final now = DateTime.now();
+    final current = payment ? _paymentDate : _original;
     final picked = await showDatePicker(
       context: context,
-      initialDate: _original.isAfter(now) ? now : _original,
+      initialDate: current.isAfter(now) ? now : current,
       firstDate: DateTime(now.year - 30),
       lastDate: now,
-      helpText: 'تاريخ بدء الاشتراك في الدفتر',
+      helpText: payment ? 'تاريخ الدفع' : 'تاريخ بدء الاشتراك في الدفتر',
     );
     if (picked == null) return;
     setState(() {
-      _original = DateTime(
-        picked.year,
-        picked.month,
-        picked.day,
-        _original.hour,
-        _original.minute,
-      );
-      if (_original.isAfter(DateTime.now())) _original = DateTime.now();
+      // اختيار اليوم النهاردة = وقت الدفع/البدء هو الآن فعليًا،
+      // ويوم قديم يحتفظ بوقت اليوم المختار سابقًا.
+      final isToday =
+          picked.year == now.year &&
+          picked.month == now.month &&
+          picked.day == now.day;
+      final value = isToday
+          ? now
+          : DateTime(
+              picked.year,
+              picked.month,
+              picked.day,
+              current.hour,
+              current.minute,
+            );
+      if (payment) {
+        _paymentDate = value;
+        _paymentText.text = DateFormat('yyyy-MM-dd').format(value);
+      } else {
+        _original = value;
+        _startText.text = DateFormat('yyyy-MM-dd').format(value);
+      }
     });
+  }
+
+  void _manualDate(String text, {required bool payment}) {
+    final parsed = parseManualDate(text);
+    if (parsed == null) return;
+    final now = DateTime.now();
+    final isToday =
+        parsed.year == now.year &&
+        parsed.month == now.month &&
+        parsed.day == now.day;
+    final current = payment ? _paymentDate : _original;
+    final value = isToday
+        ? now
+        : DateTime(
+            parsed.year,
+            parsed.month,
+            parsed.day,
+            current.hour,
+            current.minute,
+          );
+    setState(() {
+      if (payment) {
+        _paymentDate = value;
+      } else {
+        _original = value;
+      }
+    });
+  }
+
+  String? _dateError(String? text, {required bool payment}) {
+    final parsed = parseManualDate(text ?? '');
+    if (parsed == null) return 'اكتب التاريخ مثل 2026-12-23';
+    final now = DateTime.now();
+    if (parsed.isAfter(DateTime(now.year, now.month, now.day))) {
+      return payment
+          ? 'تاريخ الدفع لا يمكن أن يكون في المستقبل'
+          : 'تاريخ الدفتر لا يمكن أن يكون في المستقبل';
+    }
+    return null;
   }
 
   Future<void> _pickTime() async {
@@ -141,6 +207,7 @@ class _LedgerTransferDialogState extends State<LedgerTransferDialog> {
           paymentMethod: _paymentMethod,
           entrySource: 'ledger',
           originalDateTime: _original.toIso8601String(),
+          paymentDateTime: _paymentDate.toIso8601String(),
         ),
       );
       sl<MembersBloc>().add(LoadMembersEvent());
@@ -148,7 +215,8 @@ class _LedgerTransferDialogState extends State<LedgerTransferDialog> {
         _saved.insert(
           0,
           '$name — $_subType — من ${DateFormat('yyyy-MM-dd').format(_original)} '
-          'حتى ${DateFormat('yyyy-MM-dd').format(_end)}'
+          'حتى ${DateFormat('yyyy-MM-dd').format(_end)} — '
+          'الدفع ${DateFormat('yyyy-MM-dd').format(_paymentDate)}'
           '${_remaining > 0.001 ? ' — متبقي ${_remaining.toStringAsFixed(2)}' : ''}',
         );
         // اسم جديد: نمسح بيانات الشخص فقط، ونبقي نوع الاشتراك والتاريخ
@@ -156,6 +224,8 @@ class _LedgerTransferDialogState extends State<LedgerTransferDialog> {
         _nameController.clear();
         _phoneController.clear();
         _codeController.clear();
+        _paymentDate = DateTime.now();
+        _paymentText.text = DateFormat('yyyy-MM-dd').format(_paymentDate);
       });
       _nameFocus.requestFocus();
     } catch (e) {
@@ -243,10 +313,21 @@ class _LedgerTransferDialogState extends State<LedgerTransferDialog> {
                     ),
                     const SizedBox(width: 12),
                     Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: _pickDate,
-                        icon: const Icon(Icons.calendar_month_outlined),
-                        label: Text(fmt.format(_original)),
+                      child: TextFormField(
+                        controller: _startText,
+                        decoration: InputDecoration(
+                          labelText: 'بدء الاشتراك في الدفتر',
+                          hintText: '2026-12-23',
+                          border: const OutlineInputBorder(),
+                          suffixIcon: IconButton(
+                            icon: const Icon(Icons.calendar_month_outlined),
+                            tooltip: 'اختيار من التقويم',
+                            onPressed: () => _pickDate(payment: false),
+                          ),
+                        ),
+                        keyboardType: TextInputType.datetime,
+                        validator: (v) => _dateError(v, payment: false),
+                        onChanged: (v) => _manualDate(v, payment: false),
                       ),
                     ),
                     const SizedBox(width: 8),
@@ -260,8 +341,35 @@ class _LedgerTransferDialogState extends State<LedgerTransferDialog> {
                 const SizedBox(height: 8),
                 Text(
                   'الانتهاء من التاريخ الأصلي: '
-                  '${DateFormat('yyyy-MM-dd').format(_end)}',
+                  '${DateFormat('yyyy-MM-dd').format(_end)}'
+                  ' — بدء الاشتراك ${fmt.format(_original)}',
                   style: const TextStyle(fontWeight: FontWeight.bold),
+                ),
+                const SizedBox(height: 16),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextFormField(
+                        controller: _paymentText,
+                        decoration: InputDecoration(
+                          labelText: 'تاريخ الدفع',
+                          hintText: '2026-12-31',
+                          helperText:
+                              'الافتراضي النهاردة، والفلوس تظهر في يوم الدفع. '
+                              'غيّره فقط لو الدفع كان في يوم قديم فعلًا.',
+                          border: const OutlineInputBorder(),
+                          suffixIcon: IconButton(
+                            icon: const Icon(Icons.calendar_month_outlined),
+                            tooltip: 'اختيار من التقويم',
+                            onPressed: () => _pickDate(payment: true),
+                          ),
+                        ),
+                        keyboardType: TextInputType.datetime,
+                        validator: (v) => _dateError(v, payment: true),
+                        onChanged: (v) => _manualDate(v, payment: true),
+                      ),
+                    ),
+                  ],
                 ),
                 const SizedBox(height: 16),
                 Row(
@@ -278,7 +386,7 @@ class _LedgerTransferDialogState extends State<LedgerTransferDialog> {
                     Expanded(
                       child: CustomTextFieldWidget(
                         controller: _paidController,
-                        labelText: 'المدفوع في الدفتر ($currency)',
+                        labelText: 'المدفوع ($currency)',
                         keyboardType: TextInputType.number,
                         validator: (v) {
                           final n = double.tryParse(v ?? '');
