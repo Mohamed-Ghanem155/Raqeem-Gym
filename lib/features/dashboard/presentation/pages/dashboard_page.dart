@@ -16,6 +16,7 @@ import '../widgets/mobile_dashboard_header.dart';
 import '../../../bi/presentation/widgets/smart_campaigns_dialog.dart';
 import '../../../../core/services/dialog_bus.dart';
 import '../../../../core/services/licensing_service.dart';
+import '../../../../core/services/morning_brief_gate.dart';
 import '../../../../core/widgets/animated_entrance.dart';
 import '../../../license/presentation/widgets/premium_upsell_dialog.dart';
 
@@ -32,9 +33,16 @@ class _DashboardPageState extends State<DashboardPage> {
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!MorningBriefDialog.hasShownToday && mounted) {
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      // مرة واحدة في اليوم التقويمي فقط، بحالة محفوظة تنجو من إعادة
+      // تشغيل التطبيق أي عدد من المرات في نفس اليوم.
+      if (MorningBriefDialog.hasShownToday) return;
+      final due = await MorningBriefGate.claimShowForToday();
+      if (due && mounted) {
+        MorningBriefDialog.hasShownToday = true;
         MorningBriefDialog.show(context, onNavigate: widget.onNavigate);
+      } else {
+        MorningBriefDialog.hasShownToday = true;
       }
     });
   }

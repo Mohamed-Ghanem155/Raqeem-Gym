@@ -20,6 +20,7 @@ import '../widgets/members_header_widget.dart';
 import '../widgets/members_table_widget.dart';
 import '../widgets/mobile_member_card_widget.dart';
 import '../widgets/add_member_dialog.dart';
+import '../widgets/ledger_transfer_dialog.dart';
 import '../widgets/edit_member_dialog.dart';
 import '../widgets/member_profile_dialog.dart';
 
@@ -70,17 +71,24 @@ class _MembersPageState extends State<MembersPage> {
     );
   }
 
+  void _openLedgerTransferDialog() {
+    showDialog(context: context, builder: (_) => const LedgerTransferDialog());
+  }
+
   void _dispatchSearch(BuildContext context) {
     if (_currentFilter == 'الكل' && _currentQuery.isEmpty) {
       context.read<MembersBloc>().add(LoadMembersEvent());
     } else {
       context.read<MembersBloc>().add(
-        SearchMembersEvent(query: _currentQuery, filter: _currentFilter)
+        SearchMembersEvent(query: _currentQuery, filter: _currentFilter),
       );
     }
   }
 
-  Future<void> _exportMembersToCsv(BuildContext context, List<Member> members) async {
+  Future<void> _exportMembersToCsv(
+    BuildContext context,
+    List<Member> members,
+  ) async {
     try {
       String? selectedDir = await pickExportDirectory(
         dialogTitle: 'اختر مجلد حفظ قائمة الأعضاء',
@@ -90,11 +98,15 @@ class _MembersPageState extends State<MembersPage> {
       final buffer = StringBuffer();
       // UTF-8 BOM for Microsoft Excel Arabic support
       buffer.write('\uFEFF');
-      buffer.writeln('كود العضو,اسم العضو,رقم الهاتف,نوع الاشتراك,تاريخ البداية,تاريخ الانتهاء,الحالة,الطول,الوزن,البرنامج التدريبي,ملاحظات');
+      buffer.writeln(
+        'كود العضو,اسم العضو,رقم الهاتف,نوع الاشتراك,تاريخ البداية,تاريخ الانتهاء,الحالة,الطول,الوزن,البرنامج التدريبي,ملاحظات',
+      );
 
       for (final m in members) {
         final code = m.code ?? m.id?.toString() ?? '';
-        buffer.writeln('"$code","${m.name}","${m.phone ?? ''}","${m.subscriptionType}","${m.startDate}","${m.endDate}","${m.status}",${m.height ?? ''},${m.weight ?? ''},"${m.trainingProgram ?? ''}","${m.notes ?? ''}"');
+        buffer.writeln(
+          '"$code","${m.name}","${m.phone ?? ''}","${m.subscriptionType}","${m.startDate}","${m.endDate}","${m.status}",${m.height ?? ''},${m.weight ?? ''},"${m.trainingProgram ?? ''}","${m.notes ?? ''}"',
+        );
       }
 
       final nowStr = DateFormat('yyyyMMdd_HHmmss').format(DateTime.now());
@@ -105,7 +117,9 @@ class _MembersPageState extends State<MembersPage> {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('✅ تم تصدير بيانات ${members.length} عضو بنجاح إلى ملف Excel/CSV'),
+            content: Text(
+              '✅ تم تصدير بيانات ${members.length} عضو بنجاح إلى ملف Excel/CSV',
+            ),
             backgroundColor: Colors.green,
           ),
         );
@@ -124,7 +138,10 @@ class _MembersPageState extends State<MembersPage> {
   }
 
   /// تصدير كشف الأعضاء إلى PDF.
-  Future<void> _exportMembersToPdf(BuildContext context, List<Member> members) async {
+  Future<void> _exportMembersToPdf(
+    BuildContext context,
+    List<Member> members,
+  ) async {
     final messenger = ScaffoldMessenger.of(context);
     try {
       final profile = sl<GymProfileService>().profile;
@@ -138,14 +155,16 @@ class _MembersPageState extends State<MembersPage> {
 
       final bytes = await service.buildMembersReportPdf(
         members: members
-            .map((m) => {
-                  'code': m.code ?? m.id?.toString() ?? '—',
-                  'name': m.name,
-                  'phone': m.phone ?? '—',
-                  'subscriptionType': m.subscriptionType,
-                  'endDate': m.endDate,
-                  'status': m.status,
-                })
+            .map(
+              (m) => {
+                'code': m.code ?? m.id?.toString() ?? '—',
+                'name': m.name,
+                'phone': m.phone ?? '—',
+                'subscriptionType': m.subscriptionType,
+                'endDate': m.endDate,
+                'status': m.status,
+              },
+            )
             .toList(),
       );
 
@@ -156,7 +175,9 @@ class _MembersPageState extends State<MembersPage> {
       final choice = await showDialog<String>(
         context: context,
         builder: (ctx) => AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+          ),
           title: const Row(
             children: [
               Icon(Icons.picture_as_pdf_rounded, color: Colors.redAccent),
@@ -164,17 +185,24 @@ class _MembersPageState extends State<MembersPage> {
               Text('تم إنشاء كشف الأعضاء'),
             ],
           ),
-          content: Text('عدد الأعضاء في الكشف: ${members.length}',
-              style: const TextStyle(fontSize: 13)),
+          content: Text(
+            'عدد الأعضاء في الكشف: ${members.length}',
+            style: const TextStyle(fontSize: 13),
+          ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, 'cancel'), child: const Text('إلغاء')),
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, 'cancel'),
+              child: const Text('إلغاء'),
+            ),
             TextButton.icon(
               onPressed: () => Navigator.pop(ctx, 'save'),
               icon: const Icon(Icons.save_alt_rounded, size: 18),
               label: const Text('حفظ ملف PDF'),
             ),
             ElevatedButton.icon(
-              style: ElevatedButton.styleFrom(backgroundColor: Colors.red.shade600),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.red.shade600,
+              ),
               onPressed: () => Navigator.pop(ctx, 'print'),
               icon: const Icon(Icons.print_rounded, size: 18),
               label: const Text('طباعة'),
@@ -186,11 +214,19 @@ class _MembersPageState extends State<MembersPage> {
       if (choice == 'print') {
         await service.printPdf(bytes, fileName);
       } else if (choice == 'save') {
-        final dir = await pickExportDirectory(dialogTitle: 'اختر مجلد حفظ كشف الأعضاء');
+        final dir = await pickExportDirectory(
+          dialogTitle: 'اختر مجلد حفظ كشف الأعضاء',
+        );
         if (dir == null) return;
-        final saved = await service.savePdfToFile(bytes, exportFilePath(dir, fileName));
+        final saved = await service.savePdfToFile(
+          bytes,
+          exportFilePath(dir, fileName),
+        );
         messenger.showSnackBar(
-          SnackBar(content: Text('✅ تم حفظ الكشف بنجاح: ${saved.path}'), backgroundColor: Colors.green),
+          SnackBar(
+            content: Text('✅ تم حفظ الكشف بنجاح: ${saved.path}'),
+            backgroundColor: Colors.green,
+          ),
         );
       }
     } catch (e) {
@@ -205,7 +241,10 @@ class _MembersPageState extends State<MembersPage> {
   }
 
   /// كارت خطأ واضح مع زر إعادة المحاولة (بدل استبدال الجدول بنص أحمر).
-  Widget _buildErrorCard({required String message, required VoidCallback onRetry}) {
+  Widget _buildErrorCard({
+    required String message,
+    required VoidCallback onRetry,
+  }) {
     return CustomCardWidget(
       child: Center(
         child: Column(
@@ -215,7 +254,11 @@ class _MembersPageState extends State<MembersPage> {
             const SizedBox(height: 12),
             Text(
               'حدث خطأ',
-              style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.red.shade700),
+              style: TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.bold,
+                color: Colors.red.shade700,
+              ),
             ),
             const SizedBox(height: 6),
             Text(
@@ -231,8 +274,13 @@ class _MembersPageState extends State<MembersPage> {
               style: ElevatedButton.styleFrom(
                 backgroundColor: Colors.red.shade600,
                 foregroundColor: Colors.white,
-                padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 18,
+                  vertical: 12,
+                ),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
               ),
             ),
           ],
@@ -262,7 +310,9 @@ class _MembersPageState extends State<MembersPage> {
           builder: (_) => EditMemberDialog(
             member: member,
             onEdit: (updatedMember) {
-              context.read<MembersBloc>().add(UpdateMemberEvent(member: updatedMember));
+              context.read<MembersBloc>().add(
+                UpdateMemberEvent(member: updatedMember),
+              );
             },
           ),
         );
@@ -282,7 +332,9 @@ class _MembersPageState extends State<MembersPage> {
           context: context,
           builder: (dialogContext) => AlertDialog(
             title: const Text('تأكيد الحذف'),
-            content: Text('هل أنت متأكد من حذف العضو "${member.name}"؟\nسيتم حذف جميع بياناته بشكل نهائي.'),
+            content: Text(
+              'هل أنت متأكد من حذف العضو "${member.name}"؟\nسيتم حذف جميع بياناته بشكل نهائي.',
+            ),
             actions: [
               TextButton(
                 onPressed: () => Navigator.pop(dialogContext),
@@ -291,7 +343,9 @@ class _MembersPageState extends State<MembersPage> {
               ElevatedButton(
                 onPressed: () {
                   Navigator.pop(dialogContext);
-                  context.read<MembersBloc>().add(DeleteMemberEvent(id: member.id!));
+                  context.read<MembersBloc>().add(
+                    DeleteMemberEvent(id: member.id!),
+                  );
                 },
                 style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
                 child: const Text('حذف', style: TextStyle(color: Colors.white)),
@@ -314,7 +368,11 @@ class _MembersPageState extends State<MembersPage> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.people_outline_rounded, size: 48.r, color: Colors.grey.shade400),
+            Icon(
+              Icons.people_outline_rounded,
+              size: 48.r,
+              color: Colors.grey.shade400,
+            ),
             SizedBox(height: 8.h),
             Text(
               'لا يوجد أعضاء مطابقين للبحث',
@@ -351,7 +409,9 @@ class _MembersPageState extends State<MembersPage> {
               builder: (_) => EditMemberDialog(
                 member: member,
                 onEdit: (updatedMember) {
-                  context.read<MembersBloc>().add(UpdateMemberEvent(member: updatedMember));
+                  context.read<MembersBloc>().add(
+                    UpdateMemberEvent(member: updatedMember),
+                  );
                 },
               ),
             );
@@ -362,7 +422,9 @@ class _MembersPageState extends State<MembersPage> {
                     context: context,
                     builder: (dialogContext) => AlertDialog(
                       title: const Text('تأكيد الحذف'),
-                      content: Text('هل أنت متأكد من حذف العضو "${member.name}"؟'),
+                      content: Text(
+                        'هل أنت متأكد من حذف العضو "${member.name}"؟',
+                      ),
                       actions: [
                         TextButton(
                           onPressed: () => Navigator.pop(dialogContext),
@@ -371,10 +433,17 @@ class _MembersPageState extends State<MembersPage> {
                         ElevatedButton(
                           onPressed: () {
                             Navigator.pop(dialogContext);
-                            context.read<MembersBloc>().add(DeleteMemberEvent(id: member.id!));
+                            context.read<MembersBloc>().add(
+                              DeleteMemberEvent(id: member.id!),
+                            );
                           },
-                          style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
-                          child: const Text('حذف', style: TextStyle(color: Colors.white)),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: Colors.red,
+                          ),
+                          child: const Text(
+                            'حذف',
+                            style: TextStyle(color: Colors.white),
+                          ),
                         ),
                       ],
                     ),
@@ -403,7 +472,9 @@ class _MembersPageState extends State<MembersPage> {
                 ),
               );
             } else if (state is MembersActionError) {
-              debugPrint('[MembersPage] members action error: ${state.message}');
+              debugPrint(
+                '[MembersPage] members action error: ${state.message}',
+              );
               ScaffoldMessenger.of(context).showSnackBar(
                 const SnackBar(
                   content: Text('تعذّر تنفيذ العملية على بيانات العضو'),
@@ -444,17 +515,28 @@ class _MembersPageState extends State<MembersPage> {
                         Expanded(
                           child: MembersHeaderWidget(
                             memberCount: count,
-                            onExportPressed:
-                                loadedMembers.isEmpty ? null : () => _exportMembersToCsv(context, loadedMembers),
-                            onExportPdfPressed:
-                                loadedMembers.isEmpty ? null : () => _exportMembersToPdf(context, loadedMembers),
+                            onExportPressed: loadedMembers.isEmpty
+                                ? null
+                                : () => _exportMembersToCsv(
+                                    context,
+                                    loadedMembers,
+                                  ),
+                            onExportPdfPressed: loadedMembers.isEmpty
+                                ? null
+                                : () => _exportMembersToPdf(
+                                    context,
+                                    loadedMembers,
+                                  ),
                             onAddPressed: _openAddMemberDialog,
+                            onLedgerTransferPressed: _openLedgerTransferDialog,
                           ),
                         ),
                         IconButton(
                           icon: const Icon(Icons.refresh_rounded),
                           tooltip: 'تحديث',
-                          onPressed: () => context.read<MembersBloc>().add(LoadMembersEvent()),
+                          onPressed: () => context.read<MembersBloc>().add(
+                            LoadMembersEvent(),
+                          ),
                         ),
                       ],
                     );
@@ -477,7 +559,8 @@ class _MembersPageState extends State<MembersPage> {
                     builder: (context, state) {
                       if (state is MembersError) {
                         return _buildErrorCard(
-                          message: 'تعذّر تحميل قائمة الأعضاء من قاعدة البيانات',
+                          message:
+                              'تعذّر تحميل قائمة الأعضاء من قاعدة البيانات',
                           onRetry: () => _dispatchSearch(context),
                         );
                       }

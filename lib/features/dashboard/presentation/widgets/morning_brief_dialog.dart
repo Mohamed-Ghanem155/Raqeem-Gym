@@ -3,6 +3,7 @@ import 'package:intl/intl.dart';
 import '../../../../core/utils/app_format.dart';
 import '../../../../core/services/follow_up_automation_service.dart';
 import '../../../../core/services/gym_profile_service.dart';
+import '../../../../core/services/morning_brief_gate.dart';
 import '../../../../injection_container.dart' as di;
 
 class MorningBriefDialog extends StatefulWidget {
@@ -17,6 +18,8 @@ class MorningBriefDialog extends StatefulWidget {
     Function(int)? onNavigate,
   }) async {
     hasShownToday = true;
+    // العرض اليدوي يُسجَّل أيضًا حتى لا تظهر تلقائيًا مرة أخرى اليوم.
+    MorningBriefGate.markShownToday();
     return showDialog(
       context: context,
       barrierDismissible: true,

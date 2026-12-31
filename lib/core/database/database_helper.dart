@@ -531,6 +531,16 @@ CREATE TABLE IF NOT EXISTS login_attempts (
       "TEXT DEFAULT 'نقدي'",
     );
 
+    // --- نقل الدفاتر الورقية: مصدر الإدخال ووقت الإدخال الفعلي ---
+    // entrySource: 'live' عمل يومي، 'ledger' منقول من دفتر بتاريخ أصلي.
+    // التاريخ الأصلي يبقى في أعمدة التاريخ نفسها، ووقت الإدخال الفعلي
+    // منفصل (enteredAt / payments.createdAt) حتى لا يُزوَّر أيٌّ منهما.
+    await _addColumnIfMissing(db, 'members', 'entrySource', "TEXT DEFAULT 'live'");
+    await _addColumnIfMissing(db, 'members', 'enteredAt', 'TEXT');
+    await _addColumnIfMissing(db, 'subscriptions', 'entrySource', "TEXT DEFAULT 'live'");
+    await _addColumnIfMissing(db, 'subscriptions', 'enteredAt', 'TEXT');
+    await _addColumnIfMissing(db, 'payments', 'entrySource', "TEXT DEFAULT 'live'");
+
     // --- الأعضاء: بيانات التجميد (لاحتساب الأيام المتبقية بدقة) ---
     await _addColumnIfMissing(db, 'members', 'freezeDays', 'INTEGER DEFAULT 0');
     await _addColumnIfMissing(db, 'members', 'frozenUntil', 'TEXT');

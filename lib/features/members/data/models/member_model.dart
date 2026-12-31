@@ -15,6 +15,9 @@ class MemberModel {
   final String status;
   final double? initialPrice;
   final String paymentMethod;
+  final String entrySource;
+  final String? originalDateTime;
+  final double? subscriptionPrice;
 
   const MemberModel({
     this.id,
@@ -31,6 +34,9 @@ class MemberModel {
     required this.status,
     this.initialPrice,
     this.paymentMethod = 'نقدي',
+    this.entrySource = 'live',
+    this.originalDateTime,
+    this.subscriptionPrice,
   });
 
   factory MemberModel.fromJson(Map<String, dynamic> json) {
@@ -39,15 +45,22 @@ class MemberModel {
       code: json['code'] as String?,
       name: json['name'] as String,
       phone: json['phone'] as String?,
-      height: json['height'] != null ? (json['height'] as num).toDouble() : null,
-      weight: json['weight'] != null ? (json['weight'] as num).toDouble() : null,
+      height: json['height'] != null
+          ? (json['height'] as num).toDouble()
+          : null,
+      weight: json['weight'] != null
+          ? (json['weight'] as num).toDouble()
+          : null,
       trainingProgram: json['trainingProgram'] as String?,
       notes: json['notes'] as String?,
       subscriptionType: json['subscriptionType'] as String,
       startDate: json['startDate'] as String,
       endDate: json['endDate'] as String,
       status: json['status'] as String,
-      initialPrice: json['initialPrice'] != null ? (json['initialPrice'] as num).toDouble() : null,
+      initialPrice: json['initialPrice'] != null
+          ? (json['initialPrice'] as num).toDouble()
+          : null,
+      entrySource: json['entrySource'] as String? ?? 'live',
     );
   }
 
@@ -83,6 +96,9 @@ class MemberModel {
     String? status,
     double? initialPrice,
     String? paymentMethod,
+    String? entrySource,
+    String? originalDateTime,
+    double? subscriptionPrice,
   }) {
     return MemberModel(
       id: id ?? this.id,
@@ -99,6 +115,9 @@ class MemberModel {
       status: status ?? this.status,
       initialPrice: initialPrice ?? this.initialPrice,
       paymentMethod: paymentMethod ?? this.paymentMethod,
+      entrySource: entrySource ?? this.entrySource,
+      originalDateTime: originalDateTime ?? this.originalDateTime,
+      subscriptionPrice: subscriptionPrice ?? this.subscriptionPrice,
     );
   }
 
@@ -118,6 +137,9 @@ class MemberModel {
       status: status,
       initialPrice: initialPrice,
       paymentMethod: paymentMethod,
+      entrySource: entrySource,
+      originalDateTime: originalDateTime,
+      subscriptionPrice: subscriptionPrice,
     );
   }
 
@@ -137,6 +159,9 @@ class MemberModel {
       status: entity.status,
       initialPrice: entity.initialPrice,
       paymentMethod: entity.paymentMethod,
+      entrySource: entity.entrySource,
+      originalDateTime: entity.originalDateTime,
+      subscriptionPrice: entity.subscriptionPrice,
     );
   }
 }

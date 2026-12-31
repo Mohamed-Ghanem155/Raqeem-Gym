@@ -18,11 +18,17 @@ class MembersLocalDataSourceImpl implements MembersLocalDataSource {
 
   MembersLocalDataSourceImpl({required this.database});
 
+  Future<Set<String>> _columns(String table) async {
+    final cols = await database.rawQuery('PRAGMA table_info($table)');
+    return cols.map((c) => c['name'] as String).toSet();
+  }
+
   @override
   Future<List<MemberModel>> getMembers() async {
     try {
-      final branchId =
-          await BranchScopeService(database: database).activeBranchId();
+      final branchId = await BranchScopeService(
+        database: database,
+      ).activeBranchId();
       // زائر تذكرة اليوم مش عضو: خارج قائمة الأعضاء (يظهر في تبويب التذاكر).
       final List<Map<String, dynamic>> maps = await database.query(
         'members',
@@ -40,6 +46,14 @@ class MembersLocalDataSourceImpl implements MembersLocalDataSource {
   @override
   Future<MemberModel> addMember(MemberModel member) async {
     try {
+      final original = DateTime.tryParse(member.originalDateTime ?? '');
+      if (member.entrySource == 'ledger' &&
+          original != null &&
+          original.isAfter(DateTime.now())) {
+        throw core.DatabaseException(
+          'تاريخ الدفتر لا يمكن أن يكون في المستقبل',
+        );
+      }
       if (member.phone != null && member.phone!.isNotEmpty) {
         final existing = await database.query(
           'members',
@@ -54,7 +68,9 @@ class MembersLocalDataSourceImpl implements MembersLocalDataSource {
       // Auto-generate code if empty or check uniqueness if provided
       String memberCode = member.code?.trim() ?? '';
       if (memberCode.isEmpty) {
-        final maxIdResult = await database.rawQuery('SELECT MAX(id) as maxId FROM members');
+        final maxIdResult = await database.rawQuery(
+          'SELECT MAX(id) as maxId FROM members',
+        );
         final nextId = (Sqflite.firstIntValue(maxIdResult) ?? 0) + 1;
         memberCode = (1000 + nextId).toString();
       } else {
@@ -71,12 +87,22 @@ class MembersLocalDataSourceImpl implements MembersLocalDataSource {
       final data = member.toJson();
       data.remove('id');
       data['code'] = memberCode;
-      data['branchId'] ??=
-          await BranchScopeService(database: database).activeBranchId();
+      final memberCols = await _columns('members');
+      if (memberCols.contains('entrySource')) {
+        data['entrySource'] = member.entrySource;
+      }
+      if (memberCols.contains('enteredAt')) {
+        data['enteredAt'] = DateTime.now().toIso8601String();
+      }
+      data['branchId'] ??= await BranchScopeService(
+        database: database,
+      ).activeBranchId();
 
       final price = member.initialPrice ?? 0.0;
       final createdAt = DateTime.now().toIso8601String();
 
+      final subCols = await _columns('subscriptions');
+      final payCols = await _columns('payments');
       final id = await database.transaction((txn) async {
         final newId = await txn.insert('members', data);
 
@@ -86,32 +112,58 @@ class MembersLocalDataSourceImpl implements MembersLocalDataSource {
           'type': member.subscriptionType,
           'startDate': member.startDate,
           'endDate': member.endDate,
-          'price': price,
+          'price': member.subscriptionPrice ?? price,
           'status': member.status,
+          if (subCols.contains('entrySource'))
+            'entrySource': member.entrySource,
+          if (subCols.contains('enteredAt')) 'enteredAt': createdAt,
         });
 
-        // Automatically register initial payment to treasury if price > 0
+        // Automatically register initial payment to treasury if price > 0.
+        // المنقول من دفتر: التاريخ الأصلي (بوقته) في date للتقارير،
+        // ووقت الإدخال الفعلي في createdAt، والمصدر ledger حتى لا
+        // يدخل درج/وردية اليوم.
         if (price > 0) {
           await txn.insert('payments', {
             'memberId': newId,
             'description': 'اشتراك جديد - ${member.name}',
             'amount': price,
-            'date': member.startDate,
+            'date': member.originalDateTime ?? member.startDate,
             'createdAt': createdAt,
             'paymentMethod': member.paymentMethod,
             'type': 'إيراد',
+            if (payCols.contains('entrySource'))
+              'entrySource': member.entrySource,
           });
         }
 
         return newId;
       });
 
+      if (member.entrySource == 'ledger') {
+        try {
+          await AuditLogService(database: database).log(
+            action: 'إدخال عضو من دفتر',
+            entityType: 'member',
+            entityId: '$id',
+            details:
+                '${member.name} — تاريخ أصلي في الدفتر: '
+                '${member.originalDateTime ?? member.startDate} — '
+                'اشتراك ${member.subscriptionType} حتى ${member.endDate} — '
+                'إجمالي ${member.subscriptionPrice ?? price} — مدفوع $price — '
+                'متبقي ${((member.subscriptionPrice ?? price) - price).toStringAsFixed(2)}',
+          );
+        } catch (_) {}
+      }
+
       return member.copyWith(id: id, code: memberCode);
     } catch (e) {
       if (e is core.DatabaseException) {
         rethrow;
       }
-      throw core.DatabaseException('حدث خطأ في قاعدة البيانات: ${e.toString()}');
+      throw core.DatabaseException(
+        'حدث خطأ في قاعدة البيانات: ${e.toString()}',
+      );
     }
   }
 
@@ -132,8 +184,15 @@ class MembersLocalDataSourceImpl implements MembersLocalDataSource {
   @override
   Future<void> deleteMember(int id) async {
     try {
-      final rows = await database.query('members', where: 'id = ?', whereArgs: [id], limit: 1);
-      final memberName = rows.isNotEmpty ? (rows.first['name'] as String?) : null;
+      final rows = await database.query(
+        'members',
+        where: 'id = ?',
+        whereArgs: [id],
+        limit: 1,
+      );
+      final memberName = rows.isNotEmpty
+          ? (rows.first['name'] as String?)
+          : null;
       await database.delete('members', where: 'id = ?', whereArgs: [id]);
       try {
         await AuditLogService(database: database).log(
@@ -164,7 +223,12 @@ class MembersLocalDataSourceImpl implements MembersLocalDataSource {
       }
 
       // قراءة القيم القديمة قبل التعديل (لتوثيق ما تغيّر)
-      final before = await database.query('members', where: 'id = ?', whereArgs: [member.id], limit: 1);
+      final before = await database.query(
+        'members',
+        where: 'id = ?',
+        whereArgs: [member.id],
+        limit: 1,
+      );
       final oldRow = before.isNotEmpty ? before.first : null;
 
       await database.update(
@@ -186,12 +250,32 @@ class MembersLocalDataSourceImpl implements MembersLocalDataSource {
         if (oldRow != null) {
           compare('الاسم', oldRow['name'] as String?, member.name);
           compare('الهاتف', oldRow['phone'] as String?, member.phone);
-          compare('نوع الاشتراك', oldRow['subscriptionType'] as String?, member.subscriptionType);
-          compare('تاريخ الانتهاء', oldRow['endDate'] as String?, member.endDate);
+          compare(
+            'نوع الاشتراك',
+            oldRow['subscriptionType'] as String?,
+            member.subscriptionType,
+          );
+          compare(
+            'تاريخ الانتهاء',
+            oldRow['endDate'] as String?,
+            member.endDate,
+          );
           compare('الحالة', oldRow['status'] as String?, member.status);
-          compare('البرنامج التدريبي', oldRow['trainingProgram'] as String?, member.trainingProgram);
-          compare('الوزن', '${oldRow['weight'] ?? '—'}', '${member.weight ?? '—'}');
-          compare('الطول', '${oldRow['height'] ?? '—'}', '${member.height ?? '—'}');
+          compare(
+            'البرنامج التدريبي',
+            oldRow['trainingProgram'] as String?,
+            member.trainingProgram,
+          );
+          compare(
+            'الوزن',
+            '${oldRow['weight'] ?? '—'}',
+            '${member.weight ?? '—'}',
+          );
+          compare(
+            'الطول',
+            '${oldRow['height'] ?? '—'}',
+            '${member.height ?? '—'}',
+          );
         }
 
         await AuditLogService(database: database).log(
@@ -218,7 +302,8 @@ class MembersLocalDataSourceImpl implements MembersLocalDataSource {
       List<dynamic> whereArgs = [];
 
       if (query.isNotEmpty) {
-        whereClause += ' AND (name LIKE ? OR CAST(id AS TEXT) LIKE ? OR code LIKE ? OR phone LIKE ?)';
+        whereClause +=
+            ' AND (name LIKE ? OR CAST(id AS TEXT) LIKE ? OR code LIKE ? OR phone LIKE ?)';
         whereArgs.addAll(['%$query%', '%$query%', '%$query%', '%$query%']);
       }
 
@@ -228,8 +313,9 @@ class MembersLocalDataSourceImpl implements MembersLocalDataSource {
         whereArgs.add(filter);
       }
 
-      final branchId =
-          await BranchScopeService(database: database).activeBranchId();
+      final branchId = await BranchScopeService(
+        database: database,
+      ).activeBranchId();
       if (branchId != null) {
         if (whereClause.isNotEmpty) whereClause += ' AND ';
         whereClause += 'branchId = ?';

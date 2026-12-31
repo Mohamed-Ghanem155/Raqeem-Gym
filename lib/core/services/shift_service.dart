@@ -23,9 +23,7 @@ class ShiftService {
       final branchId = await BranchScopeService(database: _db).activeBranchId();
       final results = await _db.query(
         'shifts',
-        where: branchId == null
-            ? 'status = ?'
-            : 'status = ? AND branchId = ?',
+        where: branchId == null ? 'status = ?' : 'status = ? AND branchId = ?',
         whereArgs: branchId == null ? ['open'] : ['open', branchId],
         orderBy: 'id DESC',
         limit: 1,
@@ -48,14 +46,20 @@ class ShiftService {
     // تمنع فتح وردية جديدة إذا في وردية ouverte شايلة
     final existing = await getActiveShift();
     if (existing != null && existing.status == 'open') {
-      throw Exception('هناك وردية ouverte حالياً (رقم ${existing.id}). أغلق الوردية الحالية أولاً قبل فتح جديدة.');
+      throw Exception(
+        'هناك وردية ouverte حالياً (رقم ${existing.id}). أغلق الوردية الحالية أولاً قبل فتح جديدة.',
+      );
     }
     final nowIso = DateTime.now().toIso8601String();
     final branchId = await BranchScopeService(database: _db).activeBranchId();
     final id = await _db.insert('shifts', {
       'cashierId': cashierId,
-      'cashierName': cashierName.trim().isEmpty ? 'كاشير عام' : cashierName.trim(),
-      'cashierPhone': cashierPhone?.trim().isEmpty == true ? null : cashierPhone?.trim(),
+      'cashierName': cashierName.trim().isEmpty
+          ? 'كاشير عام'
+          : cashierName.trim(),
+      'cashierPhone': cashierPhone?.trim().isEmpty == true
+          ? null
+          : cashierPhone?.trim(),
       'openedAt': nowIso,
       'openingCash': openingCash,
       'status': 'open',
@@ -70,7 +74,9 @@ class ShiftService {
       id: id,
       cashierId: cashierId,
       cashierName: cashierName,
-      cashierPhone: cashierPhone?.trim().isEmpty == true ? null : cashierPhone?.trim(),
+      cashierPhone: cashierPhone?.trim().isEmpty == true
+          ? null
+          : cashierPhone?.trim(),
       openedAt: nowIso,
       openingCash: openingCash,
       status: 'open',
@@ -104,10 +110,18 @@ class ShiftService {
         whereArgs: branchId == null ? [] : [branchId],
       );
       final shiftStart = DateTime.tryParse(shift.openedAt) ?? DateTime.now();
-      final shiftDay = shift.openedAt.length >= 10 ? shift.openedAt.substring(0, 10) : '';
-      final shiftClose = shift.closedAt != null ? DateTime.tryParse(shift.closedAt!) : null;
+      final shiftDay = shift.openedAt.length >= 10
+          ? shift.openedAt.substring(0, 10)
+          : '';
+      final shiftClose = shift.closedAt != null
+          ? DateTime.tryParse(shift.closedAt!)
+          : null;
 
       for (final p in payments) {
+        // مدفوعات منقولة من دفتر ورقي: تاريخها الأصلي في التقارير،
+        // لكنها لا تدخل درج اليوم ولا وردية اليوم أبدًا — نقديتها
+        // تحركت في يومها الأصلي، ووقت إدخالها الآن لا يغيّر ذلك.
+        if ((p['entrySource'] as String? ?? 'live') == 'ledger') continue;
         final dateStr = (p['date'] as String? ?? '').trim();
         if (dateStr.isEmpty) continue;
 
@@ -122,8 +136,12 @@ class ShiftService {
         if (createdAtStr.isNotEmpty) {
           final createdAt = DateTime.tryParse(createdAtStr);
           if (createdAt != null) {
-            final isAfterStart = createdAt.isAfter(shiftStart.subtract(const Duration(minutes: 2)));
-            final isBeforeClose = shiftClose == null || createdAt.isBefore(shiftClose.add(const Duration(minutes: 2)));
+            final isAfterStart = createdAt.isAfter(
+              shiftStart.subtract(const Duration(minutes: 2)),
+            );
+            final isBeforeClose =
+                shiftClose == null ||
+                createdAt.isBefore(shiftClose.add(const Duration(minutes: 2)));
             belongsToShift = isAfterStart && isBeforeClose;
           }
         }
@@ -133,14 +151,21 @@ class ShiftService {
           final paymentDate = DateTime.tryParse(dateStr);
           if (paymentDate != null) {
             if (dateStr.contains('T') || dateStr.contains(' ')) {
-              final isAfterStart = paymentDate.isAfter(shiftStart.subtract(const Duration(minutes: 2)));
-              final isBeforeClose = shiftClose == null || paymentDate.isBefore(shiftClose.add(const Duration(minutes: 2)));
+              final isAfterStart = paymentDate.isAfter(
+                shiftStart.subtract(const Duration(minutes: 2)),
+              );
+              final isBeforeClose =
+                  shiftClose == null ||
+                  paymentDate.isBefore(
+                    shiftClose.add(const Duration(minutes: 2)),
+                  );
               belongsToShift = isAfterStart && isBeforeClose;
             } else {
               belongsToShift = (dateStr == shiftDay);
             }
           } else {
-            belongsToShift = shiftDay.isNotEmpty && dateStr.startsWith(shiftDay);
+            belongsToShift =
+                shiftDay.isNotEmpty && dateStr.startsWith(shiftDay);
           }
         }
 
@@ -208,10 +233,17 @@ class ShiftService {
       whereArgs: [shiftId],
       limit: 1,
     );
-    final Shift? shiftObj = shift.isNotEmpty ? Shift.fromMap(shift.first) : null;
+    final Shift? shiftObj = shift.isNotEmpty
+        ? Shift.fromMap(shift.first)
+        : null;
     final stats = shiftObj != null
         ? await calculateShiftFinancials(shiftObj)
-        : {'openingCash': 0.0, 'totalRevenue': 0.0, 'totalExpenses': 0.0, 'expectedCash': 0.0};
+        : {
+            'openingCash': 0.0,
+            'totalRevenue': 0.0,
+            'totalExpenses': 0.0,
+            'expectedCash': 0.0,
+          };
 
     final expectedCash = stats['expectedCash'] ?? 0.0;
     final diff = closingCashCounted - expectedCash;
@@ -292,7 +324,13 @@ class ShiftService {
   }
 
   /// تقرير إغلاق الوردية (Z-Report)
-  String generateZReportText(Shift shift, GymProfile profile, {double? cashRevenue, double? cardRevenue, int? attendanceCount}) {
+  String generateZReportText(
+    Shift shift,
+    GymProfile profile, {
+    double? cashRevenue,
+    double? cardRevenue,
+    int? attendanceCount,
+  }) {
     final currency = profile.currency;
     final diff = shift.difference ?? 0.0;
     final cash = cashRevenue;
@@ -306,7 +344,9 @@ class ShiftService {
       diffStatus = 'متطابق تماماً بدون عجز أو زيادة ✅';
     }
 
-    final opened = shift.openedAt.length > 16 ? shift.openedAt.substring(0, 16).replaceAll('T', ' ') : shift.openedAt;
+    final opened = shift.openedAt.length > 16
+        ? shift.openedAt.substring(0, 16).replaceAll('T', ' ')
+        : shift.openedAt;
     final closed = (shift.closedAt != null && shift.closedAt!.length > 16)
         ? shift.closedAt!.substring(0, 16).replaceAll('T', ' ')
         : (shift.closedAt ?? 'مفتوحة حالياً');
